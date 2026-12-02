@@ -11,3 +11,6 @@ bin/
 obj/
 *.user
 .vs/
+
+# Lokale Editor-Einstellungen
+.vscode/
