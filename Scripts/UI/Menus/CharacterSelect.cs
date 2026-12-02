@@ -9,33 +9,18 @@ namespace SurvivorGame.UI.Menus
     /// Coop-fähiges Charakterauswahlmenü (1–4 Spieler, sequenziell).
     ///
     /// Ablauf:
-    ///   1. P1 wählt einen freigeschalteten Charakter → bestätigt mit Start-Button.
-    ///   2. Falls weitere Spieler aktiv sind (PlayerInputManager), wählt P2, usw.
-    ///   3. Sobald alle aktiven Spieler gewählt haben → Szene wechselt.
+    ///   0. Mitspieler treten bei: Enter (Pfeiltasten-Tastatur) oder A/Start am Gamepad.
+    ///   1. P1 wählt einen freigeschalteten Charakter → bestätigt mit „Bestätigen".
+    ///   2. Danach wählt P2, usw.
+    ///   3. Sobald alle beigetretenen Spieler gewählt haben → Szene wechselt.
     ///
     /// Wird derselbe Charakter mehrfach gewählt, erhält jede weitere Instanz
     /// automatisch die nächste Variante (Tint + Variantenname).
-    ///
-    /// SZENEN-STRUKTUR (CharacterSelect.tscn):
-    ///   Control
-    ///     Label               (Name: "PlayerHint")       – "P1 wählt..."
-    ///     GridContainer       (Name: "CharacterGrid")
-    ///     Panel               (Name: "InfoPanel")
-    ///       VBoxContainer
-    ///         Label           (Name: "CharacterName")
-    ///         Label           (Name: "CharacterRole")
-    ///         Label           (Name: "CharacterElement")
-    ///         Label           (Name: "CharacterDescription")
-    ///         GridContainer   (Name: "StatsGrid")
-    ///     HBoxContainer       (Name: "SelectionBar")     – zeigt P1–P4 Auswahlen
-    ///     Button              (Name: "StartButton")
-    ///     Button              (Name: "BackButton")
     /// </summary>
     public partial class CharacterSelect : Control
     {
-        private const string SilhouetteTexture = "res://Assets/UI/character_silhouette.png";
-
         private Label         _playerHint;
+        private Label         _joinHint;
         private GridContainer _characterGrid;
         private Panel         _infoPanel;
         private Label         _nameLabel;
@@ -52,16 +37,18 @@ namespace SurvivorGame.UI.Menus
         // Auswahl je Spieler-Slot (null = noch nicht gewählt)
         private readonly PlayerSelection?[] _selections = new PlayerSelection?[PlayerInputManager.MaxPlayers];
 
-        // Aktuell wählender Spieler
-        private int  _currentPickingPlayer = 0;
-        private int  _totalActivePlayers   = 1;
+        private int    _currentPickingPlayer = 0;
+        private string _pendingId;
 
         // Wie oft ist ein bestimmter Charakter schon gewählt? → bestimmt den VariantIndex
         private readonly Dictionary<string, int> _pickCount = new();
 
+        private static int TotalActivePlayers => PlayerInputManager.Instance?.ActivePlayerCount ?? 1;
+
         public override void _Ready()
         {
             _playerHint       = GetNode<Label>("PlayerHint");
+            _joinHint         = GetNode<Label>("JoinHint");
             _characterGrid    = GetNode<GridContainer>("CharacterGrid");
             _infoPanel        = GetNode<Panel>("InfoPanel");
             _nameLabel        = _infoPanel.GetNode<Label>("VBoxContainer/CharacterName");
@@ -84,14 +71,23 @@ namespace SurvivorGame.UI.Menus
             if (save != null && save.WorldSeed != 0)
                 _seedEdit.Text = save.WorldSeed.ToString();
 
-            // Anzahl aktiver Spieler vom InputManager lesen
-            if (PlayerInputManager.Instance != null)
-                _totalActivePlayers = PlayerInputManager.Instance.ActivePlayerCount;
-
             BuildCharacterGrid();
-            UpdateInfoPanel(GetFirstUnlocked());
-            UpdatePlayerHint();
-            UpdateSelectionBar();
+            UpdateInfoPanel(SaveSystem.MainCharacterId);
+            RefreshPlayerUi();
+        }
+
+        public override void _Input(InputEvent @event)
+        {
+            // Beitritt neuer Mitspieler (Enter bzw. Gamepad A/Start) – nicht an die GUI weiterreichen
+            var input = PlayerInputManager.Instance;
+            if (input == null || _seedEdit.HasFocus()) return;
+
+            int joined = input.TryJoinFromEvent(@event);
+            if (joined >= 0)
+            {
+                GetViewport().SetInputAsHandled();
+                RefreshPlayerUi();
+            }
         }
 
         // ─── Charaktergitter ─────────────────────────────────────────────
@@ -103,31 +99,40 @@ namespace SurvivorGame.UI.Menus
 
             var saveSystem = GetNode<SaveSystem>("/root/SaveSystem");
 
-            foreach (var kvp in CharacterDatabase.All)
+            foreach (var (id, data) in CharacterDatabase.All)
             {
-                string id        = kvp.Key;
-                var    data      = kvp.Value;
-                bool   unlocked  = data.IsStartCharacter ||
-                                   (saveSystem.UnlockedCharacters.TryGetValue(id, out bool v) && v);
+                bool unlocked = data.IsStartCharacter || saveSystem.IsCharacterUnlocked(id);
 
-                var btn = new TextureButton();
+                var tile = new VBoxContainer();
+                var btn  = new TextureButton
+                {
+                    IgnoreTextureSize = true,
+                    StretchMode       = TextureButton.StretchModeEnum.KeepAspectCentered,
+                    CustomMinimumSize = new Vector2(110, 110),
+                    TooltipText       = unlocked ? data.DisplayName : "Noch nicht befreit – in einem Grab der Helden zu finden",
+                };
                 if (ResourceLoader.Exists(data.PortraitPath))
                     btn.TextureNormal = GD.Load<Texture2D>(data.PortraitPath);
 
+                var label = new Label
+                {
+                    Text                = unlocked ? data.GetVariantName(0) : "???",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
+
                 if (!unlocked)
                 {
-                    if (ResourceLoader.Exists(SilhouetteTexture))
-                        btn.TextureNormal = GD.Load<Texture2D>(SilhouetteTexture);
-                    btn.Modulate = new Color(0.4f, 0.4f, 0.4f);
-                    btn.Disabled  = true;
+                    btn.Modulate = new Color(0.05f, 0.05f, 0.08f); // Silhouette
+                    btn.Disabled = true;
                 }
                 else
                 {
-                    string capturedId = id;
-                    btn.Pressed += () => OnCharacterSelected(capturedId);
+                    btn.Pressed += () => OnCharacterSelected(id);
                 }
 
-                _characterGrid.AddChild(btn);
+                tile.AddChild(btn);
+                tile.AddChild(label);
+                _characterGrid.AddChild(tile);
             }
         }
 
@@ -137,34 +142,33 @@ namespace SurvivorGame.UI.Menus
         {
             UpdateInfoPanel(id);
             // Info anzeigen; erst bei Confirm-Button bestätigen
+            _pendingId = id;
             _startButton.Disabled = false;
-            _startButton.SetMeta("pending_id", id);
         }
 
         private void OnConfirmPressed()
         {
-            if (!_startButton.HasMeta("pending_id")) return;
-            string id = _startButton.GetMeta("pending_id").AsString();
+            if (_pendingId == null) return;
+            string id = _pendingId;
 
             // Variant-Index bestimmen (wie oft wurde dieser Char schon gewählt?)
             _pickCount.TryGetValue(id, out int count);
-            _selections[_currentPickingPlayer] = new PlayerSelection(id, count % CharacterData.VariantTints.Length);
+            _selections[_currentPickingPlayer] = new PlayerSelection(
+                id, count % CharacterData.VariantTints.Length, _currentPickingPlayer);
             _pickCount[id] = count + 1;
 
+            _pendingId = null;
             _startButton.Disabled = true;
-            _startButton.RemoveMeta("pending_id");
-
             _currentPickingPlayer++;
-            UpdateSelectionBar();
 
             // Alle aktiven Spieler haben gewählt → Spiel starten
-            if (_currentPickingPlayer >= _totalActivePlayers)
+            if (_currentPickingPlayer >= TotalActivePlayers)
             {
                 StartGame();
                 return;
             }
 
-            UpdatePlayerHint();
+            RefreshPlayerUi();
         }
 
         private void OnBackPressed()
@@ -177,12 +181,11 @@ namespace SurvivorGame.UI.Menus
                 _selections[_currentPickingPlayer] = null;
                 if (_pickCount.ContainsKey(undoneId))
                     _pickCount[undoneId] = Mathf.Max(0, _pickCount[undoneId] - 1);
-
-                UpdatePlayerHint();
-                UpdateSelectionBar();
+                RefreshPlayerUi();
             }
             else
             {
+                PlayerInputManager.Instance?.ResetToSolo();
                 GetTree().ChangeSceneToFile("res://Scenes/UI/MainMenu.tscn");
             }
         }
@@ -191,20 +194,15 @@ namespace SurvivorGame.UI.Menus
 
         private void StartGame()
         {
-            // Seed aus dem Eingabefeld ins SaveSystem übernehmen
+            // Seed aus dem Eingabefeld übernehmen (leer = neuer zufälliger Seed)
             var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
             save?.SetWorldSeed(ParseSeed(_seedEdit.Text));
 
-            // Auswahlen an GameState übergeben
-            var gs = GetNode<SurvivorGame.Core.GameState>("/root/GameState");
-            if (gs != null)
-            {
-                var list = new System.Collections.Generic.List<PlayerSelection>();
-                for (int i = 0; i < _totalActivePlayers; i++)
-                    if (_selections[i].HasValue)
-                        list.Add(_selections[i]!.Value);
-                gs.SetSelections(list);
-            }
+            var list = new List<PlayerSelection>();
+            for (int i = 0; i < TotalActivePlayers; i++)
+                if (_selections[i].HasValue)
+                    list.Add(_selections[i]!.Value);
+            GetNodeOrNull<GameState>("/root/GameState")?.SetSelections(list);
 
             GetTree().ChangeSceneToFile("res://Scenes/World/GameWorld.tscn");
         }
@@ -213,27 +211,34 @@ namespace SurvivorGame.UI.Menus
 
         private void OnRandomizeSeedPressed()
         {
-            var rng = new RandomNumberGenerator();
-            rng.Randomize();
-            _seedEdit.Text = ((int)rng.Randi() | 1).ToString();
+            _seedEdit.Text = SaveSystem.CreateRandomSeed().ToString();
         }
 
         // Wandelt die Texteingabe in einen Seed: Zahl direkt, sonst stabiler String-Hash.
+        // 0 bedeutet „zufällig" (SaveSystem erzeugt dann einen neuen Seed).
         private static int ParseSeed(string text)
         {
-            if (string.IsNullOrWhiteSpace(text)) return 0; // 0 = zufällig generieren
+            if (string.IsNullOrWhiteSpace(text)) return 0;
+            text = text.Trim();
             if (int.TryParse(text, out int numeric)) return numeric == 0 ? 1 : numeric;
 
             int hash = 17;
-            foreach (char c in text) hash = hash * 31 + c;
+            unchecked { foreach (char c in text) hash = hash * 31 + c; }
             return hash == 0 ? 1 : hash;
         }
 
         // ─── UI-Updates ───────────────────────────────────────────────────
 
+        private void RefreshPlayerUi()
+        {
+            UpdatePlayerHint();
+            UpdateSelectionBar();
+            _joinHint.Visible = TotalActivePlayers < PlayerInputManager.MaxPlayers;
+        }
+
         private void UpdatePlayerHint()
         {
-            Color c = CoopCamera.PlayerColors[_currentPickingPlayer];
+            Color c = CoopCamera.GetPlayerColor(_currentPickingPlayer);
             _playerHint.AddThemeColorOverride("font_color", c);
             _playerHint.Text = $"Spieler {_currentPickingPlayer + 1} wählt einen Charakter ...";
         }
@@ -241,29 +246,29 @@ namespace SurvivorGame.UI.Menus
         private void UpdateSelectionBar()
         {
             foreach (Node child in _selectionBar.GetChildren())
-                child.QueueFree();
-
-            for (int i = 0; i < _totalActivePlayers; i++)
             {
-                var panel = new PanelContainer();
-                var label = new Label();
+                _selectionBar.RemoveChild(child);
+                child.QueueFree();
+            }
+
+            for (int i = 0; i < TotalActivePlayers; i++)
+            {
+                var panel = new PanelContainer { CustomMinimumSize = new Vector2(110, 0) };
+                var label = new Label { HorizontalAlignment = HorizontalAlignment.Center };
 
                 if (_selections[i].HasValue)
                 {
                     var sel  = _selections[i]!.Value;
                     var data = CharacterDatabase.All[sel.CharacterId];
-                    label.Text    = $"P{i + 1}\n{data.GetVariantName(sel.VariantIndex)}";
-                    label.Modulate = CharacterData.VariantTints[sel.VariantIndex];
+                    label.Text = $"P{i + 1}\n{data.GetVariantName(sel.VariantIndex)}";
                 }
                 else
                 {
-                    label.Text    = $"P{i + 1}\n–";
-                    label.Modulate = new Color(0.5f, 0.5f, 0.5f);
+                    label.Text = $"P{i + 1}\n–";
                 }
+                label.AddThemeColorOverride("font_color", CoopCamera.GetPlayerColor(i));
 
-                label.HorizontalAlignment = HorizontalAlignment.Center;
                 panel.AddChild(label);
-                panel.AddThemeColorOverride("font_color", CoopCamera.PlayerColors[i]);
                 _selectionBar.AddChild(panel);
             }
         }
@@ -274,7 +279,7 @@ namespace SurvivorGame.UI.Menus
 
             _nameLabel.Text        = data.DisplayName;
             _roleLabel.Text        = $"Rolle: {data.Role}";
-            _elementLabel.Text     = $"Element: {data.Element}";
+            _elementLabel.Text     = $"Element: {data.Element.ToGerman()}";
             _descriptionLabel.Text = data.Description;
             BuildStatsGrid(data.BaseStats);
         }
@@ -296,13 +301,6 @@ namespace SurvivorGame.UI.Menus
         {
             _statsGrid.AddChild(new Label { Text = name });
             _statsGrid.AddChild(new Label { Text = value.ToString() });
-        }
-
-        private static string GetFirstUnlocked()
-        {
-            foreach (var kvp in CharacterDatabase.All)
-                if (kvp.Value.IsStartCharacter) return kvp.Key;
-            return "Esmeralda";
         }
     }
 }

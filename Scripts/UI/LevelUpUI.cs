@@ -1,24 +1,20 @@
 using Godot;
-using System.Collections.Generic;
 using SurvivorGame.Combat;
+using SurvivorGame.Core;
 
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Level-Up-UI: Pausiert das Spiel und zeigt 3 Skill-Optionen zur Auswahl.
-    /// Verbindet sich automatisch mit dem LevelUpSystem der Szene.
+    /// Level-Up-UI: Pausiert das Spiel und zeigt dem aktuell wählenden Spieler 3 Optionen.
+    /// Im Coop wählen die Spieler reihum (Titel in Spielerfarbe). Die erste Option erhält
+    /// den Fokus, damit auch Tastatur/Gamepad (ui_accept) funktionieren.
     ///
     /// SZENEN-AUFBAU (LevelUpUI.tscn):
-    ///   CanvasLayer
-    ///     Panel  "Backdrop"  (Vollbild, halbtransparent)
+    ///   CanvasLayer  (process_mode = Always)
+    ///     Panel  "Backdrop"
     ///       VBoxContainer
     ///         Label  "Title"
     ///         HBoxContainer  "OptionsRow"
-    ///           [3 Buttons werden dynamisch erstellt]
-    ///
-    /// Verbindung in GameWorld.tscn:
-    ///   ExperienceSystem.LevelUp → LevelUpSystem.OnPlayerLevelUp
-    ///   LevelUpSystem.SkillOptionsReady → LevelUpUI.OnSkillOptionsReady (automatisch)
     /// </summary>
     public partial class LevelUpUI : CanvasLayer
     {
@@ -29,41 +25,36 @@ namespace SurvivorGame.UI
 
         public override void _Ready()
         {
+            ProcessMode = ProcessModeEnum.Always;
             _backdrop   = GetNode<Panel>("Backdrop");
             _titleLabel = GetNode<Label>("Backdrop/VBoxContainer/Title");
             _optionsRow = GetNode<HBoxContainer>("Backdrop/VBoxContainer/OptionsRow");
-
-            // Standardmäßig versteckt
             _backdrop.Visible = false;
-
-            // Automatisch mit LevelUpSystem verbinden
-            CallDeferred(MethodName.ConnectToLevelUpSystem);
         }
 
-        private void ConnectToLevelUpSystem()
+        public void ConnectTo(LevelUpSystem levelUpSystem)
         {
-            _levelUpSystem = GetTree().GetFirstNodeInGroup("level_up_system") as LevelUpSystem;
-            if (_levelUpSystem != null)
-                _levelUpSystem.SkillOptionsReady += OnSkillOptionsReady;
+            _levelUpSystem = levelUpSystem;
+            _levelUpSystem.SkillOptionsReady += OnSkillOptionsReady;
+            _levelUpSystem.SelectionFinished += OnSelectionFinished;
         }
 
-        private void OnSkillOptionsReady()
+        private void OnSkillOptionsReady(int playerIndex)
         {
-            if (_levelUpSystem == null) return;
-
-            // Buttons leeren und neu aufbauen
             foreach (Node child in _optionsRow.GetChildren())
+            {
+                _optionsRow.RemoveChild(child);
                 child.QueueFree();
+            }
 
+            Button first = null;
             var options = _levelUpSystem.CurrentOptions;
             for (int i = 0; i < options.Count; i++)
             {
                 int capturedIndex = i;
                 var opt = options[i];
 
-                var card = new PanelContainer();
-                card.CustomMinimumSize = new Vector2(200, 130);
-
+                var card = new PanelContainer { CustomMinimumSize = new Vector2(200, 130) };
                 var vbox = new VBoxContainer();
                 card.AddChild(vbox);
 
@@ -81,27 +72,34 @@ namespace SurvivorGame.UI
                     Text                = opt.Description,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     AutowrapMode        = TextServer.AutowrapMode.WordSmart,
+                    SizeFlagsVertical   = Control.SizeFlags.ExpandFill,
                 };
                 descLabel.AddThemeFontSizeOverride("font_size", 12);
                 vbox.AddChild(descLabel);
 
                 var btn = new Button { Text = "Wählen" };
-                btn.Pressed += () => OnOptionChosen(capturedIndex);
+                btn.Pressed += () => _levelUpSystem.SelectSkill(capturedIndex);
                 vbox.AddChild(btn);
+                first ??= btn;
 
                 _optionsRow.AddChild(card);
             }
 
-            _titleLabel.Text  = "Level Up!";
+            string who = "";
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && p.PlayerIndex == playerIndex) who = p.DisplayName;
+
+            _titleLabel.Text = $"Level Up! – P{playerIndex + 1} {who} wählt";
+            _titleLabel.AddThemeColorOverride("font_color", CoopCamera.GetPlayerColor(playerIndex));
             _backdrop.Visible = true;
-            GetTree().Paused  = true;
+            PauseController.Request(this, PauseController.LevelUp);
+            first?.CallDeferred(Control.MethodName.GrabFocus);
         }
 
-        private void OnOptionChosen(int index)
+        private void OnSelectionFinished()
         {
-            _levelUpSystem?.SelectSkill(index);
             _backdrop.Visible = false;
-            GetTree().Paused  = false;
+            PauseController.Release(this, PauseController.LevelUp);
         }
     }
 }

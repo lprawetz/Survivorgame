@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://Scripts/Combat/Merchant.cs" id="1_merch"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_range"]
+radius = 80.0
+
+[node name="Merchant" type="Area2D"]
+collision_layer = 16
+collision_mask = 1
+monitorable = false
+script = ExtResource("1_merch")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_range")

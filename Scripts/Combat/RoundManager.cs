@@ -1,39 +1,66 @@
 using Godot;
+using SurvivorGame.Core;
 
 namespace SurvivorGame.Combat
 {
     /// <summary>
-    /// Überwacht den Rundenstatus: erkennt wenn alle Spieler tot sind (Game Over)
-    /// und zeigt den GameOver-Screen. Als Node in GameWorld.tscn einfügen.
-    ///
-    /// Setup: GameOverScreen als Kind (CanvasLayer) oder über Export zuweisen.
+    /// Überwacht den Rundenstatus.
+    ///   - Alle Spieler tot → AllPlayersDead (Game Over). Nebencharaktere, die dabei ohne
+    ///     Extraleben gefallen sind, kehren laut Lore in ein Grab der Helden zurück.
+    ///   - Endboss besiegt → alle toten Spieler werden wiederbelebt, RoundWon wird gesendet.
     /// </summary>
     public partial class RoundManager : Node
     {
         [Signal] public delegate void AllPlayersDeadEventHandler();
+        [Signal] public delegate void RoundWonEventHandler();
 
-        private bool  _gameOverTriggered;
+        private bool  _roundOver;
         private float _checkCooldown;
 
         public override void _Ready() => AddToGroup("round_manager");
 
         public override void _Process(double delta)
         {
-            if (_gameOverTriggered) return;
+            if (_roundOver) return;
 
             // Nicht jeden Frame prüfen
             _checkCooldown -= (float)delta;
             if (_checkCooldown > 0f) return;
             _checkCooldown = 0.5f;
 
-            if (AllPlayersDead())
+            if (AreAllPlayersDead())
             {
-                _gameOverTriggered = true;
+                _roundOver = true;
+                ReturnFallenCompanionsToTomb();
                 EmitSignal(SignalName.AllPlayersDead);
             }
         }
 
-        private bool AllPlayersDead()
+        /// <summary>Mit EnemySpawner.BossDefeated verbinden.</summary>
+        public void OnBossDefeated()
+        {
+            if (_roundOver) return;
+            ReviveAllPlayers();
+            EmitSignal(SignalName.RoundWon);
+        }
+
+        public void ReviveAllPlayers()
+        {
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && p.IsDead)
+                    p.Revive(1f);
+        }
+
+        private void ReturnFallenCompanionsToTomb()
+        {
+            var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            if (save == null) return;
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && p.IsDead && p.CharacterId != SaveSystem.MainCharacterId)
+                    save.ReturnCharacterToTomb(p.CharacterId);
+        }
+
+        private bool AreAllPlayersDead()
         {
             var players = GetTree().GetNodesInGroup("player");
             if (players.Count == 0) return false;

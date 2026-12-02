@@ -7,6 +7,9 @@ namespace SurvivorGame.Core
     {
         private const string SAVE_PATH = "user://game_save.json";
 
+        /// <summary>Charakter, der immer freigeschaltet ist und keine Extraleben nutzt.</summary>
+        public const string MainCharacterId = "Esmeralda";
+
         public Dictionary<string, bool> UnlockedEquipmentSets { get; private set; } = new();
         public Dictionary<string, bool> UnlockedCharacters    { get; private set; } = new();
 
@@ -26,18 +29,60 @@ namespace SurvivorGame.Core
         {
             if (WorldSeed == 0)
             {
-                var rng = new RandomNumberGenerator();
-                rng.Randomize();
-                WorldSeed = (int)rng.Randi() | 1; // niemals 0
+                WorldSeed = CreateRandomSeed();
                 SaveGame();
             }
             return WorldSeed;
         }
 
-        // Setzt einen expliziten Weltseed (z. B. vom Spieler eingegeben).
+        /// <summary>
+        /// Setzt einen expliziten Weltseed. 0 bedeutet „zufällig": dann wird ein neuer
+        /// zufälliger Seed erzeugt (vorher wurde 0 fälschlich immer zu Seed 1).
+        /// </summary>
         public void SetWorldSeed(int seed)
         {
-            WorldSeed = seed == 0 ? 1 : seed; // 0 ist reserviert für "nicht gesetzt"
+            WorldSeed = seed == 0 ? CreateRandomSeed() : seed;
+            SaveGame();
+        }
+
+        public static int CreateRandomSeed()
+        {
+            var rng = new RandomNumberGenerator();
+            rng.Randomize();
+            int seed = (int)rng.Randi();
+            return seed == 0 ? 1 : seed;
+        }
+
+        // ─── Freischaltungen ──────────────────────────────────────────────
+
+        public bool IsCharacterUnlocked(string characterId) =>
+            characterId == MainCharacterId ||
+            (UnlockedCharacters.TryGetValue(characterId, out bool v) && v);
+
+        public void UnlockCharacter(string characterId)
+        {
+            UnlockedCharacters[characterId] = true;
+            SaveGame();
+        }
+
+        /// <summary>
+        /// Laut Lore: Ein Nebencharakter ohne Extraleben kehrt in ein Grab der Helden zurück
+        /// und muss dort erneut befreit werden. Die Hauptfigur ist davon ausgenommen.
+        /// </summary>
+        public void ReturnCharacterToTomb(string characterId)
+        {
+            if (characterId == MainCharacterId) return;
+            UnlockedCharacters[characterId] = false;
+            SaveGame();
+        }
+
+        public bool IsSetUnlocked(string setId) =>
+            UnlockedEquipmentSets.TryGetValue(setId, out bool v) && v;
+
+        public void UnlockSet(string setId)
+        {
+            if (IsSetUnlocked(setId)) return;
+            UnlockedEquipmentSets[setId] = true;
             SaveGame();
         }
 
@@ -48,6 +93,7 @@ namespace SurvivorGame.Core
 
         public void AddExtraLife(string characterId, int amount = 1)
         {
+            if (characterId == MainCharacterId) return; // Nur Nebencharaktere
             ExtraLives.TryGetValue(characterId, out int current);
             ExtraLives[characterId] = current + amount;
             SaveGame();
@@ -55,9 +101,11 @@ namespace SurvivorGame.Core
 
         /// <summary>
         /// Verbraucht ein Extraleben. Gibt true zurück wenn eines verfügbar war.
+        /// Die Hauptfigur hat keine Extraleben.
         /// </summary>
         public bool ConsumeExtraLife(string characterId)
         {
+            if (characterId == MainCharacterId) return false;
             if (!ExtraLives.TryGetValue(characterId, out int lives) || lives <= 0)
                 return false;
             ExtraLives[characterId] = lives - 1;
@@ -68,10 +116,14 @@ namespace SurvivorGame.Core
         public void AdvanceRitualQuest()
         {
             RitualQuestProgress = Mathf.Min(RitualQuestProgress + 1, 3);
-            // Ab Schritt 1 gibt es Extraleben für alle freigeschalteten Charaktere
+            // Ab Schritt 1 gibt es Extraleben für alle freigeschalteten Nebencharaktere
             if (RitualQuestProgress >= 1)
-                foreach (var kvp in UnlockedCharacters)
-                    if (kvp.Value) AddExtraLife(kvp.Key, 1);
+                foreach (var kvp in new Dictionary<string, bool>(UnlockedCharacters))
+                    if (kvp.Value && kvp.Key != MainCharacterId)
+                    {
+                        ExtraLives.TryGetValue(kvp.Key, out int current);
+                        ExtraLives[kvp.Key] = current + 1;
+                    }
             SaveGame();
         }
 
@@ -93,37 +145,78 @@ namespace SurvivorGame.Core
             };
 
             using var file = FileAccess.Open(SAVE_PATH, FileAccess.ModeFlags.Write);
+            if (file == null)
+            {
+                GD.PushError($"[SaveSystem] Speichern fehlgeschlagen: {FileAccess.GetOpenError()}");
+                return;
+            }
             file.StoreLine(Json.Stringify(saveData));
         }
 
         public void LoadGame()
         {
+            ResetToDefaults();
+
             if (!FileAccess.FileExists(SAVE_PATH))
             {
-                UnlockedCharacters = new Dictionary<string, bool> { { "Esmeralda", true } };
                 SaveGame();
                 return;
             }
 
-            using var file = FileAccess.Open(SAVE_PATH, FileAccess.ModeFlags.Read);
-            var root = Json.ParseString(file.GetLine()).AsGodotDictionary();
+            Godot.Collections.Dictionary root = null;
+            using (var file = FileAccess.Open(SAVE_PATH, FileAccess.ModeFlags.Read))
+            {
+                if (file != null)
+                {
+                    var json = new Json();
+                    if (json.Parse(file.GetAsText()) == Error.Ok &&
+                        json.Data.VariantType == Variant.Type.Dictionary)
+                        root = json.Data.AsGodotDictionary();
+                }
+            }
 
-            UnlockedEquipmentSets = DeserializeBoolDict(root["unlockedSets"].AsGodotDictionary());
-            UnlockedCharacters    = DeserializeBoolDict(root["unlockedCharacters"].AsGodotDictionary());
+            if (root == null)
+            {
+                // Beschädigter Spielstand: Sicherung anlegen und mit Standardwerten weitermachen
+                GD.PushWarning("[SaveSystem] Spielstand beschädigt – Sicherung als game_save.broken.json, starte neu.");
+                DirAccess.CopyAbsolute(ProjectSettings.GlobalizePath(SAVE_PATH),
+                    ProjectSettings.GlobalizePath("user://game_save.broken.json"));
+                SaveGame();
+                return;
+            }
 
-            ExtraLives = new Dictionary<string, int>();
-            if (root.ContainsKey("extraLives"))
-                foreach (var kv in root["extraLives"].AsGodotDictionary())
+            UnlockedEquipmentSets = DeserializeBoolDict(GetDict(root, "unlockedSets"));
+            UnlockedCharacters    = DeserializeBoolDict(GetDict(root, "unlockedCharacters"));
+            UnlockedCharacters[MainCharacterId] = true;
+
+            foreach (var kv in GetDict(root, "extraLives"))
+                if (kv.Value.VariantType is Variant.Type.Int or Variant.Type.Float)
                     ExtraLives[kv.Key.AsString()] = kv.Value.AsInt32();
 
-            RitualQuestProgress = root.ContainsKey("ritualProgress")
-                ? root["ritualProgress"].AsInt32() : 0;
+            RitualQuestProgress = GetInt(root, "ritualProgress");
+            WorldSeed           = GetInt(root, "worldSeed");
+        }
 
-            WorldSeed = root.ContainsKey("worldSeed")
-                ? root["worldSeed"].AsInt32() : 0;
+        private void ResetToDefaults()
+        {
+            UnlockedEquipmentSets = new();
+            UnlockedCharacters    = new() { { MainCharacterId, true } };
+            ExtraLives            = new();
+            RitualQuestProgress   = 0;
+            WorldSeed             = 0;
         }
 
         // ─── Hilfsmethoden ────────────────────────────────────────────────
+
+        private static Godot.Collections.Dictionary GetDict(Godot.Collections.Dictionary root, string key) =>
+            root.ContainsKey(key) && root[key].VariantType == Variant.Type.Dictionary
+                ? root[key].AsGodotDictionary()
+                : new Godot.Collections.Dictionary();
+
+        private static int GetInt(Godot.Collections.Dictionary root, string key) =>
+            root.ContainsKey(key) && root[key].VariantType is Variant.Type.Int or Variant.Type.Float
+                ? root[key].AsInt32()
+                : 0;
 
         private static Godot.Collections.Dictionary SerializeBoolDict(Dictionary<string, bool> src)
         {
@@ -135,7 +228,9 @@ namespace SurvivorGame.Core
         private static Dictionary<string, bool> DeserializeBoolDict(Godot.Collections.Dictionary src)
         {
             var dict = new Dictionary<string, bool>();
-            foreach (var kv in src) dict[kv.Key.AsString()] = kv.Value.AsBool();
+            foreach (var kv in src)
+                if (kv.Value.VariantType == Variant.Type.Bool)
+                    dict[kv.Key.AsString()] = kv.Value.AsBool();
             return dict;
         }
     }

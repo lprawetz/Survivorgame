@@ -1,172 +1,222 @@
 using Godot;
 using System.Collections.Generic;
+using SurvivorGame.Combat;
 
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// In-Game HUD für 1–4 Spieler.
-    /// Zeigt je Spieler einen HP-Balken, einen gemeinsamen XP-Balken und Gold.
+    /// In-Game HUD für 1–4 Spieler (GamesPlan 13.3):
+    ///   - Je Spieler ein Feld in einer Bildschirmecke (P1 oben links, P2 oben rechts,
+    ///     P3 unten links, P4 unten rechts) mit HP-Balken in Spielerfarbe, Gold und Set-Status.
+    ///   - Oben mittig: gemeinsames Level, XP-Balken, Spielzeit, Endboss-Countdown.
+    ///   - Boss-Lebensbalken, sobald der Endboss erscheint.
     ///
-    /// Verbindet sich automatisch mit allen Nodes der Gruppe "player" sowie
-    /// dem ersten ExperienceSystem der Szene.
-    ///
-    /// SZENEN-AUFBAU (HUD.tscn):
-    ///   CanvasLayer
-    ///     Control  [Script: HUD.cs]
-    ///       VBoxContainer  "PlayerBars"   – obere linke Ecke
-    ///       HBoxContainer  "BottomBar"    – unten
+    /// GameWorld ruft Setup() auf, nachdem die Spieler gespawnt wurden.
     /// </summary>
     public partial class HUD : Control
     {
-        private VBoxContainer _playerBars;
-        private ProgressBar   _xpBar;
-        private Label         _levelLabel;
-        private Label         _goldLabel;
-        private Label         _timerLabel;
+        private class PlayerPanel
+        {
+            public Player      Player;
+            public ProgressBar HpBar;
+            public Label       HpLabel;
+            public Label       GoldLabel;
+            public Label       SetLabel;
+        }
 
-        // HP-Balken je Spieler-Index
-        private readonly Dictionary<int, ProgressBar> _hpBars = new();
+        private readonly Dictionary<int, PlayerPanel> _panels = new();
 
-        private float _elapsedSeconds;
+        private ProgressBar  _xpBar;
+        private Label        _levelLabel;
+        private Label        _timerLabel;
+        private Label        _bossTimerLabel;
+        private Label        _messageLabel;
+        private ProgressBar  _bossBar;
+        private EnemySpawner _spawner;
+        private float        _elapsedSeconds;
+        private float        _messageTime;
 
         public override void _Ready()
         {
-            _playerBars = GetNode<VBoxContainer>("PlayerBars");
-            BuildBottomBar();
-            CallDeferred(MethodName.ConnectToGameNodes);
+            MouseFilter = MouseFilterEnum.Ignore;
+            BuildTopBar();
+            BuildMessage();
+        }
+
+        public void Setup(ExperienceSystem xp, EnemySpawner spawner)
+        {
+            _spawner = spawner;
+
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player player)
+                    AddPlayerPanel(player);
+
+            xp.ExperienceChanged += OnXpChanged;
+            xp.GoldChanged       += OnGoldChanged;
+            xp.LevelUp           += lvl => _levelLabel.Text = $"Lv. {lvl}";
+            OnXpChanged(xp.CurrentXp, xp.XpRequired);
+
+            spawner.BossSpawned  += () => ShowMessage("Der Endboss ist erschienen!", 4f);
+            spawner.BossDefeated += () => ShowMessage("Endboss besiegt!", 4f);
         }
 
         public override void _Process(double delta)
         {
             _elapsedSeconds += (float)delta;
-            if (_timerLabel != null)
+            _timerLabel.Text = FormatTime(_elapsedSeconds);
+
+            if (_spawner != null)
             {
-                int min = (int)_elapsedSeconds / 60;
-                int sec = (int)_elapsedSeconds % 60;
-                _timerLabel.Text = $"{min:00}:{sec:00}";
+                float left = _spawner.BossTimeLeft;
+                _bossTimerLabel.Visible = left > 0f;
+                _bossTimerLabel.Text    = $"Endboss in {FormatTime(left)}";
             }
+
+            UpdateBossBar();
+
+            foreach (var panel in _panels.Values)
+                UpdateSetLabel(panel);
+
+            if (_messageTime > 0f)
+            {
+                _messageTime -= (float)delta;
+                _messageLabel.Modulate = new Color(1, 1, 1, Mathf.Clamp(_messageTime, 0f, 1f));
+            }
+        }
+
+        public void ShowMessage(string text, float seconds)
+        {
+            _messageLabel.Text = text;
+            _messageTime       = seconds;
         }
 
         // ─── Aufbau ──────────────────────────────────────────────────────
 
-        private void BuildBottomBar()
+        private void BuildTopBar()
         {
-            var bottom = new HBoxContainer
+            var top = new VBoxContainer
             {
-                AnchorBottom = 1f,
-                AnchorTop    = 1f,
-                AnchorRight  = 1f,
-                OffsetTop    = -50f,
-                GrowVertical = Control.GrowDirection.Begin,
+                AnchorLeft   = 0.5f, AnchorRight = 0.5f,
+                OffsetLeft   = -200f, OffsetRight = 200f, OffsetTop = 8f,
+                MouseFilter  = MouseFilterEnum.Ignore,
             };
-            AddChild(bottom);
+            AddChild(top);
 
-            // XP-Bereich
-            var xpBox = new VBoxContainer();
-            xpBox.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            bottom.AddChild(xpBox);
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            top.AddChild(row);
 
-            _levelLabel = new Label { Text = "Lv. 1" };
-            xpBox.AddChild(_levelLabel);
+            _levelLabel = OutlinedLabel("Lv. 1", 16);
+            row.AddChild(_levelLabel);
 
-            _xpBar = new ProgressBar { Value = 0, MaxValue = 100, ShowPercentage = false };
-            _xpBar.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            xpBox.AddChild(_xpBar);
+            _timerLabel = OutlinedLabel("00:00", 20);
+            _timerLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            _timerLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            row.AddChild(_timerLabel);
 
-            // Timer (Mitte)
-            _timerLabel = new Label
+            _bossTimerLabel = OutlinedLabel("", 12);
+            row.AddChild(_bossTimerLabel);
+
+            _xpBar = new ProgressBar
             {
-                Text                    = "00:00",
-                HorizontalAlignment     = HorizontalAlignment.Center,
-                SizeFlagsHorizontal     = SizeFlags.ExpandFill,
+                MaxValue          = 100, ShowPercentage = false,
+                CustomMinimumSize = new Vector2(400, 10),
+                MouseFilter       = MouseFilterEnum.Ignore,
             };
-            _timerLabel.AddThemeFontSizeOverride("font_size", 20);
-            bottom.AddChild(_timerLabel);
+            _xpBar.AddThemeStyleboxOverride("fill", FillStyle(new Color("#00CFDF")));
+            top.AddChild(_xpBar);
 
-            // Gold (rechts)
-            _goldLabel = new Label
+            _bossBar = new ProgressBar
             {
-                Text                = "Gold: 0",
-                HorizontalAlignment = HorizontalAlignment.Right,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+                MaxValue          = 1, ShowPercentage = false, Visible = false,
+                CustomMinimumSize = new Vector2(400, 14),
+                MouseFilter       = MouseFilterEnum.Ignore,
             };
-            bottom.AddChild(_goldLabel);
+            _bossBar.AddThemeStyleboxOverride("fill", FillStyle(new Color("#6B0000")));
+            top.AddChild(_bossBar);
         }
 
-        /// <summary>Verbindet sich mit Spielern und ExperienceSystem in der aktuellen Szene.</summary>
-        private void ConnectToGameNodes()
+        private void BuildMessage()
         {
-            // Spieler-HP-Balken
-            int index = 0;
-            foreach (Node node in GetTree().GetNodesInGroup("player"))
-            {
-                if (node is Player player)
-                {
-                    AddPlayerBar(player, index);
-                    player.HpChanged += (cur, max) => OnHpChanged(index, cur, max);
-                    index++;
-                }
-            }
-
-            // XP & Gold
-            var xpSystem = GetTree().GetFirstNodeInGroup("experience_system") as Combat.ExperienceSystem;
-            if (xpSystem != null)
-            {
-                xpSystem.ExperienceChanged += OnXpChanged;
-                xpSystem.GoldChanged       += OnGoldChanged;
-                xpSystem.LevelUp           += OnLevelUp;
-            }
+            _messageLabel = OutlinedLabel("", 26);
+            _messageLabel.AnchorLeft  = 0f; _messageLabel.AnchorRight = 1f;
+            _messageLabel.AnchorTop   = 0.3f; _messageLabel.AnchorBottom = 0.3f;
+            _messageLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            _messageLabel.Modulate = new Color(1, 1, 1, 0);
+            AddChild(_messageLabel);
         }
 
-        private void AddPlayerBar(Player player, int playerIndex)
+        private void AddPlayerPanel(Player player)
         {
-            Color playerColor = playerIndex < CoopCamera.PlayerColors.Length
-                ? CoopCamera.PlayerColors[playerIndex]
-                : Colors.White;
+            int   index = player.PlayerIndex;
+            Color color = player.PlayerColor;
+            bool  right  = index is 1 or 3;
+            bool  bottom = index is 2 or 3;
 
-            var row = new HBoxContainer();
-            _playerBars.AddChild(row);
-
-            var nameLabel = new Label
+            var box = new VBoxContainer
             {
-                Text    = $"P{playerIndex + 1}",
-                Modulate = playerColor,
+                AnchorLeft   = right ? 1f : 0f, AnchorRight  = right ? 1f : 0f,
+                AnchorTop    = bottom ? 1f : 0f, AnchorBottom = bottom ? 1f : 0f,
+                OffsetLeft   = right ? -230f : 10f,
+                OffsetRight  = right ? -10f : 230f,
+                OffsetTop    = bottom ? -86f : 10f,
+                OffsetBottom = bottom ? -10f : 86f,
+                MouseFilter  = MouseFilterEnum.Ignore,
             };
-            nameLabel.AddThemeFontSizeOverride("font_size", 13);
-            row.AddChild(nameLabel);
+            AddChild(box);
+
+            var name = OutlinedLabel($"P{index + 1}  {player.DisplayName}", 14);
+            name.Modulate = color;
+            box.AddChild(name);
 
             var bar = new ProgressBar
             {
-                MinValue         = 0,
-                MaxValue         = player.MaxHp,
-                Value            = player.CurrentHp,
-                ShowPercentage   = false,
-                CustomMinimumSize = new Vector2(180, 16),
+                MinValue          = 0, MaxValue = player.MaxHp, Value = player.CurrentHp,
+                ShowPercentage    = false,
+                CustomMinimumSize = new Vector2(220, 16),
+                MouseFilter       = MouseFilterEnum.Ignore,
             };
-            bar.AddThemeColorOverride("font_color", playerColor);
-            row.AddChild(bar);
+            bar.AddThemeStyleboxOverride("fill", FillStyle(color));
+            box.AddChild(bar);
 
-            var hpLabel = new Label { Text = $"{(int)player.CurrentHp}/{(int)player.MaxHp}" };
-            hpLabel.AddThemeFontSizeOverride("font_size", 11);
-            row.AddChild(hpLabel);
+            var info = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            box.AddChild(info);
+            var hpLabel   = OutlinedLabel("", 11);
+            var goldLabel = OutlinedLabel("Gold: 0", 11);
+            goldLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            goldLabel.HorizontalAlignment = HorizontalAlignment.Right;
+            info.AddChild(hpLabel);
+            info.AddChild(goldLabel);
 
-            _hpBars[playerIndex] = bar;
+            var setLabel = OutlinedLabel("", 11);
+            box.AddChild(setLabel);
+
+            var panel = new PlayerPanel
+            {
+                Player = player, HpBar = bar, HpLabel = hpLabel, GoldLabel = goldLabel, SetLabel = setLabel
+            };
+            _panels[index] = panel;
+
+            // Index aus dem Spieler selbst – nicht aus einer Schleifenvariable (früherer Closure-Bug)
+            player.HpChanged     += (cur, max) => OnHpChanged(panel, cur, max);
+            player.PlayerDied    += () => panel.HpLabel.Text = "Geist – Mitspieler kann wiederbeleben";
+            player.PlayerRevived += () => OnHpChanged(panel, player.CurrentHp, player.MaxHp);
+            OnHpChanged(panel, player.CurrentHp, player.MaxHp);
         }
 
-        // ─── Signal-Handler ───────────────────────────────────────────────
+        // ─── Updates ──────────────────────────────────────────────────────
 
-        private void OnHpChanged(int playerIndex, float current, float max)
+        private static void OnHpChanged(PlayerPanel panel, float current, float max)
         {
-            if (!_hpBars.TryGetValue(playerIndex, out var bar)) return;
-            bar.MaxValue = max;
-            bar.Value    = current;
+            panel.HpBar.MaxValue = max;
+            panel.HpBar.Value    = current;
+            if (!panel.Player.IsDead)
+                panel.HpLabel.Text = $"{(int)current}/{(int)max}";
+        }
 
-            // HP-Label aktualisieren
-            if (bar.GetParent() is HBoxContainer row && row.GetChildCount() > 2)
-            {
-                if (row.GetChild(2) is Label lbl)
-                    lbl.Text = $"{(int)current}/{(int)max}";
-            }
+        private void OnGoldChanged(int playerIndex, int gold)
+        {
+            if (_panels.TryGetValue(playerIndex, out var panel))
+                panel.GoldLabel.Text = $"Gold: {gold}";
         }
 
         private void OnXpChanged(int current, int required)
@@ -175,14 +225,42 @@ namespace SurvivorGame.UI
             _xpBar.Value    = current;
         }
 
-        private void OnLevelUp(int newLevel)
+        private static void UpdateSetLabel(PlayerPanel panel)
         {
-            _levelLabel.Text = $"Lv. {newLevel}";
+            var sm = panel.Player.SetManager;
+            if (sm == null || !IsInstanceValid(panel.Player)) return;
+            if (sm.HasActiveSet)
+                panel.SetLabel.Text = sm.CooldownLeft > 0f
+                    ? $"{sm.ActiveSetName}: {sm.CooldownLeft:0}s"
+                    : $"{sm.ActiveSetName}: BEREIT";
+            else
+                panel.SetLabel.Text = sm.WornPieces.Count > 0 ? $"Ausrüstung {sm.WornPieces.Count}/4" : "";
         }
 
-        private void OnGoldChanged(int gold)
+        private void UpdateBossBar()
         {
-            _goldLabel.Text = $"Gold: {gold}";
+            var boss = GetTree().GetFirstNodeInGroup("boss") as EnemyBase;
+            _bossBar.Visible = boss != null && IsInstanceValid(boss);
+            if (_bossBar.Visible) _bossBar.Value = boss.HpRatio;
         }
+
+        // ─── Hilfen ───────────────────────────────────────────────────────
+
+        private static string FormatTime(float seconds)
+        {
+            int s = Mathf.Max(0, (int)seconds);
+            return $"{s / 60:00}:{s % 60:00}";
+        }
+
+        private static Label OutlinedLabel(string text, int size)
+        {
+            var label = new Label { Text = text, MouseFilter = MouseFilterEnum.Ignore };
+            label.AddThemeFontSizeOverride("font_size", size);
+            label.AddThemeConstantOverride("outline_size", 4);
+            label.AddThemeColorOverride("font_outline_color", Colors.Black);
+            return label;
+        }
+
+        private static StyleBoxFlat FillStyle(Color color) => new() { BgColor = color };
     }
 }

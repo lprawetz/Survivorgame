@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using SurvivorGame.Core;
 using SurvivorGame.Equipment;
 
 namespace SurvivorGame.Combat
@@ -9,23 +10,29 @@ namespace SurvivorGame.Combat
     /// Set die aktive Fähigkeit frei. Als Kind-Node des Spielers einfügen.
     ///
     /// Die aktive Fähigkeit wird über die Aktiv-Taste des Spielers ausgelöst
-    /// (PlayerInputManager.IsActiveAbilityJustPressed).
+    /// (außer ein Händler ist in Reichweite – dann öffnet die Taste den Laden).
+    /// Willenskraft verstärkt die Fähigkeiten und verkürzt die Abklingzeit.
+    /// Ein vollständiges Set wird im Spielstand als „entdeckt" gespeichert (Fortschrittsmenü).
     /// </summary>
     public partial class SetManager : Node
     {
-        // Getragene Teile je Set-ID: Menge der Slots (0–4)
-        private readonly Dictionary<string, HashSet<EquipmentSlot>> _wornPieces = new();
+        // Getragene Teile je Slot (pro Slot genau ein Teil)
+        private readonly Dictionary<EquipmentSlot, string> _worn = new();
 
         private EquipmentSetData _activeSet;   // Vollständig getragenes Set (falls vorhanden)
         private float            _cooldownLeft;
         private Player           _player;
 
-        public bool  HasActiveSet   => _activeSet != null;
-        public float CooldownLeft   => _cooldownLeft;
+        public bool   HasActiveSet  => _activeSet != null;
+        public float  CooldownLeft  => Mathf.Max(0f, _cooldownLeft);
         public string ActiveSetName => _activeSet?.DisplayName ?? "–";
+        public IReadOnlyDictionary<EquipmentSlot, string> WornPieces => _worn;
 
         [Signal] public delegate void SetAbilityReadyEventHandler();
         [Signal] public delegate void SetAbilityUsedEventHandler(string abilityName);
+        [Signal] public delegate void EquipmentChangedEventHandler();
+
+        private float Power => _player?.Stats.AbilityPower ?? 1f;
 
         public override void _Ready()
         {
@@ -41,107 +48,169 @@ namespace SurvivorGame.Combat
                     EmitSignal(SignalName.SetAbilityReady);
             }
 
-            // Aktiv-Taste abfragen
-            if (_activeSet != null && _cooldownLeft <= 0f && _player != null)
-            {
-                var input = PlayerInputManager.Instance;
-                if (input != null && input.IsActiveAbilityJustPressed(_player.PlayerIndex))
-                    UseAbility();
-            }
+            if (_activeSet == null || _cooldownLeft > 0f || _player == null || _player.IsDead) return;
+            if (_player.NearbyMerchant != null) return; // Aktiv-Taste gehört dem Händler
+
+            var input = PlayerInputManager.Instance;
+            if (input != null && input.IsActiveAbilityJustPressed(_player.PlayerIndex))
+                UseAbility();
         }
 
-        /// <summary>Legt ein Ausrüstungsteil an und prüft auf Set-Vollständigkeit.</summary>
+        /// <summary>Legt ein Ausrüstungsteil an (ersetzt das Teil im selben Slot).</summary>
         public void EquipPiece(string setId, EquipmentSlot slot)
         {
-            if (!_wornPieces.TryGetValue(setId, out var slots))
-            {
-                slots = new HashSet<EquipmentSlot>();
-                _wornPieces[setId] = slots;
-            }
-            slots.Add(slot);
+            _worn[slot] = setId;
             RecalculateActiveSet();
+            EmitSignal(SignalName.EquipmentChanged);
         }
 
-        public void UnequipPiece(string setId, EquipmentSlot slot)
+        public void UnequipPiece(EquipmentSlot slot)
         {
-            if (_wornPieces.TryGetValue(setId, out var slots))
-                slots.Remove(slot);
+            _worn.Remove(slot);
             RecalculateActiveSet();
+            EmitSignal(SignalName.EquipmentChanged);
         }
+
+        public bool IsWearing(string setId, EquipmentSlot slot) =>
+            _worn.TryGetValue(slot, out var id) && id == setId;
 
         private void RecalculateActiveSet()
         {
+            var previous = _activeSet;
             _activeSet = null;
-            foreach (var kv in _wornPieces)
+
+            if (_worn.Count == EquipmentSetData.SlotCount)
             {
-                if (kv.Value.Count >= 4 && EquipmentSetDatabase.All.TryGetValue(kv.Key, out var data))
+                string first = null;
+                bool   same  = true;
+                foreach (var id in _worn.Values)
                 {
-                    _activeSet    = data;
-                    _cooldownLeft = 0f;
-                    break;
+                    first ??= id;
+                    if (id != first) { same = false; break; }
                 }
+                if (same && first != null && EquipmentSetDatabase.All.TryGetValue(first, out var data))
+                    _activeSet = data;
+            }
+
+            if (_activeSet != null && _activeSet != previous)
+            {
+                _cooldownLeft = 0f;
+                GetNodeOrNull<SaveSystem>("/root/SaveSystem")?.UnlockSet(_activeSet.Id);
+                EmitSignal(SignalName.SetAbilityReady);
             }
         }
 
         private void UseAbility()
         {
-            _cooldownLeft = _activeSet.Cooldown;
+            float cdr = _player.Stats.AbilityCooldownReduction;
+            _cooldownLeft = _activeSet.Cooldown * (1f - cdr);
             EmitSignal(SignalName.SetAbilityUsed, _activeSet.DisplayName);
 
             switch (_activeSet.Ability)
             {
-                case SetAbility.Erdspalte:          KnockbackNearbyEnemies(200f, 400f); break;
-                case SetAbility.HeilendeFlut:       HealAndSlow(0.3f, 300f);            break;
-                case SetAbility.Windstoss:          DashForward(400f);                  break;
-                case SetAbility.Totenruf:           SummonSpirits(3);                   break;
-                case SetAbility.Feuersturm:         FireStorm(350f);                    break;
-                case SetAbility.GoldeneGelegenheit: GoldRush();                         break;
+                case SetAbility.Erdspalte:          Erdspalte(220f);          break;
+                case SetAbility.HeilendeFlut:       HeilendeFlut(0.3f, 300f); break;
+                case SetAbility.Windstoss:          Windstoss(400f);          break;
+                case SetAbility.Totenruf:           Totenruf(3);              break;
+                case SetAbility.Feuersturm:         Feuersturm(350f);         break;
+                case SetAbility.GoldeneGelegenheit: GoldeneGelegenheit(20f);  break;
             }
         }
 
-        // ─── Fähigkeits-Effekte (vereinfachte Erstimplementierung) ────────
+        // ─── Fähigkeits-Effekte ───────────────────────────────────────────
 
-        private void KnockbackNearbyEnemies(float radius, float force)
+        private IEnumerable<EnemyBase> EnemiesInRadius(Vector2 center, float radius)
         {
+            float r2 = radius * radius;
+            foreach (Node node in GetTree().GetNodesInGroup("enemy"))
+                if (node is EnemyBase e && IsInstanceValid(e) && e.GlobalPosition.DistanceSquaredTo(center) <= r2)
+                    yield return e;
+        }
+
+        // Steinpfeiler: Schaden + starker Rückstoß im Umkreis
+        private void Erdspalte(float radius)
+        {
+            Vector2 origin = _player.GlobalPosition;
+            foreach (var e in new List<EnemyBase>(EnemiesInRadius(origin, radius)))
+            {
+                Vector2 dir = (e.GlobalPosition - origin).Normalized();
+                e.ApplyKnockback(dir * 700f);
+                e.TakeDamage(35f * Power);
+            }
+            GameWorld.AddToWorld(this, AbilityEffect.Ring(origin, radius, new Color(0.65f, 0.5f, 0.3f), 0.35f));
+        }
+
+        // Heilt sich und Verbündete in Reichweite, verlangsamt Gegner
+        private void HeilendeFlut(float healPct, float radius)
+        {
+            Vector2 origin = _player.GlobalPosition;
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && !p.IsDead && p.GlobalPosition.DistanceTo(origin) <= radius)
+                    p.Heal(p.MaxHp * healPct * Power);
+
+            foreach (var e in EnemiesInRadius(origin, radius))
+                e.ApplySlow(0.5f, 4f);
+
+            GameWorld.AddToWorld(this, AbilityEffect.Ring(origin, radius, new Color(0.3f, 0.7f, 1f), 0.5f));
+        }
+
+        // Rast als Windwirbel vorwärts und schleudert Gegner auf dem Weg weg
+        private void Windstoss(float distance)
+        {
+            Vector2 dir = PlayerInputManager.Instance?.GetMovement(_player.PlayerIndex) ?? Vector2.Zero;
+            if (dir == Vector2.Zero) dir = _player.LastMoveDirection;
+
+            Vector2 start = _player.GlobalPosition;
+            Vector2 end   = start + dir.Normalized() * distance;
+            _player.StartDash(dir, distance, 0.3f);
+
             foreach (Node node in GetTree().GetNodesInGroup("enemy"))
             {
-                if (node is not Node2D enemy) continue;
-                Vector2 offset = enemy.GlobalPosition - _player.GlobalPosition;
-                if (offset.Length() <= radius)
-                    enemy.GlobalPosition += offset.Normalized() * (force * 0.1f);
+                if (node is not EnemyBase e) continue;
+                Vector2 closest = Geometry2D.GetClosestPointToSegment(e.GlobalPosition, start, end);
+                if (closest.DistanceTo(e.GlobalPosition) > 70f) continue;
+                Vector2 away = (e.GlobalPosition - closest).Normalized();
+                if (away == Vector2.Zero) away = dir.Orthogonal();
+                e.ApplyKnockback(away * 600f + dir * 200f);
+                e.TakeDamage(20f * Power);
             }
         }
 
-        private void HealAndSlow(float healPct, float radius)
+        // Beschwört Schattengeister, die Gegner jagen
+        private void Totenruf(int count)
         {
-            _player.Heal(_player.MaxHp * healPct);
-            // Verlangsamung: hier vereinfacht als Rückstoß-freie Markierung (Erweiterung folgt)
+            for (int i = 0; i < count; i++)
+            {
+                var spirit = new SpiritMinion
+                {
+                    Damage         = 18f * Power,
+                    GlobalPosition = _player.GlobalPosition + Vector2.FromAngle(Mathf.Tau * i / count) * 40f,
+                };
+                GameWorld.AddToWorld(this, spirit);
+            }
         }
 
-        private void DashForward(float distance)
+        // Expandierender Feuerring mit Brandschaden
+        private void Feuersturm(float radius)
         {
-            var input = PlayerInputManager.Instance;
-            Vector2 dir = input != null ? input.GetMovement(_player.PlayerIndex) : Vector2.Right;
-            if (dir == Vector2.Zero) dir = Vector2.Right;
-            _player.GlobalPosition += dir.Normalized() * distance;
+            var ring = new FireRing
+            {
+                MaxRadius      = radius,
+                Damage         = 30f * Power,
+                BurnDps        = 6f * Power,
+                GlobalPosition = _player.GlobalPosition,
+            };
+            GameWorld.AddToWorld(this, ring);
         }
 
-        private void SummonSpirits(int count)
-        {
-            // Platzhalter: echte Geist-Szene folgt. Sofortiger Flächenschaden als Ersatz.
-            KnockbackNearbyEnemies(250f, 200f);
-        }
-
-        private void FireStorm(float radius)
-        {
-            // Platzhalter-Flächenschaden bis eine echte Feuersturm-Szene existiert.
-            KnockbackNearbyEnemies(radius, 100f);
-        }
-
-        private void GoldRush()
+        // Doppeltes Gold für eine Weile und ein Händler erscheint in der Nähe
+        private void GoldeneGelegenheit(float duration)
         {
             var xp = GetTree().GetFirstNodeInGroup("experience_system") as ExperienceSystem;
-            xp?.AddGold(50); // Sofortbonus als Erstimplementierung
+            xp?.SetGoldBoost(_player.PlayerIndex, 2f, duration);
+
+            var spawner = GetTree().GetFirstNodeInGroup("merchant_spawner") as MerchantSpawner;
+            spawner?.SpawnMerchantNear(_player.GlobalPosition, 160f);
         }
     }
 }

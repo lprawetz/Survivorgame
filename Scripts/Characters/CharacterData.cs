@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using SurvivorGame.Combat;
 
 namespace SurvivorGame.Characters
 {
@@ -10,6 +11,19 @@ namespace SurvivorGame.Characters
         Water,
         Wind,
         Death
+    }
+
+    public static class CharacterElementExtensions
+    {
+        public static string ToGerman(this CharacterElement element) => element switch
+        {
+            CharacterElement.Fire  => "Feuer",
+            CharacterElement.Earth => "Erde",
+            CharacterElement.Water => "Wasser",
+            CharacterElement.Wind  => "Wind",
+            CharacterElement.Death => "Tod",
+            _                      => element.ToString()
+        };
     }
 
     /// <summary>
@@ -32,21 +46,40 @@ namespace SurvivorGame.Characters
         public float MagicDamage  => Intelligence * 6f;
         public float AttackSpeed  => 1.0f + Agility * 0.05f;
         public float CritChance   => Agility * 0.02f;
+
+        /// <summary>Schadensreduktion durch Konstitution (Widerstände), max. 40 %.</summary>
+        public float DamageReduction => Mathf.Min(0.4f, Constitution * 0.02f);
+
+        /// <summary>Stärke der Aktivfähigkeiten (Schaden/Heilung) durch Willenskraft.</summary>
+        public float AbilityPower => 1f + Willpower * 0.05f;
+
+        /// <summary>Abklingzeit-Reduktion der Aktivfähigkeiten durch Willenskraft, max. 40 %.</summary>
+        public float AbilityCooldownReduction => Mathf.Min(0.4f, Willpower * 0.02f);
     }
 
     /// <summary>
-    /// Speichert Auswahl eines Spielers im Coop: welcher Charakter + welche Variante.
+    /// Speichert Auswahl eines Spielers im Coop: welcher Slot, welcher Charakter + welche Variante.
     /// </summary>
     public struct PlayerSelection
     {
         public string CharacterId;
         public int    VariantIndex; // 0–3
+        public int    PlayerIndex;  // Slot 0–3 (P1–P4)
 
-        public PlayerSelection(string id, int variant)
+        public PlayerSelection(string id, int variant, int playerIndex)
         {
             CharacterId  = id;
             VariantIndex = variant;
+            PlayerIndex  = playerIndex;
         }
+    }
+
+    /// <summary>Gewichteter Eintrag im Skill-Pool eines Charakters.</summary>
+    public readonly struct SkillWeight
+    {
+        public SkillType Type   { get; }
+        public int       Weight { get; }
+        public SkillWeight(SkillType type, int weight) { Type = type; Weight = weight; }
     }
 
     public class CharacterData
@@ -58,7 +91,14 @@ namespace SurvivorGame.Characters
         public CharacterElement Element { get; }
         public CharacterStats BaseStats { get; }
         public string PortraitPath { get; }
+        public string SpritePath { get; }
         public bool IsStartCharacter { get; }
+
+        /// <summary>
+        /// Skill-Pool für die Level-Up-Auswahl (vorläufiger „Skillbaum"): welche Upgrades
+        /// dieser Charakter angeboten bekommt und wie häufig.
+        /// </summary>
+        public IReadOnlyList<SkillWeight> SkillPool { get; }
 
         /// <summary>
         /// 4 Varianten-Namen (Index 0 = Hauptname). Stammen aus der Kulturtradition des Charakters.
@@ -78,8 +118,8 @@ namespace SurvivorGame.Characters
         };
 
         public CharacterData(string id, string displayName, string role, string description,
-            CharacterElement element, CharacterStats baseStats, string portraitPath,
-            string[] variantNames, bool isStartCharacter = false)
+            CharacterElement element, CharacterStats baseStats, string portraitPath, string spritePath,
+            string[] variantNames, IReadOnlyList<SkillWeight> skillPool, bool isStartCharacter = false)
         {
             Id               = id;
             DisplayName      = displayName;
@@ -88,13 +128,18 @@ namespace SurvivorGame.Characters
             Element          = element;
             BaseStats        = baseStats;
             PortraitPath     = portraitPath;
+            SpritePath       = spritePath;
             VariantNames     = variantNames ?? new[] { displayName, displayName, displayName, displayName };
+            SkillPool        = skillPool;
             IsStartCharacter = isStartCharacter;
         }
 
         /// <summary>Gibt den Namen für eine bestimmte Variante zurück.</summary>
         public string GetVariantName(int variantIndex)
             => VariantNames[Mathf.Clamp(variantIndex, 0, VariantNames.Length - 1)];
+
+        public static Color GetVariantTint(int variantIndex)
+            => VariantTints[Mathf.Clamp(variantIndex, 0, VariantTints.Length - 1)];
     }
 
     /// <summary>
@@ -102,6 +147,8 @@ namespace SurvivorGame.Characters
     /// </summary>
     public static class CharacterDatabase
     {
+        private static SkillWeight W(SkillType t, int w = 1) => new(t, w);
+
         public static readonly Dictionary<string, CharacterData> All = new()
         {
             {
@@ -122,8 +169,15 @@ namespace SurvivorGame.Characters
                         Willpower    = 7,
                         Endurance    = 5
                     },
-                    portraitPath: "res://Assets/Characters/Fire/Esmaralda.png",
+                    portraitPath: "res://Assets/Characters/Fire/Esmeralda.png",
+                    spritePath:   "res://Assets/Characters/Fire/Esmeralda_sketch.svg",
                     variantNames: new[] { "Esmeralda", "Sera", "Vael", "Kaelra" },
+                    skillPool: new[]
+                    {
+                        W(SkillType.MagicDamageUp, 3), W(SkillType.AreaUp, 2), W(SkillType.Multishot, 2),
+                        W(SkillType.AttackSpeed, 2), W(SkillType.CritChance), W(SkillType.HpUp),
+                        W(SkillType.HpRegen), W(SkillType.SpeedUp),
+                    },
                     isStartCharacter: true)
             },
             {
@@ -144,8 +198,14 @@ namespace SurvivorGame.Characters
                         Willpower    = 5,
                         Endurance    = 2
                     },
-                    portraitPath: "res://Assets/Characters/Earth/Rusk.png",
-                    variantNames: new[] { "Rusk", "Korrath", "Borvann", "Tharok" })
+                    portraitPath: "res://Assets/Characters/Earth/Rusk_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Earth/Rusk_sketch.svg",
+                    variantNames: new[] { "Rusk", "Korrath", "Borvann", "Tharok" },
+                    skillPool: new[]
+                    {
+                        W(SkillType.HpUp, 3), W(SkillType.HpRegen, 2), W(SkillType.DamageUp, 3),
+                        W(SkillType.AreaUp, 2), W(SkillType.AttackSpeed), W(SkillType.SpeedUp),
+                    })
             },
             {
                 "Thalira", new CharacterData(
@@ -165,8 +225,14 @@ namespace SurvivorGame.Characters
                         Willpower    = 8,
                         Endurance    = 4
                     },
-                    portraitPath: "res://Assets/Characters/Water/Thalira.png",
-                    variantNames: new[] { "Thalira", "Nyris", "Selva", "Osea" })
+                    portraitPath: "res://Assets/Characters/Water/Thalira_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Water/Thalira_sketch.svg",
+                    variantNames: new[] { "Thalira", "Nyris", "Selva", "Osea" },
+                    skillPool: new[]
+                    {
+                        W(SkillType.HpRegen, 3), W(SkillType.MagicDamageUp, 2), W(SkillType.HpUp, 2),
+                        W(SkillType.AreaUp, 2), W(SkillType.Multishot), W(SkillType.SpeedUp),
+                    })
             },
             {
                 "Vehyr", new CharacterData(
@@ -186,8 +252,14 @@ namespace SurvivorGame.Characters
                         Willpower    = 4,
                         Endurance    = 8
                     },
-                    portraitPath: "res://Assets/Characters/Wind/Vehyr.png",
-                    variantNames: new[] { "Vehyr", "Caelan", "Aeron", "Ilyr" })
+                    portraitPath: "res://Assets/Characters/Wind/Vehyr_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Wind/Vehyr_sketch.svg",
+                    variantNames: new[] { "Vehyr", "Caelan", "Aeron", "Ilyr" },
+                    skillPool: new[]
+                    {
+                        W(SkillType.AttackSpeed, 3), W(SkillType.CritChance, 3), W(SkillType.SpeedUp, 2),
+                        W(SkillType.DamageUp, 2), W(SkillType.Multishot, 2), W(SkillType.HpUp),
+                    })
             },
             {
                 "Morvane", new CharacterData(
@@ -207,8 +279,14 @@ namespace SurvivorGame.Characters
                         Willpower    = 9,
                         Endurance    = 3
                     },
-                    portraitPath: "res://Assets/Characters/Death/Morvane.png",
-                    variantNames: new[] { "Morvane", "Varkh", "Nyxar", "Drenhal" })
+                    portraitPath: "res://Assets/Characters/Death/Morvane_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Death/Morvane_sketch.svg",
+                    variantNames: new[] { "Morvane", "Varkh", "Nyxar", "Drenhal" },
+                    skillPool: new[]
+                    {
+                        W(SkillType.MagicDamageUp, 3), W(SkillType.Multishot, 3), W(SkillType.AreaUp, 2),
+                        W(SkillType.CritChance), W(SkillType.HpUp), W(SkillType.HpRegen),
+                    })
             }
         };
     }

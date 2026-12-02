@@ -6,7 +6,7 @@ namespace SurvivorGame.Core
 {
     /// <summary>
     /// Autoload-Singleton: Überträgt Daten zwischen Szenen (CharacterSelect → GameWorld).
-    /// Hält die Spielerauswahlen (Charakter + Variante) für die aktuelle Runde.
+    /// Hält die Spielerauswahlen (Charakter + Variante + Spieler-Slot) für die aktuelle Runde.
     /// </summary>
     public partial class GameState : Node
     {
@@ -15,7 +15,7 @@ namespace SurvivorGame.Core
         /// <summary>Auswahlen aller aktiven Spieler für die laufende Runde.</summary>
         public List<PlayerSelection> PlayerSelections { get; private set; } = new()
         {
-            new PlayerSelection("Esmeralda", 0) // Fallback: Solo P1
+            new PlayerSelection(SaveSystem.MainCharacterId, 0, 0) // Fallback: Solo P1
         };
 
         public int ActivePlayerCount => PlayerSelections.Count;
@@ -33,23 +33,6 @@ namespace SurvivorGame.Core
         {
             if (selections == null || selections.Count == 0) return;
             PlayerSelections = new List<PlayerSelection>(selections);
-        }
-
-        /// <summary>
-        /// Kompatibilitätsmethode: liest das Godot-Array-Format aus CharacterSelect.
-        /// Format: Array von Dictionaries mit "CharacterId" und "VariantIndex".
-        /// </summary>
-        public void SetSelectionsFromArray(Godot.Collections.Array arr)
-        {
-            PlayerSelections.Clear();
-            foreach (var item in arr)
-            {
-                var dict = item.AsGodotDictionary();
-                PlayerSelections.Add(new PlayerSelection(
-                    dict["CharacterId"].AsString(),
-                    dict["VariantIndex"].AsInt32()
-                ));
-            }
         }
     }
 }

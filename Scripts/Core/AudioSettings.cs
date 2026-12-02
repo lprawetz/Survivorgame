@@ -1,0 +1,56 @@
+using Godot;
+
+namespace SurvivorGame.Core
+{
+    /// <summary>
+    /// Lädt, speichert und wendet die Lautstärke-Einstellungen (user://settings.cfg) an.
+    /// Werte sind linear 0.0–1.0 und werden auf die Busse Master, Music und SFX gelegt.
+    /// </summary>
+    public static class AudioSettings
+    {
+        private const string SettingsPath = "user://settings.cfg";
+
+        public static readonly string[] Buses = { "Master", "Music", "SFX" };
+
+        public static double Master { get; set; } = 1.0;
+        public static double Music  { get; set; } = 1.0;
+        public static double Sfx    { get; set; } = 1.0;
+
+        public static void LoadAndApply()
+        {
+            var cfg = new ConfigFile();
+            if (cfg.Load(SettingsPath) == Error.Ok)
+            {
+                Master = (double)cfg.GetValue("audio", "master", 1.0);
+                Music  = (double)cfg.GetValue("audio", "music",  1.0);
+                Sfx    = (double)cfg.GetValue("audio", "sfx",    1.0);
+            }
+            ApplyAll();
+        }
+
+        public static void Save()
+        {
+            var cfg = new ConfigFile();
+            cfg.SetValue("audio", "master", Master);
+            cfg.SetValue("audio", "music",  Music);
+            cfg.SetValue("audio", "sfx",    Sfx);
+            cfg.Save(SettingsPath);
+        }
+
+        public static void ApplyAll()
+        {
+            Apply("Master", Master);
+            Apply("Music",  Music);
+            Apply("SFX",    Sfx);
+        }
+
+        public static void Apply(string busName, double linearValue)
+        {
+            int idx = AudioServer.GetBusIndex(busName);
+            if (idx < 0) return;
+            // Lautstärke 0.0–1.0 → Dezibel; Stille bei 0 = -80 dB
+            float db = linearValue <= 0.0001 ? -80f : Mathf.LinearToDb((float)linearValue);
+            AudioServer.SetBusVolumeDb(idx, db);
+        }
+    }
+}

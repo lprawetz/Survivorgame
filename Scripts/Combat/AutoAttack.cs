@@ -7,56 +7,72 @@ namespace SurvivorGame.Combat
     /// Automatisches Angriffssystem. Als Kind-Node des Spielers einfügen.
     /// Sucht periodisch den nächsten Gegner und spawnt ein Projektil in seine Richtung.
     ///
-    /// SETUP im Editor:
-    ///   - ProjectileScene: res://Scenes/World/Projectile.tscn zuweisen
-    ///   - Node ist Kind von Player (CharacterBody2D)
-    ///
-    /// Wird von Player über ApplyStatModifier mit neuen Werten versorgt.
+    /// Werte aus den Attributen (Player ruft Configure() nach dem Laden der Daten auf):
+    ///   Schaden          = BaseDamage + Stärke-Anteil × DamageMultiplier + Intelligenz-Anteil × MagicDamageMultiplier
+    ///   Angriffstempo    = Beweglichkeit (CharacterStats.AttackSpeed) × AttackSpeedMultiplier
+    ///   Krit-Chance      = Beweglichkeit (CharacterStats.CritChance) + Upgrades
     /// Das Element des Spielers bestimmt die Projektilfarbe.
     /// </summary>
     public partial class AutoAttack : Node
     {
         [Export] public PackedScene ProjectileScene  { get; set; }
         [Export] public float       BaseInterval     { get; set; } = 1.2f; // Sekunden zwischen Angriffen
-        [Export] public float       BaseDamage       { get; set; } = 12f;
+        [Export] public float       BaseDamage       { get; set; } = 4f;
+        [Export] public float       AttributeDamageFactor { get; set; } = 0.15f; // Anteil von Angriffs-/Magieschaden
         [Export] public float       AttackRange      { get; set; } = 420f;
 
         // Multiplikatoren – werden vom UpgradeApplier verändert
-        public float DamageMultiplier      { get; set; } = 1.0f;
-        public float AttackSpeedMultiplier { get; set; } = 1.0f;
-        public float CritChance            { get; set; } = 0.0f;
+        public float DamageMultiplier      { get; set; } = 1.0f;  // physischer Anteil (Stärke)
+        public float MagicDamageMultiplier { get; set; } = 1.0f;  // magischer Anteil (Intelligenz)
+        public float AttackSpeedMultiplier { get; private set; } = 1.0f;
+        public float BonusCritChance       { get; set; } = 0.0f;
         public float AreaMultiplier        { get; set; } = 1.0f;
         public int   ExtraProjectiles      { get; set; } = 0;
 
-        private const float CritDamageFactor = 2.0f;
-        private readonly RandomNumberGenerator _rng = new();
+        public const int   MaxExtraProjectiles = 6;
+        private const float CritDamageFactor   = 2.0f;
 
-        private Timer   _timer;
-        private Node2D  _owner2D;
-        private Color   _projectileColor = new Color(1f, 0.5f, 0.1f);
+        private readonly RandomNumberGenerator _rng = new();
+        private Timer          _timer;
+        private Player         _player;
+        private CharacterStats _stats = new();
+        private Color          _projectileColor = new Color(1f, 0.5f, 0.1f);
+
+        public float CritChance => Mathf.Clamp(_stats.CritChance + BonusCritChance, 0f, 1f);
+
+        public float CurrentDamage =>
+            BaseDamage
+            + _stats.AttackDamage * AttributeDamageFactor * DamageMultiplier
+            + _stats.MagicDamage  * AttributeDamageFactor * MagicDamageMultiplier;
 
         public override void _Ready()
         {
-            _owner2D = GetParent<Node2D>();
             _rng.Randomize();
-
-            // Projektilfarbe aus Charakter-Element ableiten
-            if (_owner2D is Player player && player.Data != null)
-                _projectileColor = ElementToColor(player.Data.Element);
-
             _timer = new Timer { WaitTime = BaseInterval, Autostart = true };
             _timer.Timeout += TryAttack;
             AddChild(_timer);
         }
 
+        /// <summary>Übernimmt Attribute und Element des Spielers.</summary>
+        public void Configure(Player player)
+        {
+            _player = player;
+            if (player.Data != null)
+            {
+                _stats           = player.Data.BaseStats;
+                _projectileColor = ElementToColor(player.Data.Element);
+            }
+            UpdateInterval();
+        }
+
         private void TryAttack()
         {
-            if (ProjectileScene == null) return;
+            if (ProjectileScene == null || _player == null || _player.IsDead) return;
 
             var target = FindNearestEnemy();
             if (target == null) return;
 
-            Vector2 baseDir = (target.GlobalPosition - _owner2D.GlobalPosition).Normalized();
+            Vector2 baseDir = (target.GlobalPosition - _player.GlobalPosition).Normalized();
 
             // Hauptprojektil + zusätzliche Projektile leicht fächerförmig
             int total = 1 + ExtraProjectiles;
@@ -69,13 +85,13 @@ namespace SurvivorGame.Combat
 
         private Node2D FindNearestEnemy()
         {
-            Node2D nearest  = null;
-            float  minDist  = AttackRange;
+            Node2D nearest = null;
+            float  minDist = AttackRange * AttackRange;
 
             foreach (Node node in GetTree().GetNodesInGroup("enemy"))
             {
                 if (node is not Node2D enemy || !IsInstanceValid(enemy)) continue;
-                float dist = _owner2D.GlobalPosition.DistanceTo(enemy.GlobalPosition);
+                float dist = _player.GlobalPosition.DistanceSquaredTo(enemy.GlobalPosition);
                 if (dist < minDist) { minDist = dist; nearest = enemy; }
             }
             return nearest;
@@ -84,24 +100,29 @@ namespace SurvivorGame.Combat
         private void SpawnProjectile(Vector2 direction)
         {
             var proj = ProjectileScene.Instantiate<Projectile>();
-            proj.GlobalPosition = _owner2D.GlobalPosition;
+            proj.GlobalPosition = _player.GlobalPosition;
 
-            float damage = BaseDamage * DamageMultiplier;
+            float damage = CurrentDamage;
             if (_rng.Randf() < CritChance) damage *= CritDamageFactor;
 
-            proj.Initialize(direction, damage, _projectileColor);
+            proj.Initialize(direction, damage, _projectileColor, AttackRange * 1.2f);
             proj.Scale = new Vector2(AreaMultiplier, AreaMultiplier);
-            GetTree().CurrentScene.AddChild(proj);
+            GameWorld.AddToWorld(this, proj);
         }
 
-        /// <summary>Aktualisiert Angriffsintervall nach Attributänderung.</summary>
-        public void ApplyAttackSpeed(float multiplier)
+        /// <summary>Erhöht die Angriffsgeschwindigkeit um einen additiven Prozentwert.</summary>
+        public void AddAttackSpeed(float percent)
         {
-            AttackSpeedMultiplier    = multiplier;
-            _timer.WaitTime          = BaseInterval / Mathf.Max(0.1f, AttackSpeedMultiplier);
+            AttackSpeedMultiplier += percent;
+            UpdateInterval();
         }
 
-        public void ApplyDamageBonus(float multiplier) => DamageMultiplier = multiplier;
+        private void UpdateInterval()
+        {
+            if (_timer == null) return;
+            float speed = _stats.AttackSpeed * AttackSpeedMultiplier;
+            _timer.WaitTime = BaseInterval / Mathf.Max(0.1f, speed);
+        }
 
         private static Color ElementToColor(CharacterElement element) => element switch
         {

@@ -24,6 +24,17 @@ namespace SurvivorGame.Equipment
 
     public class EquipmentSetData
     {
+        public const int SlotCount = 4;
+
+        public static string SlotName(EquipmentSlot slot) => slot switch
+        {
+            EquipmentSlot.Head  => "Kopf",
+            EquipmentSlot.Chest => "Brust",
+            EquipmentSlot.Hands => "Hände",
+            EquipmentSlot.Feet  => "Füße",
+            _                   => slot.ToString()
+        };
+
         public string     Id           { get; }
         public string     DisplayName  { get; }
         public string     Culture      { get; }

@@ -1,9 +1,0 @@
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\Survivorgame.csproj.AssemblyReference.cache
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\Survivorgame.GeneratedMSBuildEditorConfig.editorconfig
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\Survivorgame.AssemblyInfoInputs.cache
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\Survivorgame.AssemblyInfo.cs
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\Survivorgame.csproj.CoreCompileInputs.cache
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\Survivorgame.sourcelink.json
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\Survivorgame.dll
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\refint\Survivorgame.dll
-C:\Users\lpraw\Coding Projekte\Survivorgame\.godot\mono\temp\obj\Debug\Survivorgame.pdb

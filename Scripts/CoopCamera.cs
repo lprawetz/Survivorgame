@@ -5,13 +5,13 @@ namespace SurvivorGame
 {
     /// <summary>
     /// Dynamische Coop-Kamera für 1–4 Spieler.
-    /// Zentriert sich auf den Mittelpunkt aller aktiven Spieler und
-    /// zoomt automatisch heraus, wenn die Spieler sich voneinander entfernen.
+    /// Zentriert sich auf den Mittelpunkt aller lebenden Spieler und zoomt automatisch
+    /// heraus, damit alle im Bild bleiben (Minimum ZoomMin).
     ///
-    /// SETUP im Godot-Editor (GameWorld.tscn):
-    ///   - Diesen Node als Camera2D in die GameWorld-Szene einfügen.
-    ///   - PositionSmoothingEnabled = true, PositionSmoothingSpeed = 5
-    ///   - Alle Spieler müssen zur Gruppe "player" gehören.
+    /// Gummiband: Spieler, die weiter als RubberbandRadius (Pixel) vom Gruppenmittelpunkt
+    /// entfernt sind, werden sanft zurückgezogen. Der Sog wird als zusätzliche
+    /// Geschwindigkeit an den Spieler übergeben (Player.ExternalPull), damit Kollisionen
+    /// respektiert werden und nichts ruckelt.
     /// </summary>
     public partial class CoopCamera : Camera2D
     {
@@ -19,47 +19,79 @@ namespace SurvivorGame
         [Export] public float ZoomMin          { get; set; } = 0.4f;
         [Export] public float ZoomSpeed        { get; set; } = 2.0f;   // Zoom-Glättung
         [Export] public float CameraLerpSpeed  { get; set; } = 5.0f;   // Positions-Glättung
-        [Export] public float RubberbandRadius { get; set; } = 600f;   // Tiles bis Gummiband
-        [Export] public float RubberbandForce  { get; set; } = 300f;   // Kraft des Rückzugs
+        [Export] public float ScreenMargin     { get; set; } = 160f;   // Rand um die Spieler (px)
+        [Export] public float RubberbandRadius { get; set; } = 600f;   // px bis Gummiband greift
+        [Export] public float RubberbandStrength { get; set; } = 2.5f; // px/s Sog je px Überschreitung
+        [Export] public float RubberbandMaxPull  { get; set; } = 260f; // max. Sog in px/s
 
         // Spielerfarben: P1=Rot, P2=Blau, P3=Grün, P4=Gelb
         public static readonly Color[] PlayerColors =
         {
-            new Color(1.00f, 0.27f, 0.27f), // P1 Rot
-            new Color(0.27f, 0.53f, 1.00f), // P2 Blau
-            new Color(0.27f, 0.80f, 0.27f), // P3 Grün
-            new Color(1.00f, 0.87f, 0.00f), // P4 Gelb
+            new Color("#FF4444"), // P1 Rot
+            new Color("#4488FF"), // P2 Blau
+            new Color("#44CC44"), // P3 Grün
+            new Color("#FFDD00"), // P4 Gelb
         };
 
-        private List<Node2D> _players = new();
+        public static Color GetPlayerColor(int index) =>
+            index >= 0 && index < PlayerColors.Length ? PlayerColors[index] : Colors.White;
+
+        private readonly List<Player> _players = new();
+        private readonly List<Player> _alive   = new();
+        private bool _snapped;
 
         public override void _Ready()
         {
-            PositionSmoothingEnabled = true;
-            PositionSmoothingSpeed   = CameraLerpSpeed;
+            // Glättung passiert manuell in _Process – keine doppelte Glättung
+            PositionSmoothingEnabled = false;
+            Zoom = new Vector2(ZoomDefault, ZoomDefault);
         }
 
         public override void _Process(double delta)
         {
             RefreshPlayerList();
-            if (_players.Count == 0) return;
+            var focus = _alive.Count > 0 ? _alive : _players;
+            if (focus.Count == 0) return;
 
-            Vector2 center    = ComputeCenter();
-            float   maxRadius = ComputeMaxRadius(center);
+            Vector2 center = ComputeCenter(focus);
+            float   target = ComputeTargetZoom(focus, center);
 
-            // Kamera auf Mittelpunkt bewegen
-            GlobalPosition = GlobalPosition.Lerp(center, (float)delta * CameraLerpSpeed);
+            if (!_snapped)
+            {
+                GlobalPosition = center;
+                Zoom           = new Vector2(target, target);
+                _snapped       = true;
+                return;
+            }
 
-            // Zoom anpassen: je größer der Abstand, desto weiter heraus
-            float targetZoom = ComputeTargetZoom(maxRadius);
-            Zoom = Zoom.Lerp(new Vector2(targetZoom, targetZoom), (float)delta * ZoomSpeed);
+            float t = 1f - Mathf.Exp(-(float)delta * CameraLerpSpeed);
+            GlobalPosition = GlobalPosition.Lerp(center, t);
+
+            float z = 1f - Mathf.Exp(-(float)delta * ZoomSpeed);
+            Zoom = Zoom.Lerp(new Vector2(target, target), z);
         }
 
         public override void _PhysicsProcess(double delta)
         {
-            if (_players.Count == 0) return;
-            Vector2 center = ComputeCenter();
-            ApplyRubberband(center, (float)delta);
+            RefreshPlayerList();
+            if (_alive.Count < 2)
+            {
+                foreach (var p in _players) p.ExternalPull = Vector2.Zero;
+                return;
+            }
+
+            Vector2 center = ComputeCenter(_alive);
+            foreach (var p in _players)
+            {
+                float dist = p.GlobalPosition.DistanceTo(center);
+                if (dist <= RubberbandRadius)
+                {
+                    p.ExternalPull = Vector2.Zero;
+                    continue;
+                }
+                float pull = Mathf.Min((dist - RubberbandRadius) * RubberbandStrength, RubberbandMaxPull);
+                p.ExternalPull = (center - p.GlobalPosition).Normalized() * pull;
+            }
         }
 
         // ─── Hilfsmethoden ───────────────────────────────────────────────
@@ -67,55 +99,37 @@ namespace SurvivorGame
         private void RefreshPlayerList()
         {
             _players.Clear();
+            _alive.Clear();
             foreach (Node node in GetTree().GetNodesInGroup("player"))
             {
-                if (node is Node2D p && IsInstanceValid(p))
-                    _players.Add(p);
+                if (node is not Player p || !IsInstanceValid(p)) continue;
+                _players.Add(p);
+                if (!p.IsDead) _alive.Add(p);
             }
         }
 
-        private Vector2 ComputeCenter()
+        private static Vector2 ComputeCenter(List<Player> list)
         {
             Vector2 sum = Vector2.Zero;
-            foreach (var p in _players)
+            foreach (var p in list)
                 sum += p.GlobalPosition;
-            return sum / _players.Count;
+            return sum / list.Count;
         }
 
-        private float ComputeMaxRadius(Vector2 center)
+        /// <summary>Zoom so wählen, dass alle Spieler plus Rand ins Bild passen.</summary>
+        private float ComputeTargetZoom(List<Player> list, Vector2 center)
         {
-            float max = 0f;
-            foreach (var p in _players)
-                max = Mathf.Max(max, center.DistanceTo(p.GlobalPosition));
-            return max;
-        }
-
-        private float ComputeTargetZoom(float maxRadius)
-        {
-            // Linearer Abfall: bei maxRadius=0 → ZoomDefault, bei großem Abstand → ZoomMin
-            float t = Mathf.Clamp(maxRadius / (RubberbandRadius * 1.5f), 0f, 1f);
-            return Mathf.Lerp(ZoomDefault, ZoomMin, t);
-        }
-
-        /// <summary>
-        /// Schiebt Spieler, die zu weit weg sind, sanft zurück zur Gruppe.
-        /// </summary>
-        private void ApplyRubberband(Vector2 center, float delta)
-        {
-            foreach (var player in _players)
+            Vector2 extent = Vector2.Zero;
+            foreach (var p in list)
             {
-                float dist = player.GlobalPosition.DistanceTo(center);
-                if (dist <= RubberbandRadius) continue;
-
-                // Gummiband-Kraft proportional zur Überschreitung
-                float   excess    = dist - RubberbandRadius;
-                Vector2 direction = (center - player.GlobalPosition).Normalized();
-                Vector2 force     = direction * excess * RubberbandForce * delta;
-
-                // Anwenden falls der Spieler ein CharacterBody2D ist
-                if (player is Player p)
-                    p.GlobalPosition += force;
+                Vector2 d = (p.GlobalPosition - center).Abs();
+                extent = new Vector2(Mathf.Max(extent.X, d.X), Mathf.Max(extent.Y, d.Y));
             }
+
+            Vector2 viewport = GetViewportRect().Size;
+            float zx = viewport.X / (2f * extent.X + 2f * ScreenMargin);
+            float zy = viewport.Y / (2f * extent.Y + 2f * ScreenMargin);
+            return Mathf.Clamp(Mathf.Min(zx, zy), ZoomMin, ZoomDefault);
         }
     }
 }
