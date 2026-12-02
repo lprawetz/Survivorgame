@@ -1,0 +1,13 @@
+# Godot 4
+.godot/
+/android/
+*.translation
+
+# .NET / C#
+.mono/
+data_*/
+mono_crash.*.json
+bin/
+obj/
+*.user
+.vs/

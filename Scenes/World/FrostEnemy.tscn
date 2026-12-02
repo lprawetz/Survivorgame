@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://Scenes/World/Enemy.tscn" id="1_base"]
+
+[node name="FrostEnemy" instance=ExtResource("1_base")]
+MaxHp = 45.0
+MovementSpeed = 35.0
+ContactDamage = 7.0
+ExperienceReward = 14
+GoldReward = 3
+Tint = Color(0.6, 0.8, 1, 1)
+

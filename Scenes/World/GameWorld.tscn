@@ -1,20 +1,73 @@
 [gd_scene format=3]
 
-; Minimale Spielwelt-Szene.
-; Füge im Godot-Editor folgende Nodes hinzu:
-;   - MapGenerator  (TileMap, Skript: Scripts/MapGenerator.cs, TileSet konfigurieren)
-;   - Player        (CharacterBody2D, Skript: Scripts/PlayerMovement.cs)
-;       |- Sprite2D
-;       |- CollisionShape2D  (CapsuleShape2D empfohlen)
-;       |- HurtBox           (Area2D, Skript: Scripts/Combat/HurtBox.cs)
-;           |- CollisionShape2D
-;   - Camera2D      (Position Tracking: auf Player setzen)
-;   - EnemySpawner  (Node, Skript: Scripts/Combat/EnemySpawner.cs)
-;   - ExperienceSystem (Node, Skript: Scripts/Combat/ExperienceSystem.cs)
-;   - LevelUpSystem    (Node, Skript: Scripts/Combat/LevelUpSystem.cs)
-;
-; Signal-Verbindungen (im Editor herstellen):
-;   EnemySpawner.DropCollected  -> ExperienceSystem.OnDropCollected
-;   ExperienceSystem.LevelUp    -> LevelUpSystem.OnPlayerLevelUp
+[ext_resource type="Script" path="res://Scripts/World/GameWorld.cs" id="1_world"]
+[ext_resource type="Script" path="res://Scripts/MapGenerator.cs" id="2_map"]
+[ext_resource type="Script" path="res://Scripts/CoopCamera.cs" id="3_cam"]
+[ext_resource type="Script" path="res://Scripts/Combat/EnemySpawner.cs" id="4_spawn"]
+[ext_resource type="Script" path="res://Scripts/Combat/ExperienceSystem.cs" id="5_xp"]
+[ext_resource type="Script" path="res://Scripts/Combat/LevelUpSystem.cs" id="6_lvl"]
+[ext_resource type="Script" path="res://Scripts/Combat/UpgradeApplier.cs" id="7_upg"]
+[ext_resource type="Script" path="res://Scripts/Combat/RoundManager.cs" id="8_round"]
+[ext_resource type="Script" path="res://Scripts/Combat/MerchantSpawner.cs" id="9_mspawn"]
+[ext_resource type="PackedScene" uid="uid://c55m0f74bpe8i" path="res://Scenes/World/Player.tscn" id="10_player"]
+[ext_resource type="PackedScene" uid="uid://2bna3kf4qtvu" path="res://Scenes/World/Enemy.tscn" id="11_enemy"]
+[ext_resource type="PackedScene" path="res://Scenes/World/FrostEnemy.tscn" id="12_frost"]
+[ext_resource type="PackedScene" path="res://Scenes/World/FireEnemy.tscn" id="13_fire"]
+[ext_resource type="PackedScene" path="res://Scenes/World/DesertEnemy.tscn" id="14_desert"]
+[ext_resource type="PackedScene" path="res://Scenes/World/SwampEnemy.tscn" id="15_swamp"]
+[ext_resource type="PackedScene" path="res://Scenes/World/Boss.tscn" id="16_boss"]
+[ext_resource type="PackedScene" path="res://Scenes/World/Merchant.tscn" id="17_merchant"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/HUD.tscn" id="18_hud"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/LevelUpUI.tscn" id="19_lvlui"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/MerchantUI.tscn" id="20_shopui"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/PauseMenu.tscn" id="21_pause"]
+[ext_resource type="PackedScene" path="res://Scenes/UI/GameOverScreen.tscn" id="22_gameover"]
 
 [node name="GameWorld" type="Node2D"]
+script = ExtResource("1_world")
+PlayerScene = ExtResource("10_player")
+
+[node name="Map" type="TileMapLayer" parent="."]
+z_index = -10
+script = ExtResource("2_map")
+
+[node name="Entities" type="Node2D" parent="."]
+y_sort_enabled = true
+
+[node name="Camera" type="Camera2D" parent="."]
+script = ExtResource("3_cam")
+
+[node name="EnemySpawner" type="Node" parent="."]
+script = ExtResource("4_spawn")
+GenericEnemies = Array[PackedScene]([ExtResource("11_enemy")])
+FrostEnemies = Array[PackedScene]([ExtResource("12_frost")])
+FireEnemies = Array[PackedScene]([ExtResource("13_fire")])
+DesertEnemies = Array[PackedScene]([ExtResource("14_desert")])
+SwampEnemies = Array[PackedScene]([ExtResource("15_swamp")])
+BossScene = ExtResource("16_boss")
+
+[node name="MerchantSpawner" type="Node" parent="."]
+script = ExtResource("9_mspawn")
+MerchantScene = ExtResource("17_merchant")
+
+[node name="ExperienceSystem" type="Node" parent="."]
+script = ExtResource("5_xp")
+
+[node name="LevelUpSystem" type="Node" parent="."]
+script = ExtResource("6_lvl")
+
+[node name="UpgradeApplier" type="Node" parent="."]
+script = ExtResource("7_upg")
+
+[node name="RoundManager" type="Node" parent="."]
+script = ExtResource("8_round")
+
+[node name="HUD" parent="." instance=ExtResource("18_hud")]
+
+[node name="LevelUpUI" parent="." instance=ExtResource("19_lvlui")]
+
+[node name="MerchantUI" parent="." instance=ExtResource("20_shopui")]
+
+[node name="PauseMenu" parent="." instance=ExtResource("21_pause")]
+
+[node name="GameOverScreen" parent="." instance=ExtResource("22_gameover")]

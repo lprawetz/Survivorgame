@@ -1,35 +1,49 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 
 namespace SurvivorGame.Combat
 {
     /// <summary>
-    /// Spawnt Gegner um den Spieler herum. Schwierigkeit und Spawn-Rate steigen über Zeit.
-    /// Verbinde das EnemyDied-Signal jedes Gegners mit dem ExperienceSystem.
+    /// Spawnt Gegner außerhalb des Bildschirms um zufällige lebende Spieler.
+    /// Schwierigkeit und Spawn-Rate steigen über Zeit.
     ///
-    /// Im Godot-Editor:
-    ///   - EnemyScenes: Array mit PackedScene-Ressourcen der Gegner-Szenen
-    ///   - Nach ca. 30 Minuten (1800 s) spawnt zusätzlich ein Endboss (TODO: BossScene setzen)
+    /// Gegnerwahl nach Biom an der Spawnposition (BiomeEnemyChance), sonst ein
+    /// generischer Gegner. Coop: Spawnrate +15 % pro zusätzlichem Spieler,
+    /// Gegner-HP +40 % pro zusätzlichem Spieler (EnemyBase.ApplyScaling).
+    ///
+    /// Nach BossSpawnTime (30 Minuten) erscheint der Endboss.
     /// </summary>
     public partial class EnemySpawner : Node
     {
-        [Export] public PackedScene[] EnemyScenes             { get; set; } = Array.Empty<PackedScene>();
-        [Export] public PackedScene   BossScene                { get; set; }
-        [Export] public float         BaseSpawnInterval        { get; set; } = 2.0f;
-        [Export] public float         SpawnRadius              { get; set; } = 500f;
-        [Export] public float         DifficultyIncreaseInterval{ get; set; } = 30f;
-        [Export] public float         BossSpawnTime            { get; set; } = 1800f; // 30 Minuten
+        [Export] public PackedScene[] GenericEnemies { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene[] FrostEnemies   { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene[] FireEnemies    { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene[] DesertEnemies  { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene[] SwampEnemies   { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene   BossScene      { get; set; }
 
-        private Timer  _spawnTimer;
-        private Timer  _difficultyTimer;
-        private Timer  _bossTimer;
-        private Node2D _player;
-        private int    _difficultyLevel = 1;
-        private bool   _bossSpawned;
+        [Export] public float BaseSpawnInterval          { get; set; } = 2.0f;
+        [Export] public float MinSpawnInterval           { get; set; } = 0.5f;
+        [Export] public float SpawnMargin                { get; set; } = 120f;  // px außerhalb des Bildes
+        [Export] public float DifficultyIncreaseInterval { get; set; } = 30f;
+        [Export] public float BossSpawnTime              { get; set; } = 1800f; // 30 Minuten
+        [Export] public float BiomeEnemyChance           { get; set; } = 0.75f;
+        [Export] public int   MaxEnemies                 { get; set; } = 300;
+
+        [Signal] public delegate void DropCollectedEventHandler(int experience, int gold);
+        [Signal] public delegate void BossSpawnedEventHandler();
+        [Signal] public delegate void BossDefeatedEventHandler();
+
+        private Timer _spawnTimer;
+        private Timer _difficultyTimer;
+        private Timer _bossTimer;
+        private int   _difficultyLevel = 1;
+        private bool  _bossSpawned;
         private readonly RandomNumberGenerator _rng = new();
 
-        // Gibt Erfahrung und Gold weiter – verbinde dies mit ExperienceSystem
-        [Signal] public delegate void DropCollectedEventHandler(int experience, int gold);
+        public float BossTimeLeft => _bossSpawned || _bossTimer == null ? 0f : (float)_bossTimer.TimeLeft;
+        public int   DifficultyLevel => _difficultyLevel;
 
         public override void _Ready()
         {
@@ -44,67 +58,126 @@ namespace SurvivorGame.Combat
             AddChild(_difficultyTimer);
 
             _bossTimer = new Timer { WaitTime = BossSpawnTime, OneShot = true, Autostart = true };
-            _bossTimer.Timeout += OnBossTimerTimeout;
+            _bossTimer.Timeout += SpawnBoss;
             AddChild(_bossTimer);
+
+            // Spieler werden erst nach diesem _Ready gespawnt → Intervall danach berechnen
+            CallDeferred(MethodName.UpdateSpawnInterval);
         }
+
+        private static int PlayerCount(SceneTree tree) =>
+            Mathf.Max(1, tree.GetNodesInGroup("player").Count);
 
         private void OnSpawnTimerTimeout()
         {
-            if (_player == null)
-                _player = GetTree().GetFirstNodeInGroup("player") as Node2D;
-            if (_player == null || EnemyScenes.Length == 0) return;
+            if (GetTree().GetNodesInGroup("enemy").Count >= MaxEnemies) return;
+            var anchor = PickLivingPlayer();
+            if (anchor == null) return;
 
             // Mit steigendem Schwierigkeitsgrad mehr Gegner pro Welle
             int spawnCount = 1 + (_difficultyLevel - 1) / 3;
             for (int i = 0; i < spawnCount; i++)
-                SpawnEnemy();
+                SpawnEnemy(anchor);
         }
 
-        private void SpawnEnemy()
+        private void SpawnEnemy(Player anchor)
         {
-            int sceneIndex = _rng.RandiRange(0, EnemyScenes.Length - 1);
-            var scene = EnemyScenes[sceneIndex];
+            Vector2 pos   = RandomOffscreenPosition(anchor.GlobalPosition);
+            var     scene = PickScene(pos);
             if (scene == null) return;
 
             var enemy = scene.Instantiate<EnemyBase>();
-            enemy.GlobalPosition = RandomPositionAroundPlayer();
-            enemy.ApplyDifficultyScale(_difficultyLevel);
+            enemy.GlobalPosition = pos;
+            enemy.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
             enemy.EnemyDied += OnEnemyDied;
-
-            GetParent().AddChild(enemy);
+            GameWorld.AddToWorld(this, enemy);
         }
 
-        private void OnEnemyDied(Vector2 position, int experience, int gold)
+        private PackedScene PickScene(Vector2 worldPos)
+        {
+            PackedScene[] pool = GenericEnemies;
+            var map = GameWorld.Instance?.Map;
+            if (map != null && _rng.Randf() < BiomeEnemyChance)
+            {
+                var biomePool = BiomePool(map.GetBiomeAt(worldPos));
+                if (biomePool.Length > 0) pool = biomePool;
+            }
+            if (pool.Length == 0) pool = GenericEnemies;
+            if (pool.Length == 0) return null;
+            return pool[_rng.RandiRange(0, pool.Length - 1)];
+        }
+
+        private PackedScene[] BiomePool(BiomeType biome) => biome switch
+        {
+            BiomeType.IceWaste or BiomeType.IceMountain or BiomeType.FrozenWater or
+            BiomeType.FrostCoast or BiomeType.GlacierShore or BiomeType.AshSnowSlope => FrostEnemies,
+
+            BiomeType.Volcano or BiomeType.AshPlain or BiomeType.ScarredSlope => FireEnemies,
+
+            BiomeType.Desert or BiomeType.SemiDesert or BiomeType.ColdSteppe => DesertEnemies,
+
+            BiomeType.Swamp or BiomeType.WetMeadow => SwampEnemies,
+
+            _ => Array.Empty<PackedScene>()
+        };
+
+        private void OnEnemyDied(Vector2 position, int experience, int gold, bool isBoss)
         {
             EmitSignal(SignalName.DropCollected, experience, gold);
+            if (isBoss)
+                EmitSignal(SignalName.BossDefeated);
         }
 
         private void OnDifficultyTimerTimeout()
         {
             _difficultyLevel++;
-            float newInterval = Mathf.Max(0.5f, BaseSpawnInterval - _difficultyLevel * 0.08f);
-            _spawnTimer.WaitTime = newInterval;
+            UpdateSpawnInterval();
         }
 
-        private void OnBossTimerTimeout()
+        private void UpdateSpawnInterval()
+        {
+            float interval = Mathf.Max(MinSpawnInterval, BaseSpawnInterval - _difficultyLevel * 0.08f);
+            // Coop: mehr Ziele = mehr Action (+15 % Spawnrate je zusätzlichem Spieler)
+            interval /= 1f + 0.15f * (PlayerCount(GetTree()) - 1);
+            _spawnTimer.WaitTime = interval;
+        }
+
+        public void SpawnBoss()
         {
             if (_bossSpawned || BossScene == null) return;
+            var anchor = PickLivingPlayer();
+            if (anchor == null) return;
             _bossSpawned = true;
 
             var boss = BossScene.Instantiate<EnemyBase>();
-            boss.GlobalPosition = RandomPositionAroundPlayer();
+            boss.GlobalPosition = RandomOffscreenPosition(anchor.GlobalPosition);
+            boss.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
             boss.EnemyDied += OnEnemyDied;
-            GetParent().AddChild(boss);
+            GameWorld.AddToWorld(this, boss);
+            EmitSignal(SignalName.BossSpawned);
         }
 
-        private Vector2 RandomPositionAroundPlayer()
+        private Player PickLivingPlayer()
         {
+            var alive = new List<Player>();
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && !p.IsDead) alive.Add(p);
+            return alive.Count == 0 ? null : alive[_rng.RandiRange(0, alive.Count - 1)];
+        }
+
+        /// <summary>Position knapp außerhalb des sichtbaren Bereichs (abhängig vom Kamera-Zoom).</summary>
+        private Vector2 RandomOffscreenPosition(Vector2 around)
+        {
+            Vector2 viewport = GetViewport().GetVisibleRect().Size;
+            var     camera   = GetViewport().GetCamera2D();
+            float   zoom     = camera?.Zoom.X ?? 1f;
+            float   radius   = viewport.Length() * 0.5f / Mathf.Max(0.1f, zoom) + SpawnMargin;
+            Vector2 center   = camera?.GetScreenCenterPosition() ?? around;
+
             float angle = _rng.RandfRange(0f, Mathf.Tau);
-            float dist  = _rng.RandfRange(SpawnRadius * 0.8f, SpawnRadius);
-            return _player.GlobalPosition + new Vector2(
-                Mathf.Cos(angle) * dist,
-                Mathf.Sin(angle) * dist
-            );
+            float dist  = radius * _rng.RandfRange(1f, 1.15f);
+            // Um die Kameramitte spawnen, damit es für alle Spieler außerhalb des Bildes ist
+            return center + Vector2.FromAngle(angle) * dist;
         }
     }
 }

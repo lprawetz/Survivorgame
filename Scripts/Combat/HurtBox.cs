@@ -4,14 +4,19 @@ namespace SurvivorGame.Combat
 {
 	public enum HurtBoxType
 	{
-		Cooldown,  // Kurze Unverwundbarkeit nach Treffer
+		Cooldown,  // Kurze Unverwundbarkeit nach Nahkampf-Treffer
 		HitOnce    // Deaktiviert die angreifende HitBox nach Treffer
 	}
 
 	/// <summary>
-	/// HurtBox empfängt Schaden von HitBoxen aus der Gruppe "attack".
+	/// HurtBox empfängt Schaden von Angriffen aus der Gruppe "attack".
 	/// Gibt das Signal Hurt(damage) aus, das die besitzende Einheit abhört.
-	/// Lege im Godot-Editor eine CollisionShape2D als Kind-Node an.
+	///
+	/// Projektile treffen immer genau einmal (Projectile.TryConsumeHit) und unterliegen
+	/// keiner Unverwundbarkeit – sonst würden Mehrfachschüsse verschluckt.
+	/// Die Unverwundbarkeit gilt nur für dauerhafte Nahkampf-HitBoxen.
+	///
+	/// Physik-Layer: liegt auf "enemy_hurtbox" (3) und überwacht "player_attack" (4).
 	/// </summary>
 	public partial class HurtBox : Area2D
 	{
@@ -20,29 +25,31 @@ namespace SurvivorGame.Combat
 
 		[Signal] public delegate void HurtEventHandler(float damage);
 
-		private CollisionShape2D _collision;
 		private bool _isInvincible;
 
 		public override void _Ready()
 		{
-			_collision = GetNodeOrNull<CollisionShape2D>("CollisionShape2D");
 			AreaEntered += OnAreaEntered;
 		}
 
 		private void OnAreaEntered(Area2D area)
 		{
-			if (_isInvincible) return;
 			if (!area.IsInGroup("attack")) return;
 
-			// Damage über Variant abrufen (kompatibel mit C#-Export-Properties)
-			Variant damageVariant = area.Get(HitBox.PropertyName.Damage);
-			float damage = damageVariant.AsSingle();
+			if (area is Projectile projectile)
+			{
+				if (projectile.TryConsumeHit())
+					EmitSignal(SignalName.Hurt, projectile.Damage);
+				return;
+			}
 
-			EmitSignal(SignalName.Hurt, damage);
+			if (_isInvincible || area is not HitBox hitBox) return;
+
+			EmitSignal(SignalName.Hurt, hitBox.Damage);
 
 			if (Type == HurtBoxType.Cooldown)
 				StartInvincibility();
-			else if (Type == HurtBoxType.HitOnce && area is HitBox hitBox)
+			else
 				hitBox.TemporaryDisable();
 		}
 
@@ -51,7 +58,7 @@ namespace SurvivorGame.Combat
 			_isInvincible = true;
 			GetTree().CreateTimer(InvincibilityDuration).Timeout += () =>
 			{
-				_isInvincible = false;
+				if (IsInstanceValid(this)) _isInvincible = false;
 			};
 		}
 	}
