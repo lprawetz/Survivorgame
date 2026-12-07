@@ -17,6 +17,7 @@ namespace SurvivorGame.Core
         public const string Menu     = "menu";
         public const string Shop     = "shop";
         public const string GameOver = "game_over";
+        public const string Cutscene = "cutscene";
 
         private static readonly HashSet<string> Reasons = new();
 

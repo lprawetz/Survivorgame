@@ -61,6 +61,14 @@ namespace SurvivorGame
         /// <summary>Händler in Interaktionsreichweite (gesetzt vom Merchant).</summary>
         public Merchant NearbyMerchant { get; set; }
 
+        /// <summary>Grab der Helden in Interaktionsreichweite (gesetzt von der TombSite).</summary>
+        public Tombs.TombSite NearbyTomb { get; set; }
+
+        /// <summary>True, wenn die Aktiv-Taste gerade einem Objekt (Händler, Grab) gehört.</summary>
+        public bool HasInteractionNearby =>
+            (NearbyMerchant != null && IsInstanceValid(NearbyMerchant)) ||
+            (NearbyTomb != null && IsInstanceValid(NearbyTomb) && NearbyTomb.WantsActiveKey);
+
         public AutoAttack AutoAttack { get; private set; }
         public SetManager SetManager { get; private set; }
 

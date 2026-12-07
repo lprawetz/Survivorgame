@@ -42,6 +42,15 @@ namespace SurvivorGame.Combat
 
         public float HpRatio => MaxHp > 0 ? CurrentHp / MaxHp : 0f;
 
+        /// <summary>Champion: deutlich stärker, größer, goldener Schimmer – und lohnender.</summary>
+        public bool IsElite { get; private set; }
+
+        // Werte aus der Szene, bevor Modifikatoren/Skalierung greifen (Basis für die Belohnung)
+        private bool  _baseCaptured;
+        private float _baseHp, _baseDamage, _baseSpeed;
+        private int   _baseXp, _baseGold;
+        private float _coopHpFactor = 1f;
+
         public override void _Ready()
         {
             CurrentHp = MaxHp;
@@ -183,18 +192,84 @@ namespace SurvivorGame.Combat
         /// </summary>
         public void ApplyScaling(int difficultyLevel, int playerCount)
         {
+            CaptureBaseStats();
             int   lvl       = Mathf.Max(0, difficultyLevel - 1);
             float coopHp    = 1f + 0.4f * Mathf.Max(0, playerCount - 1);
             float hpScale   = IsBoss ? 1f : 1f + lvl * 0.15f;
 
             MaxHp         *= hpScale * coopHp;
             CurrentHp      = MaxHp;
-            if (IsBoss) return;
+            _coopHpFactor  = coopHp;
+            if (IsBoss) return; // Boss-Belohnung bleibt wie in der Szene festgelegt
 
             MovementSpeed *= 1f + lvl * 0.05f;
             ContactDamage *= 1f + lvl * 0.08f;
-            ExperienceReward = (int)(ExperienceReward * (1f + lvl * 0.1f));
-            GoldReward       = (int)Mathf.Ceil(GoldReward * (1f + lvl * 0.05f));
+            UpdateRewards();
+        }
+
+        /// <summary>
+        /// Verändert die Grundwerte (vor ApplyScaling aufrufen). Die Belohnung passt sich
+        /// automatisch an die neue Stärke an.
+        /// </summary>
+        public void ApplyModifiers(float hpMul = 1f, float damageMul = 1f, float speedMul = 1f,
+                                   float scaleMul = 1f, Color? tint = null)
+        {
+            CaptureBaseStats();
+            MaxHp         *= hpMul;
+            CurrentHp      = MaxHp;
+            ContactDamage *= damageMul;
+            MovementSpeed *= speedMul;
+            Scale         *= scaleMul;
+            if (tint is Color t) Tint = t;
+            UpdateRewards();
+        }
+
+        /// <summary>Macht den Gegner zum Champion (vor ApplyScaling aufrufen).</summary>
+        public void MakeElite()
+        {
+            if (IsElite || IsBoss) return;
+            IsElite = true;
+            ApplyModifiers(hpMul: 3f, damageMul: 1.5f, speedMul: 1.1f, scaleMul: 1.35f,
+                           tint: Tint.Lerp(new Color(1f, 0.85f, 0.3f), 0.55f));
+        }
+
+        private void CaptureBaseStats()
+        {
+            if (_baseCaptured) return;
+            _baseCaptured = true;
+            _baseHp     = Mathf.Max(1f, MaxHp);
+            _baseDamage = Mathf.Max(0.1f, ContactDamage);
+            _baseSpeed  = Mathf.Max(1f, MovementSpeed);
+            _baseXp     = ExperienceReward;
+            _baseGold   = GoldReward;
+        }
+
+        /// <summary>
+        /// Stärke relativ zu den Szenenwerten: Mittel aus Lebenspunkten und Schaden, leicht
+        /// gewichtet mit dem Tempo. Coop-HP zählt nicht (dafür sind mehr Spieler da).
+        /// EP wachsen voll mit der Stärke, Gold etwas langsamer (Händlerpreise sind fest).
+        /// </summary>
+        public float StrengthFactor =>
+            !_baseCaptured ? 1f :
+            Mathf.Sqrt(MaxHp / _coopHpFactor / _baseHp * (ContactDamage / _baseDamage)) *
+            (0.75f + 0.25f * MovementSpeed / _baseSpeed);
+
+        private void UpdateRewards()
+        {
+            if (IsBoss) return;
+            float strength   = StrengthFactor;
+            ExperienceReward = Mathf.Max(1, Mathf.RoundToInt(_baseXp * strength));
+            GoldReward       = Mathf.Max(1, Mathf.RoundToInt(_baseGold * Mathf.Pow(strength, 0.8f)));
+        }
+
+        public override void _Draw()
+        {
+            if (!IsElite) return;
+            // Goldener Ring unter Champions
+            DrawSetTransform(new Vector2(0, 18), 0f, new Vector2(1f, 0.45f));
+            DrawCircle(Vector2.Zero, 20f, new Color(1f, 0.8f, 0.2f, 0.35f));
+            DrawArc(Vector2.Zero, 20f, 0f, Mathf.Tau, 32, new Color(1f, 0.85f, 0.3f, 0.95f), 2f);
+            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         }
     }
 }

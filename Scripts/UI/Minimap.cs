@@ -1,0 +1,257 @@
+using Godot;
+using System;
+using SurvivorGame.Tombs;
+
+namespace SurvivorGame.UI
+{
+    /// <summary>
+    /// Minikarte mit Fog of War (rechts oben, unter dem Feld von P2).
+    ///   - Zeigt nur Gebiet, das in dieser Runde schon aufgedeckt wurde (FogOfWar).
+    ///   - Markierungen: Spieler (Spielerfarbe), Händler (Gold) und das Grab der Helden
+    ///     (Runenfarbe) – Händler und Grab erst, wenn ihr Standort aufgedeckt ist.
+    ///   - Taste M (Gamepad: Back/Select) schaltet zwischen kleiner Karte und großer Übersicht.
+    ///
+    /// Klein: 1 Kartenpixel = 1 Tile (180 Tiles Ausschnitt).
+    /// Groß:  1 Kartenpixel = 2 Tiles, doppelt so groß dargestellt (560 Tiles Ausschnitt).
+    /// </summary>
+    public partial class Minimap : Control
+    {
+        private const int   SmallImage = 180, SmallDisplay = 180, SmallTilesPerPx = 1;
+        private const int   LargeImage = 280, LargeDisplay = 560, LargeTilesPerPx = 2;
+        private const float SmallRefresh = 0.25f, LargeRefresh = 0.5f;
+
+        private static readonly Color UnknownColor = new(0.05f, 0.06f, 0.08f, 0.92f);
+        private static readonly Color FrameColor   = new(0.75f, 0.8f, 0.85f, 0.9f);
+
+        private FogOfWar     _fog;
+        private MapGenerator _map;
+
+        private Image        _image;
+        private ImageTexture _texture;
+        private byte[]       _pixels;
+        private bool         _large;
+        private float        _timer;
+        private int          _imageSize;
+        private Vector2I     _centerTile;
+        private float        _time;
+        private Label        _hint;
+
+        private static byte[][] _biomeColors;
+
+        public override void _Ready()
+        {
+            MouseFilter = MouseFilterEnum.Ignore;
+            BuildColorTable();
+
+            _hint = new Label { Text = "Karte [M]", MouseFilter = MouseFilterEnum.Ignore };
+            _hint.AddThemeFontSizeOverride("font_size", 10);
+            _hint.AddThemeConstantOverride("outline_size", 3);
+            _hint.AddThemeColorOverride("font_outline_color", Colors.Black);
+            AddChild(_hint);
+
+            ApplyLayout();
+        }
+
+        public void Setup(FogOfWar fog, MapGenerator map)
+        {
+            _fog = fog;
+            _map = map;
+            _timer = 0f;
+        }
+
+        public override void _UnhandledInput(InputEvent e)
+        {
+            bool toggle = (e is InputEventKey k && k.Pressed && !k.Echo && k.PhysicalKeycode == Key.M) ||
+                          (e is InputEventJoypadButton j && j.Pressed && j.ButtonIndex == JoyButton.Back);
+            if (!toggle) return;
+            _large = !_large;
+            ApplyLayout();
+            _timer = 0f;
+            GetViewport().SetInputAsHandled();
+        }
+
+        private void ApplyLayout()
+        {
+            if (_large)
+            {
+                AnchorLeft = AnchorRight = AnchorTop = AnchorBottom = 0.5f;
+                OffsetLeft = -LargeDisplay / 2f; OffsetRight  = LargeDisplay / 2f;
+                OffsetTop  = -LargeDisplay / 2f; OffsetBottom = LargeDisplay / 2f;
+            }
+            else
+            {
+                AnchorLeft = AnchorRight = 1f; AnchorTop = AnchorBottom = 0f;
+                OffsetLeft = -10f - SmallDisplay; OffsetRight  = -10f;
+                OffsetTop  = 96f;                 OffsetBottom = 96f + SmallDisplay;
+            }
+            _hint.Position = new Vector2(2f, (_large ? LargeDisplay : SmallDisplay) + 2f);
+        }
+
+        public override void _Process(double delta)
+        {
+            _time  += (float)delta;
+            _timer -= (float)delta;
+            if (_timer <= 0f && _fog != null && _map != null)
+            {
+                _timer = _large ? LargeRefresh : SmallRefresh;
+                Render();
+            }
+            QueueRedraw(); // Markierungen bewegen sich flüssig
+        }
+
+        // ─── Kartenbild ───────────────────────────────────────────────────
+
+        private void Render()
+        {
+            int size = _large ? LargeImage : SmallImage;
+            int tpp  = _large ? LargeTilesPerPx : SmallTilesPerPx;
+
+            var camera = GetViewport().GetCamera2D();
+            Vector2 centerWorld = camera?.GetScreenCenterPosition() ?? Vector2.Zero;
+            _centerTile = _map.WorldToTile(centerWorld);
+
+            if (_pixels == null || _imageSize != size)
+            {
+                _imageSize = size;
+                _pixels    = new byte[size * size * 4];
+            }
+
+            int half = size / 2;
+            int cs   = FogOfWar.ChunkTiles;
+            var lastChunk = new Vector2I(int.MinValue, int.MinValue);
+            byte[] chunkData = null;
+
+            for (int iy = 0; iy < size; iy++)
+            {
+                int ty = _centerTile.Y + (iy - half) * tpp;
+                int cy = FloorDiv(ty, cs);
+                int ly = ty - cy * cs;
+
+                for (int ix = 0; ix < size; ix++)
+                {
+                    int tx = _centerTile.X + (ix - half) * tpp;
+                    int cx = FloorDiv(tx, cs);
+
+                    if (cx != lastChunk.X || cy != lastChunk.Y)
+                    {
+                        lastChunk = new Vector2I(cx, cy);
+                        if (!_fog.TryGetChunk(lastChunk, out chunkData)) chunkData = null;
+                    }
+
+                    byte biome = chunkData == null ? FogOfWar.Unknown : chunkData[ly * cs + (tx - cx * cs)];
+                    byte[] c   = biome < _biomeColors.Length ? _biomeColors[biome] : null;
+
+                    int o = (iy * size + ix) * 4;
+                    if (c == null)
+                    {
+                        _pixels[o]     = (byte)(UnknownColor.R * 255);
+                        _pixels[o + 1] = (byte)(UnknownColor.G * 255);
+                        _pixels[o + 2] = (byte)(UnknownColor.B * 255);
+                        _pixels[o + 3] = (byte)(UnknownColor.A * 255);
+                    }
+                    else
+                    {
+                        _pixels[o] = c[0]; _pixels[o + 1] = c[1]; _pixels[o + 2] = c[2]; _pixels[o + 3] = 255;
+                    }
+                }
+            }
+
+            if (_image == null || _image.GetWidth() != size)
+            {
+                _image   = Image.CreateFromData(size, size, false, Image.Format.Rgba8, _pixels);
+                _texture = ImageTexture.CreateFromImage(_image);
+            }
+            else
+            {
+                _image.SetData(size, size, false, Image.Format.Rgba8, _pixels);
+                _texture.Update(_image);
+            }
+        }
+
+        private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
+
+        private static void BuildColorTable()
+        {
+            if (_biomeColors != null) return;
+            var values = Enum.GetValues<BiomeType>();
+            _biomeColors = new byte[values.Length][];
+            foreach (var biome in values)
+            {
+                Color color = MapColor(biome);
+                _biomeColors[(int)biome] = new[]
+                {
+                    (byte)(color.R * 255), (byte)(color.G * 255), (byte)(color.B * 255)
+                };
+            }
+        }
+
+        private static Color MapColor(BiomeType biome)
+        {
+            switch (biome)
+            {
+                case BiomeType.HeroTomb:        return TombSite.ObeliskCyan;
+                case BiomeType.DragonGraveyard: return new Color("#D8D2C0");
+                case BiomeType.Island:          return new Color("#BFC27A");
+            }
+            var (group, tint) = BiomeCatalog.Visuals[biome];
+            Color baseColor = BiomeCatalog.FallbackColors.TryGetValue(group, out var c) ? c : Colors.Gray;
+            return tint == Colors.White ? baseColor : baseColor * tint;
+        }
+
+        // ─── Zeichnen ─────────────────────────────────────────────────────
+
+        public override void _Draw()
+        {
+            float display = _large ? LargeDisplay : SmallDisplay;
+            var   rect    = new Rect2(Vector2.Zero, new Vector2(display, display));
+
+            DrawRect(rect, UnknownColor);
+            if (_texture != null) DrawTextureRect(_texture, rect, false);
+            if (_map == null) return;
+
+            int   tpp     = _large ? LargeTilesPerPx : SmallTilesPerPx;
+            float pxScale = display / Mathf.Max(1, _imageSize);
+            Vector2 centerWorld = _map.TileToWorld(_centerTile);
+            float tileSize = _map.TileSet?.TileSize.X ?? 64;
+
+            Vector2 ToMap(Vector2 world) =>
+                ((world - centerWorld) / (tileSize * tpp) + new Vector2(_imageSize / 2f, _imageSize / 2f)) * pxScale
+                + new Vector2(pxScale / 2f, pxScale / 2f);
+
+            // Händler
+            foreach (Node node in GetTree().GetNodesInGroup("merchant"))
+                if (node is Node2D m && _fog.IsRevealed(_map.WorldToTile(m.GlobalPosition)))
+                {
+                    Vector2 p = ToMap(m.GlobalPosition);
+                    if (rect.HasPoint(p))
+                        DrawRect(new Rect2(p - new Vector2(3, 3), new Vector2(6, 6)), new Color(1f, 0.82f, 0.2f));
+                }
+
+            // Grab der Helden
+            foreach (Node node in GetTree().GetNodesInGroup("hero_tomb"))
+                if (node is TombSite t && _fog.IsRevealed(_map.WorldToTile(t.GlobalPosition)))
+                {
+                    Vector2 p = ToMap(t.GlobalPosition);
+                    if (!rect.HasPoint(p)) continue;
+                    float pulse = t.IsFinished ? 0f : 0.5f + 0.5f * Mathf.Sin(_time * 4f);
+                    Color col   = t.IsFinished ? new Color(0.6f, 0.6f, 0.65f) : t.RuneColor;
+                    float s     = 5f + 2f * pulse;
+                    DrawColoredPolygon(new[] { p + new Vector2(0, -s), p + new Vector2(s, 0), p + new Vector2(0, s), p + new Vector2(-s, 0) }, col);
+                    DrawPolyline(new[] { p + new Vector2(0, -s), p + new Vector2(s, 0), p + new Vector2(0, s), p + new Vector2(-s, 0), p + new Vector2(0, -s) },
+                        Colors.Black, 1f);
+                }
+
+            // Spieler
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player pl && IsInstanceValid(pl))
+                {
+                    Vector2 p = ToMap(pl.GlobalPosition);
+                    if (!rect.HasPoint(p)) continue;
+                    DrawCircle(p, 4.5f, Colors.Black);
+                    DrawCircle(p, 3.5f, pl.IsDead ? new Color(pl.PlayerColor, 0.4f) : pl.PlayerColor);
+                }
+
+            DrawRect(rect, FrameColor, false, 2f);
+        }
+    }
+}

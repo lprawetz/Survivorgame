@@ -59,6 +59,10 @@ namespace SurvivorGame.Core
             characterId == MainCharacterId ||
             (UnlockedCharacters.TryGetValue(characterId, out bool v) && v);
 
+        /// <summary>True, wenn der Charakter schon einmal frei war und ins Grab zurückgekehrt ist.</summary>
+        public bool WasReturnedToTomb(string characterId) =>
+            UnlockedCharacters.TryGetValue(characterId, out bool v) && !v;
+
         public void UnlockCharacter(string characterId)
         {
             UnlockedCharacters[characterId] = true;

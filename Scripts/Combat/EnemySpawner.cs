@@ -31,6 +31,11 @@ namespace SurvivorGame.Combat
         [Export] public float BiomeEnemyChance           { get; set; } = 0.75f;
         [Export] public int   MaxEnemies                 { get; set; } = 300;
 
+        // Champions: Grundchance + Zuwachs je Schwierigkeitsstufe, gedeckelt
+        [Export] public float EliteBaseChance            { get; set; } = 0.02f;
+        [Export] public float EliteChancePerLevel        { get; set; } = 0.004f;
+        [Export] public float EliteMaxChance             { get; set; } = 0.12f;
+
         [Signal] public delegate void DropCollectedEventHandler(int experience, int gold);
         [Signal] public delegate void BossSpawnedEventHandler();
         [Signal] public delegate void BossDefeatedEventHandler();
@@ -88,9 +93,27 @@ namespace SurvivorGame.Combat
 
             var enemy = scene.Instantiate<EnemyBase>();
             enemy.GlobalPosition = pos;
+            float eliteChance = Mathf.Min(EliteMaxChance, EliteBaseChance + EliteChancePerLevel * _difficultyLevel);
+            if (_rng.Randf() < eliteChance) enemy.MakeElite();
             enemy.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
             enemy.EnemyDied += OnEnemyDied;
             GameWorld.AddToWorld(this, enemy);
+        }
+
+        /// <summary>
+        /// Spawnt einen Gegner an einer festen Position (z. B. Grabwächter). configure wird vor
+        /// der Schwierigkeits-Skalierung aufgerufen; Drops laufen wie bei normalen Gegnern.
+        /// </summary>
+        public EnemyBase SpawnCustom(Vector2 position, System.Action<EnemyBase> configure = null)
+        {
+            if (GenericEnemies.Length == 0) return null;
+            var enemy = GenericEnemies[0].Instantiate<EnemyBase>();
+            enemy.GlobalPosition = position;
+            configure?.Invoke(enemy);
+            enemy.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
+            enemy.EnemyDied += OnEnemyDied;
+            GameWorld.AddToWorld(this, enemy);
+            return enemy;
         }
 
         private PackedScene PickScene(Vector2 worldPos)

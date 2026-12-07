@@ -49,7 +49,7 @@ namespace SurvivorGame.Combat
             }
 
             if (_activeSet == null || _cooldownLeft > 0f || _player == null || _player.IsDead) return;
-            if (_player.NearbyMerchant != null) return; // Aktiv-Taste gehört dem Händler
+            if (_player.HasInteractionNearby) return; // Aktiv-Taste gehört Händler/Grab
 
             var input = PlayerInputManager.Instance;
             if (input != null && input.IsActiveAbilityJustPressed(_player.PlayerIndex))

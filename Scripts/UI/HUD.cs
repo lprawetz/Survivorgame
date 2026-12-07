@@ -43,9 +43,27 @@ namespace SurvivorGame.UI
             BuildMessage();
         }
 
-        public void Setup(ExperienceSystem xp, EnemySpawner spawner)
+        public void Setup(ExperienceSystem xp, EnemySpawner spawner,
+                          Tombs.TombManager tombs = null, FogOfWar fog = null, MapGenerator map = null)
         {
             _spawner = spawner;
+
+            if (tombs != null)
+            {
+                // Leuchten am Rand liegt hinter allen anderen HUD-Elementen
+                var glow = new TombGlowHint { Name = "TombGlowHint" };
+                AddChild(glow);
+                MoveChild(glow, 0);
+                glow.Setup(tombs);
+                tombs.Announcement += ShowMessage;
+            }
+
+            if (fog != null && map != null)
+            {
+                var minimap = new Minimap { Name = "Minimap" };
+                AddChild(minimap);
+                minimap.Setup(fog, map);
+            }
 
             foreach (Node node in GetTree().GetNodesInGroup("player"))
                 if (node is Player player)
