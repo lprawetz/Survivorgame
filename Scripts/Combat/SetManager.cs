@@ -56,15 +56,68 @@ namespace SurvivorGame.Combat
                 UseAbility();
         }
 
+        // ─── Inventar ─────────────────────────────────────────────────────
+        // Gekaufte Teile landen im Inventar und werden nur angelegt, wenn der Slot frei ist.
+        // Getragene Teile werden nie überschrieben: Wechseln tauscht das alte Teil ins Inventar.
+
+        public readonly struct Piece
+        {
+            public string        SetId { get; }
+            public EquipmentSlot Slot  { get; }
+            public Piece(string setId, EquipmentSlot slot) { SetId = setId; Slot = slot; }
+
+            public string SetName => EquipmentSetDatabase.All.TryGetValue(SetId, out var d) ? d.DisplayName : SetId;
+            public string Describe() => $"{EquipmentSetData.SlotName(Slot)} – {SetName}";
+        }
+
+        private readonly List<Piece> _bag = new();
+        public IReadOnlyList<Piece> Bag => _bag;
+
+        /// <summary>Besitzt der Spieler dieses Teil schon (getragen oder im Inventar)?</summary>
+        public bool Owns(string setId, EquipmentSlot slot) =>
+            IsWearing(setId, slot) || _bag.Exists(p => p.SetId == setId && p.Slot == slot);
+
+        /// <summary>Neues Teil (Kauf): bei freiem Slot direkt anlegen, sonst ins Inventar. True = angelegt.</summary>
+        public bool AddPiece(string setId, EquipmentSlot slot)
+        {
+            if (!_worn.ContainsKey(slot))
+            {
+                EquipPiece(setId, slot);
+                return true;
+            }
+            _bag.Add(new Piece(setId, slot));
+            EmitSignal(SignalName.EquipmentChanged);
+            return false;
+        }
+
+        /// <summary>Legt ein Teil aus dem Inventar an; ein getragenes Teil im Slot wandert ins Inventar.</summary>
+        public void EquipFromBag(int bagIndex)
+        {
+            if (bagIndex < 0 || bagIndex >= _bag.Count) return;
+            var piece = _bag[bagIndex];
+            _bag.RemoveAt(bagIndex);
+            if (_worn.TryGetValue(piece.Slot, out var old))
+                _bag.Insert(bagIndex, new Piece(old, piece.Slot));
+            EquipPiece(piece.SetId, piece.Slot);
+        }
+
+        /// <summary>Legt ein getragenes Teil ab (ins Inventar).</summary>
+        public void UnequipToBag(EquipmentSlot slot)
+        {
+            if (!_worn.TryGetValue(slot, out var id)) return;
+            _bag.Add(new Piece(id, slot));
+            UnequipPiece(slot);
+        }
+
         /// <summary>Legt ein Ausrüstungsteil an (ersetzt das Teil im selben Slot).</summary>
-        public void EquipPiece(string setId, EquipmentSlot slot)
+        private void EquipPiece(string setId, EquipmentSlot slot)
         {
             _worn[slot] = setId;
             RecalculateActiveSet();
             EmitSignal(SignalName.EquipmentChanged);
         }
 
-        public void UnequipPiece(EquipmentSlot slot)
+        private void UnequipPiece(EquipmentSlot slot)
         {
             _worn.Remove(slot);
             RecalculateActiveSet();
@@ -73,6 +126,14 @@ namespace SurvivorGame.Combat
 
         public bool IsWearing(string setId, EquipmentSlot slot) =>
             _worn.TryGetValue(slot, out var id) && id == setId;
+
+        /// <summary>Wie viele Teile eines Sets werden gerade getragen?</summary>
+        public int WornCountOf(string setId)
+        {
+            int n = 0;
+            foreach (var id in _worn.Values) if (id == setId) n++;
+            return n;
+        }
 
         private void RecalculateActiveSet()
         {
@@ -135,7 +196,7 @@ namespace SurvivorGame.Combat
             {
                 Vector2 dir = (e.GlobalPosition - origin).Normalized();
                 e.ApplyKnockback(dir * 700f);
-                e.TakeDamage(35f * Power);
+                e.TakeHit(35f * Power, DamageElement.Earth, _player);
             }
             GameWorld.AddToWorld(this, AbilityEffect.Ring(origin, radius, new Color(0.65f, 0.5f, 0.3f), 0.35f));
         }
@@ -149,7 +210,7 @@ namespace SurvivorGame.Combat
                     p.Heal(p.MaxHp * healPct * Power);
 
             foreach (var e in EnemiesInRadius(origin, radius))
-                e.ApplySlow(0.5f, 4f);
+                { e.ApplySlow(0.5f, 4f); e.SetMarker(DamageElement.Water, 4f); }
 
             GameWorld.AddToWorld(this, AbilityEffect.Ring(origin, radius, new Color(0.3f, 0.7f, 1f), 0.5f));
         }
@@ -172,7 +233,7 @@ namespace SurvivorGame.Combat
                 Vector2 away = (e.GlobalPosition - closest).Normalized();
                 if (away == Vector2.Zero) away = dir.Orthogonal();
                 e.ApplyKnockback(away * 600f + dir * 200f);
-                e.TakeDamage(20f * Power);
+                e.TakeHit(20f * Power, DamageElement.Wind, _player);
             }
         }
 
@@ -184,6 +245,7 @@ namespace SurvivorGame.Combat
                 var spirit = new SpiritMinion
                 {
                     Damage         = 18f * Power,
+                    Source         = _player,
                     GlobalPosition = _player.GlobalPosition + Vector2.FromAngle(Mathf.Tau * i / count) * 40f,
                 };
                 GameWorld.AddToWorld(this, spirit);
@@ -198,6 +260,7 @@ namespace SurvivorGame.Combat
                 MaxRadius      = radius,
                 Damage         = 30f * Power,
                 BurnDps        = 6f * Power,
+                Source         = _player,
                 GlobalPosition = _player.GlobalPosition,
             };
             GameWorld.AddToWorld(this, ring);

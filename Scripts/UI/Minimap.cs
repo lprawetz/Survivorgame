@@ -82,7 +82,7 @@ namespace SurvivorGame.UI
             {
                 AnchorLeft = AnchorRight = 1f; AnchorTop = AnchorBottom = 0f;
                 OffsetLeft = -10f - SmallDisplay; OffsetRight  = -10f;
-                OffsetTop  = 96f;                 OffsetBottom = 96f + SmallDisplay;
+                OffsetTop  = 180f;                OffsetBottom = 180f + SmallDisplay;
             }
             _hint.Position = new Vector2(2f, (_large ? LargeDisplay : SmallDisplay) + 2f);
         }

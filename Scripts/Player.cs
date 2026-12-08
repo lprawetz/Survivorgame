@@ -2,6 +2,7 @@ using Godot;
 using SurvivorGame.Characters;
 using SurvivorGame.Combat;
 using SurvivorGame.Core;
+using AbilityManager = SurvivorGame.Abilities.AbilityManager;
 
 namespace SurvivorGame
 {
@@ -69,29 +70,35 @@ namespace SurvivorGame
             (NearbyMerchant != null && IsInstanceValid(NearbyMerchant)) ||
             (NearbyTomb != null && IsInstanceValid(NearbyTomb) && NearbyTomb.WantsActiveKey);
 
-        public AutoAttack AutoAttack { get; private set; }
+        public AbilityManager Abilities { get; private set; }
         public SetManager SetManager { get; private set; }
+
+        /// <summary>Bewegt sich die Figur gerade aktiv (Eingabe vorhanden)?</summary>
+        public bool      IsMoving      { get; private set; }
+        public Texture2D SpriteTexture => _sprite?.Texture;
+        /// <summary>Schild, der Schaden vor den LP abfängt.</summary>
+        public float     Shield        { get; private set; }
 
         public override void _Ready()
         {
             AddToGroup("player");
             _sprite    = GetNodeOrNull<Sprite2D>("Sprite2D");
-            AutoAttack = GetNodeOrNull<AutoAttack>("AutoAttack");
             SetManager = GetNodeOrNull<SetManager>("SetManager");
 
             LoadCharacterData();
             CreatePlayerLabel();
 
-            // Kind-Nodes sind vor dem Parent bereit – deshalb hier explizit konfigurieren,
-            // nachdem die Charakterdaten geladen sind.
-            AutoAttack?.Configure(this);
+            // Fähigkeiten erst nach dem Laden der Charakterdaten anlegen (Pool hängt vom Charakter ab)
+            Abilities = new AbilityManager { Name = "Abilities" };
+            AddChild(Abilities);
+            Abilities.Setup(this);
         }
 
         private void LoadCharacterData()
         {
             if (CharacterDatabase.All.TryGetValue(CharacterId, out _data))
             {
-                _stats = _data.BaseStats;
+                _stats = _data.BaseStats.Clone();
                 if (_sprite != null && ResourceLoader.Exists(_data.SpritePath))
                     _sprite.Texture = GD.Load<Texture2D>(_data.SpritePath);
                 Name = $"P{PlayerIndex + 1}_{_data.GetVariantName(VariantIndex)}";
@@ -161,7 +168,8 @@ namespace SurvivorGame
             Vector2 direction = PlayerInputManager.Instance?.GetMovement(PlayerIndex)
                                 ?? Input.GetVector("left_p1", "right_p1", "up_p1", "down_p1");
 
-            if (direction != Vector2.Zero)
+            IsMoving = direction != Vector2.Zero;
+            if (IsMoving)
                 LastMoveDirection = direction.Normalized();
 
             if (_sprite != null)
@@ -177,7 +185,7 @@ namespace SurvivorGame
             }
             else
             {
-                Velocity = direction * _baseMoveSpeed * _moveSpeedMultiplier + ExternalPull;
+                Velocity = direction * _baseMoveSpeed * _moveSpeedMultiplier * (Abilities?.MoveSpeedMultiplier ?? 1f) + ExternalPull;
             }
             MoveAndSlide();
 
@@ -208,15 +216,79 @@ namespace SurvivorGame
 
         // ─── Schaden, Tod, Wiederbelebung ─────────────────────────────────
 
-        public void TakeDamage(float damage)
+        public void TakeDamage(float damage) => TakeDamage(damage, null);
+
+        /// <summary>Schaden von einem Gegner (Fähigkeiten können ausweichen/zurückschlagen).</summary>
+        public void TakeDamage(float damage, EnemyBase attacker)
         {
             if (IsDead || _invulnerableTime > 0f) return;
-            damage *= 1f - _stats.DamageReduction;
+
+            bool dodged = false;
+            Abilities?.ModifyIncomingDamage(ref damage, attacker, out dodged);
+            if (dodged || damage <= 0f) return;
+
+            float reduction = Mathf.Min(0.75f, _stats.DamageReduction + (Abilities?.DamageReductionBonus ?? 0f));
+            damage *= 1f - reduction;
+
+            if (Shield > 0f)
+            {
+                float absorbed = Mathf.Min(Shield, damage);
+                Shield -= absorbed;
+                damage -= absorbed;
+                if (damage <= 0f)
+                {
+                    EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
+                    FlashSprite(new Color(0.6f, 0.85f, 1f));
+                    return;
+                }
+            }
+
             _currentHp = Mathf.Max(0f, _currentHp - damage);
             EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
             FlashSprite(new Color(1f, 0.4f, 0.4f));
             if (_currentHp <= 0f)
                 HandleDeath();
+        }
+
+        /// <summary>Opfert Leben (Blutpakt); fällt nie unter minRatio der max. LP und tötet nie.</summary>
+        public void SacrificeHp(float amount, float minRatio)
+        {
+            if (IsDead) return;
+            float floor = _maxHp * minRatio;
+            if (_currentHp <= floor) return;
+            _currentHp = Mathf.Max(floor, _currentHp - amount);
+            EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
+        }
+
+        /// <summary>Fügt Schild hinzu (gedeckelt auf max).</summary>
+        public void AddShield(float amount, float max)
+        {
+            if (IsDead || amount <= 0f) return;
+            Shield = Mathf.Max(Shield, Mathf.Min(max, Shield + amount));
+            EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
+        }
+
+        /// <summary>Heilt und gibt den Teil zurück, der über die max. LP hinausging.</summary>
+        public float HealWithOverflow(float amount)
+        {
+            if (IsDead) return 0f;
+            float missing = _maxHp - _currentHp;
+            Heal(amount);
+            return Mathf.Max(0f, amount - missing);
+        }
+
+        /// <summary>Steigert ein Attribut und berechnet abgeleitete Werte (LP, Tempo, Regeneration) neu.</summary>
+        public void AddAttribute(StatAttribute attribute, int amount)
+        {
+            float oldMax = _stats.MaxHp, oldSpeed = _stats.MoveSpeed, oldRegen = _stats.HpRegen;
+            _stats.Add(attribute, amount);
+            float hpGain = _stats.MaxHp - oldMax;
+            _maxHp         += hpGain;
+            _currentHp      = Mathf.Min(_maxHp, _currentHp + Mathf.Max(0f, hpGain));
+            _baseMoveSpeed += _stats.MoveSpeed - oldSpeed;
+            _hpRegen       += _stats.HpRegen - oldRegen;
+            EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
+            Abilities?.Refresh();
         }
 
         private void HandleDeath()

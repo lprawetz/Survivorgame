@@ -16,7 +16,7 @@ namespace SurvivorGame.UI
     ///   1,9 s  Farbe kehrt zurück, „BEFREIT", Name, Element/Rolle, erster Satz der Biografie
     ///   5,6 s  Ausblenden, Spiel läuft weiter
     ///
-    /// Alles wird im Code gebaut; als Bild dient der Sprite des Charakters (SpritePath).
+    /// Alles wird im Code gebaut; als Bild dient das Porträt des Charakters (sonst sein Sprite).
     /// </summary>
     public partial class TombCutscene : CanvasLayer
     {
@@ -111,8 +111,12 @@ namespace SurvivorGame.UI
                 Modulate     = new Color(0f, 0f, 0f, 0f), // startet als unsichtbare Silhouette
                 MouseFilter  = Control.MouseFilterEnum.Ignore,
             };
-            if (_character != null && ResourceLoader.Exists(_character.SpritePath))
-                _portrait.Texture = GD.Load<Texture2D>(_character.SpritePath);
+            // Porträt bevorzugt, sonst die Spielfigur
+            string imagePath = _character == null ? null
+                : ResourceLoader.Exists(_character.PortraitPath) ? _character.PortraitPath : _character.SpritePath;
+            if (imagePath != null && ResourceLoader.Exists(imagePath))
+                _portrait.Texture = GD.Load<Texture2D>(imagePath);
+            _portrait.TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps;
             _root.AddChild(_portrait);
 
             _title    = CenteredLabel("BEFREIT", 18, 0.5f, 70f);

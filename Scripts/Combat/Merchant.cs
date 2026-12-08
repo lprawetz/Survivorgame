@@ -181,7 +181,7 @@ namespace SurvivorGame.Combat
 
         /// <summary>
         /// Versucht ein Angebot für einen Spieler zu kaufen. Gold wird vom Konto dieses
-        /// Spielers abgezogen, Set-Teile werden über seinen SetManager angelegt.
+        /// Spielers abgezogen. Set-Teile werden bei freiem Slot angelegt, sonst ins Inventar gelegt.
         /// </summary>
         public bool TryBuy(int offerIndex, ExperienceSystem economy, Player buyer)
         {
@@ -196,10 +196,10 @@ namespace SurvivorGame.Combat
                 return true; // Tränke bleiben im Sortiment
             }
 
-            if (buyer.SetManager == null || buyer.SetManager.IsWearing(offer.SetId, offer.Slot)) return false;
+            if (buyer.SetManager == null || buyer.SetManager.Owns(offer.SetId, offer.Slot)) return false;
             if (!economy.SpendGold(buyer.PlayerIndex, offer.Price)) return false;
 
-            buyer.SetManager.EquipPiece(offer.SetId, offer.Slot);
+            buyer.SetManager.AddPiece(offer.SetId, offer.Slot); // freier Slot: anlegen, sonst ins Inventar
             Inventory.RemoveAt(offerIndex);
             return true;
         }

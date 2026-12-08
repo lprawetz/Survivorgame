@@ -105,11 +105,11 @@ namespace SurvivorGame.UI
                 int index = i;
                 var offer = _merchant.Inventory[i];
                 bool owned = offer.Kind == Merchant.OfferKind.SetPiece &&
-                             _buyer.SetManager != null && _buyer.SetManager.IsWearing(offer.SetId, offer.Slot);
+                             _buyer.SetManager != null && _buyer.SetManager.Owns(offer.SetId, offer.Slot);
 
                 var btn = new Button
                 {
-                    Text     = $"{offer.Describe()}  –  {offer.Price} Gold{(owned ? " (getragen)" : "")}",
+                    Text     = $"{offer.Describe()}  –  {offer.Price} Gold{(owned ? " (im Besitz)" : "")}",
                     Disabled = owned || gold < offer.Price,
                 };
                 btn.Pressed += () => Buy(index);
@@ -128,10 +128,14 @@ namespace SurvivorGame.UI
             var economy = GameWorld.Instance?.Experience;
             if (economy == null || _merchant == null || !IsInstanceValid(_merchant)) { Close(); return; }
 
-            string what = _merchant.Inventory[offerIndex].Describe();
-            _status.Text = _merchant.TryBuy(offerIndex, economy, _buyer)
-                ? $"Gekauft: {what}"
-                : "Kauf nicht möglich.";
+            var offer = _merchant.Inventory[offerIndex];
+            string what = offer.Describe();
+            if (!_merchant.TryBuy(offerIndex, economy, _buyer))
+                _status.Text = "Kauf nicht möglich.";
+            else if (offer.Kind == Merchant.OfferKind.SetPiece && !_buyer.SetManager.IsWearing(offer.SetId, offer.Slot))
+                _status.Text = $"Gekauft: {what}\nLiegt im Inventar – im Pausenmenü anlegen.";
+            else
+                _status.Text = $"Gekauft: {what}";
             Refresh();
         }
 

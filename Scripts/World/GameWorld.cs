@@ -13,7 +13,7 @@ namespace SurvivorGame
     ///   EnemySpawner.DropCollected   → ExperienceSystem.OnDropCollected
     ///   EnemySpawner.BossDefeated    → RoundManager.OnBossDefeated
     ///   ExperienceSystem.LevelUp     → LevelUpSystem.OnPlayerLevelUp
-    ///   LevelUpSystem.SkillSelected  → UpgradeApplier (nur der wählende Spieler)
+    ///   LevelUpSystem → Player.Abilities / Player.AddAttribute (nur der wählende Spieler)
     ///   MerchantSpawner / Merchant   → MerchantUI
     ///   RoundManager                 → GameOverScreen
     ///
@@ -63,7 +63,6 @@ namespace SurvivorGame
 
             var spawner         = GetNode<EnemySpawner>("EnemySpawner");
             var levelUp         = GetNode<LevelUpSystem>("LevelUpSystem");
-            var upgrades        = GetNode<UpgradeApplier>("UpgradeApplier");
             var round           = GetNode<RoundManager>("RoundManager");
             var merchantSpawner = GetNode<MerchantSpawner>("MerchantSpawner");
             var merchantUi      = GetNode<MerchantUI>("MerchantUI");
@@ -85,7 +84,6 @@ namespace SurvivorGame
             spawner.DropCollected += Experience.OnDropCollected;
             spawner.BossDefeated  += round.OnBossDefeated;
             Experience.LevelUp    += levelUp.OnPlayerLevelUp;
-            upgrades.ConnectTo(levelUp);
             levelUpUi.ConnectTo(levelUp);
             gameOver.ConnectTo(round);
             hud.Setup(Experience, spawner, HeroTombs, Fog, Map);

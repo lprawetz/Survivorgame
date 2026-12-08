@@ -21,6 +21,7 @@ namespace SurvivorGame.UI
         private Panel         _backdrop;
         private Label         _titleLabel;
         private HBoxContainer _optionsRow;
+        private HBoxContainer _actionsRow; // Buttons unter den Karten („Stattdessen Attribut", „Zurück")
         private LevelUpSystem _levelUpSystem;
 
         public override void _Ready()
@@ -29,6 +30,9 @@ namespace SurvivorGame.UI
             _backdrop   = GetNode<Panel>("Backdrop");
             _titleLabel = GetNode<Label>("Backdrop/VBoxContainer/Title");
             _optionsRow = GetNode<HBoxContainer>("Backdrop/VBoxContainer/OptionsRow");
+            _actionsRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            _actionsRow.AddThemeConstantOverride("separation", 20);
+            _optionsRow.GetParent().AddChild(_actionsRow);
             _backdrop.Visible = false;
         }
 
@@ -46,6 +50,11 @@ namespace SurvivorGame.UI
                 _optionsRow.RemoveChild(child);
                 child.QueueFree();
             }
+            foreach (Node child in _actionsRow.GetChildren())
+            {
+                _actionsRow.RemoveChild(child);
+                child.QueueFree();
+            }
 
             Button first = null;
             var options = _levelUpSystem.CurrentOptions;
@@ -54,18 +63,49 @@ namespace SurvivorGame.UI
                 int capturedIndex = i;
                 var opt = options[i];
 
-                var card = new PanelContainer { CustomMinimumSize = new Vector2(200, 130) };
+                // Ausweich-Aktionen als Button unter den Karten
+                if (opt.Kind is OfferKind.AttributesInstead or OfferKind.Back)
+                {
+                    var action = new Button
+                    {
+                        Text              = opt.Title,
+                        TooltipText       = opt.Description,
+                        CustomMinimumSize = new Vector2(240, 36),
+                    };
+                    action.Pressed += () => _levelUpSystem.SelectSkill(capturedIndex);
+                    _actionsRow.AddChild(action);
+                    continue;
+                }
+
+                var card = new PanelContainer { CustomMinimumSize = new Vector2(220, 170) };
                 var vbox = new VBoxContainer();
                 card.AddChild(vbox);
 
+                if (!string.IsNullOrEmpty(opt.Tag))
+                {
+                    var tagLabel = new Label { Text = opt.Tag, HorizontalAlignment = HorizontalAlignment.Center };
+                    tagLabel.AddThemeFontSizeOverride("font_size", 11);
+                    tagLabel.AddThemeColorOverride("font_color", TagColor(opt));
+                    vbox.AddChild(tagLabel);
+                }
+
                 var nameLabel = new Label
                 {
-                    Text                = opt.DisplayName,
+                    Text                = opt.Title,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     AutowrapMode        = TextServer.AutowrapMode.WordSmart,
                 };
                 nameLabel.AddThemeFontSizeOverride("font_size", 16);
                 vbox.AddChild(nameLabel);
+
+                // Womit skaliert die Fähigkeit? (Intelligenz = blau, Stärke = orange)
+                if (opt.Ability != null && opt.Kind is OfferKind.LearnAbility or OfferKind.UpgradeAbility or OfferKind.MasteryChoice)
+                {
+                    var scaling = new Label { Text = opt.Ability.ScalingLabel, HorizontalAlignment = HorizontalAlignment.Center };
+                    scaling.AddThemeFontSizeOverride("font_size", 11);
+                    scaling.AddThemeColorOverride("font_color", Abilities.Ability.ScalingColor(opt.Ability.ScalingAttribute));
+                    vbox.AddChild(scaling);
+                }
 
                 var descLabel = new Label
                 {
@@ -89,12 +129,23 @@ namespace SurvivorGame.UI
             foreach (Node node in GetTree().GetNodesInGroup("player"))
                 if (node is Player p && p.PlayerIndex == playerIndex) who = p.DisplayName;
 
-            _titleLabel.Text = $"Level Up! – P{playerIndex + 1} {who} wählt";
+            _titleLabel.Text = $"Level Up! – P{playerIndex + 1} {who}: {_levelUpSystem.Title}";
             _titleLabel.AddThemeColorOverride("font_color", CoopCamera.GetPlayerColor(playerIndex));
             _backdrop.Visible = true;
             PauseController.Request(this, PauseController.LevelUp);
-            first?.CallDeferred(Control.MethodName.GrabFocus);
+            // Verzögert, und nur falls die Karte bis dahin nicht schon ersetzt wurde
+            if (first != null)
+                Callable.From(() => { if (IsInstanceValid(first) && first.IsInsideTree()) first.GrabFocus(); }).CallDeferred();
         }
+
+        private static Color TagColor(LevelUpOffer o) => o.Kind switch
+        {
+            OfferKind.LearnAbility   => new Color(0.55f, 1f, 0.55f),
+            OfferKind.UpgradeAbility => new Color(1f, 0.85f, 0.4f),
+            OfferKind.MasteryChoice  => new Color(1f, 0.6f, 1f),
+            OfferKind.ReplaceSlot    => new Color(1f, 0.55f, 0.45f),
+            _                        => new Color(0.7f, 0.85f, 1f),
+        };
 
         private void OnSelectionFinished()
         {

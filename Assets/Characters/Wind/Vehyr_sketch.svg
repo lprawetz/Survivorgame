@@ -1,36 +1,54 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- Vehyr – Windläufer / Assassine -->
-  <!-- Flatternder Mantel – asymmetrisch (Bewegung) -->
-  <polygon points="14,28 50,28 55,62 20,58 10,50" fill="#333344"/>
-  <polygon points="32,28 50,28 55,62 36,56" fill="#22223A"/>
-  <!-- Windschweif am Mantel -->
-  <polygon points="10,50 6,58 14,56 12,62 20,58" fill="#444455" opacity="0.7"/>
-  <!-- Flicken / Wappenschilder -->
-  <rect x="20" y="34" width="8" height="6" rx="1" fill="#556677" opacity="0.8"/>
-  <rect x="36" y="38" width="6" height="5" rx="1" fill="#445566" opacity="0.8"/>
-  <!-- Oberkörper – enganliegend -->
-  <rect x="24" y="24" width="16" height="16" rx="3" fill="#2A2A3E"/>
-  <!-- Windkristall auf der Brust -->
-  <polygon points="32,26 35,31 32,36 29,31" fill="#CCEEFF" opacity="0.8"/>
-  <polygon points="32,28 34,31 32,34 30,31" fill="#FFFFFF" opacity="0.6"/>
-  <!-- Kopf -->
-  <circle cx="32" cy="17" r="9" fill="#C8B89A"/>
-  <!-- Sturmzerzauste Haare -->
-  <ellipse cx="32" cy="10" rx="10" ry="6" fill="#CCCCCC"/>
-  <polygon points="22,10 16,4  24,12" fill="#BBBBBB"/>
-  <polygon points="42,10 48,4  40,12" fill="#BBBBBB"/>
-  <polygon points="32,9  30,2  34,2"  fill="#DDDDDD"/>
-  <!-- Halbmaske (unteres Gesicht verdeckt) -->
-  <rect x="23" y="20" width="18" height="8" rx="3" fill="#1A1A2A"/>
-  <line x1="23" y1="23" x2="41" y2="23" stroke="#333355" stroke-width="1"/>
-  <!-- Augen – scharf und hell -->
-  <ellipse cx="28" cy="17" rx="2.5" ry="2" fill="#88BBDD"/>
-  <ellipse cx="36" cy="17" rx="2.5" ry="2" fill="#88BBDD"/>
-  <ellipse cx="28" cy="17" rx="1"   ry="1" fill="#FFFFFF"/>
-  <ellipse cx="36" cy="17" rx="1"   ry="1" fill="#FFFFFF"/>
-  <!-- Windwirbel-Hände -->
-  <ellipse cx="14" cy="36" rx="5" ry="4" fill="#AACCDD" opacity="0.5"/>
-  <ellipse cx="50" cy="36" rx="5" ry="4" fill="#AACCDD" opacity="0.5"/>
-  <ellipse cx="14" cy="35" rx="2" ry="2" fill="#EEEEFF" opacity="0.8"/>
-  <ellipse cx="50" cy="35" rx="2" ry="2" fill="#EEEEFF" opacity="0.8"/>
+  <!-- Vehyr – Windläufer (Übergangs-Sprite, Farben nach Porträt) -->
+  <!-- Windstreifen -->
+  <g stroke="#CFE2EA" stroke-width="1" fill="none" stroke-linecap="round" opacity="0.7">
+    <path d="M2,20 Q10,18 16,21"/>
+    <path d="M1,34 Q8,32 13,35"/>
+    <path d="M4,47 Q10,45.5 15,48"/>
+  </g>
+  <g stroke="#11161B" stroke-width="1.2" stroke-linejoin="round">
+    <!-- Wehender Umhang (nach rechts geweht) -->
+    <path d="M24,22 L40,22 C50,26 58,34 61,46 C55,44 51,47 47,52 L42,40 L24,34 Z" fill="#46525B"/>
+    <path d="M40,22 C48,27 54,33 57,42 C53,41 50,43 47,46 Z" fill="#5C6A73"/>
+    <!-- Beine in Laufpose -->
+    <path d="M25,44 L31,44 L28,62 L21,62 Z" fill="#2E363D"/>
+    <path d="M33,44 L39,44 L44,60 L38,61 Z" fill="#283036"/>
+    <!-- Stiefel -->
+    <path d="M20,59 L29,59 L28.5,62.5 L19,62.5 Z" fill="#1E2328"/>
+    <path d="M37,58 L44,57 L45,60.5 L38,61.5 Z" fill="#1E2328"/>
+    <!-- Oberkörper (Lederwams) -->
+    <path d="M24,25 L40,25 L40,45 L24,45 Z" fill="#3B464E"/>
+    <!-- Gürtel mit Messingschnalle -->
+    <rect x="24" y="39" width="16" height="3" fill="#2A2F33"/>
+    <!-- Linker Arm vorgestreckt -->
+    <path d="M24,27 L15,34 L17,37 L26,31 Z" fill="#3B464E"/>
+    <ellipse cx="14.5" cy="36" rx="2.4" ry="2" fill="#C48F6E"/>
+    <!-- Rechter Arm angelegt -->
+    <path d="M40,27 L44,38 L41,39 L38,30 Z" fill="#34404A"/>
+    <!-- Kapuzenkragen -->
+    <path d="M23,24 Q32,29 41,24 L40,21 Q32,25 24,21 Z" fill="#5C6A73"/>
+    <!-- Kopf -->
+    <ellipse cx="31" cy="15" rx="7" ry="7.5" fill="#C48F6E"/>
+    <!-- Weißes, nach rechts wehendes Haar -->
+    <path d="M24,14 C23,6 29,3 33,4 C38,4 42,6 50,4 C46,7 47,8 52,9 C46,10 44,11 46,14 C42,12 40,13 38,13 C36,10 30,10 24,14 Z" fill="#E6EEF2"/>
+  </g>
+  <!-- Haarsträhnen-Details -->
+  <g stroke="#AFC0C8" stroke-width="0.7" fill="none">
+    <path d="M30,6 Q38,6 46,7"/>
+    <path d="M33,9 Q40,9.5 47,10.5"/>
+  </g>
+  <!-- Dunkle Augenmaske -->
+  <path d="M24.2,14 L38,14 L37.5,18 L33,18.5 L31,17 L29,18.5 L24.6,18 Z" fill="#23282F"/>
+  <!-- Maskenband, das im Wind flattert -->
+  <path d="M38,15 Q44,14 48,17 Q44,16.5 38,17.2 Z" fill="#23282F"/>
+  <!-- Augen hinter der Maske -->
+  <ellipse cx="28" cy="16.2" rx="1.1" ry="0.7" fill="#D7E4EA"/>
+  <ellipse cx="34" cy="16.2" rx="1.1" ry="0.7" fill="#D7E4EA"/>
+  <!-- Mund -->
+  <path d="M29.5,20.5 L32.5,20.3" stroke="#6E4632" stroke-width="0.8"/>
+  <!-- Goldsaum am Umhang und Messingschnalle -->
+  <path d="M42,40 L47,52 C51,47 55,44 61,46" stroke="#A8964E" stroke-width="1.1" fill="none"/>
+  <rect x="30.5" y="39.3" width="3" height="2.4" fill="#A8964E"/>
+  <!-- Wurfklinge am Gürtel -->
+  <path d="M25,40.5 L21,47 L22.5,47.5 L26.5,41.5 Z" fill="#B8C4CA" stroke="#11161B" stroke-width="0.6"/>
 </svg>
