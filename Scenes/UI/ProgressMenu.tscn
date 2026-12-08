@@ -15,64 +15,85 @@ script = ExtResource("1_pr0gr")
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
-offset_top = 50.0
-offset_bottom = 100.0
+offset_top = 30.0
+offset_bottom = 90.0
 grow_horizontal = 2
-theme_override_font_sizes/font_size = 32
 text = "Fortschritt"
 horizontal_alignment = 1
 
-[node name="EquipmentGrid" type="GridContainer" parent="."]
+[node name="Ritual" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 92.0
+offset_bottom = 118.0
+grow_horizontal = 2
+horizontal_alignment = 1
+
+[node name="Content" type="PanelContainer" parent="."]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -400.0
-offset_top = -150.0
-offset_right = 400.0
-offset_bottom = 150.0
+offset_left = -420.0
+offset_top = -190.0
+offset_right = 420.0
+offset_bottom = 80.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/h_separation = 20
-theme_override_constants/v_separation = 20
-columns = 4
 
-[node name="InfoPanel" type="Panel" parent="."]
+[node name="VBox" type="VBoxContainer" parent="Content"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="SetsHeader" type="Label" parent="Content/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Ausrüstungssets"
+
+[node name="EquipmentGrid" type="GridContainer" parent="Content/VBox"]
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 12
+columns = 3
+
+[node name="HeroesHeader" type="Label" parent="Content/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Helden"
+
+[node name="HeroGrid" type="GridContainer" parent="Content/VBox"]
+layout_mode = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 12
+columns = 5
+
+[node name="InfoPanel" type="PanelContainer" parent="."]
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 50.0
-offset_top = -200.0
+offset_left = 260.0
+offset_top = -120.0
 offset_right = -50.0
-offset_bottom = -100.0
+offset_bottom = -25.0
 grow_horizontal = 2
 grow_vertical = 0
 
-[node name="SetName" type="Label" parent="InfoPanel"]
-layout_mode = 1
-anchors_preset = 10
-anchor_right = 1.0
-offset_left = 20.0
-offset_top = 20.0
-offset_right = -20.0
-offset_bottom = 46.0
-grow_horizontal = 2
-theme_override_font_sizes/font_size = 18
-text = ""
+[node name="VBox" type="VBoxContainer" parent="InfoPanel"]
+layout_mode = 2
+theme_override_constants/separation = 4
 
-[node name="SetDescription" type="Label" parent="InfoPanel"]
-layout_mode = 1
-anchors_preset = 10
-anchor_right = 1.0
-offset_left = 20.0
-offset_top = 50.0
-offset_right = -20.0
-offset_bottom = 90.0
-grow_horizontal = 2
+[node name="SetName" type="Label" parent="InfoPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+
+[node name="SetDescription" type="Label" parent="InfoPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
 text = "Wähle einen Eintrag, um Details zu sehen."
 autowrap_mode = 2
 
@@ -83,7 +104,7 @@ anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 50.0
 offset_top = -80.0
-offset_right = 200.0
+offset_right = 230.0
 offset_bottom = -30.0
 grow_vertical = 0
 text = "Zurück"

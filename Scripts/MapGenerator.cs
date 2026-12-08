@@ -57,6 +57,16 @@ namespace SurvivorGame
 
         private int _seed;
         private readonly HashSet<Vector2I> _generatedChunks = new();
+
+        // Biom je erzeugtem Tile (bleibt nach dem Entladen erhalten – für Karte/Fog of War)
+        private readonly Dictionary<Vector2I, byte[]> _chunkBiomes = new();
+
+        // Erzwungene Grabinseln (falls in Reichweite kein natürliches Grab der Helden liegt)
+        private readonly List<Vector2I> _forcedTombs = new();
+        public const int ForcedTombCore   = 3; // Grab der Helden
+        public const int ForcedTombIsland = 6; // Inselrand
+        public const int ForcedTombLake   = 9; // umgebender See
+
         private readonly Dictionary<Vector2I, BiomeType> _rawCache   = new();
         private readonly Dictionary<Vector2I, BiomeType> _cleanCache = new();
 
@@ -183,9 +193,19 @@ namespace SurvivorGame
             int startX = chunkCoord.X * ChunkSize;
             int startY = chunkCoord.Y * ChunkSize;
 
+            if (!_chunkBiomes.TryGetValue(chunkCoord, out var biomes))
+            {
+                biomes = new byte[ChunkSize * ChunkSize];
+                _chunkBiomes[chunkCoord] = biomes;
+            }
+
             for (int x = startX; x < startX + ChunkSize; x++)
                 for (int y = startY; y < startY + ChunkSize; y++)
-                    PlaceTile(new Vector2I(x, y), DetermineBiome(x, y));
+                {
+                    var biome = DetermineBiome(x, y);
+                    biomes[(y - startY) * ChunkSize + (x - startX)] = (byte)biome;
+                    PlaceTile(new Vector2I(x, y), biome);
+                }
 
             _generatedChunks.Add(chunkCoord);
         }
@@ -204,8 +224,7 @@ namespace SurvivorGame
         /// <summary>Gibt das Biom an einer Weltposition zurück (für Gegner-Spawns, Boni, …).</summary>
         public BiomeType GetBiomeAt(Vector2 worldPos)
         {
-            Vector2I tile = LocalToMap(ToLocal(worldPos));
-            return DetermineBiome(tile.X, tile.Y);
+            return GetBiomeAtTile(WorldToTile(worldPos));
         }
 
         /// <summary>Sucht spiralförmig vom Weltzentrum aus einen guten Startplatz (Wiese/Wald).</summary>
@@ -220,6 +239,72 @@ namespace SurvivorGame
                             return ToGlobal(MapToLocal(t));
                     }
             return ToGlobal(MapToLocal(Vector2I.Zero));
+        }
+
+        public Vector2I WorldToTile(Vector2 worldPos) => LocalToMap(ToLocal(worldPos));
+        public Vector2  TileToWorld(Vector2I tile)    => ToGlobal(MapToLocal(tile));
+
+        /// <summary>
+        /// Biom eines Tiles. Bereits erzeugte Tiles kommen aus dem Speicher (schnell),
+        /// alle anderen werden berechnet.
+        /// </summary>
+        public BiomeType GetBiomeAtTile(Vector2I tile)
+        {
+            var chunk = new Vector2I(Mathf.FloorToInt((float)tile.X / ChunkSize),
+                                     Mathf.FloorToInt((float)tile.Y / ChunkSize));
+            if (_chunkBiomes.TryGetValue(chunk, out var biomes))
+                return (BiomeType)biomes[(tile.Y - chunk.Y * ChunkSize) * ChunkSize + (tile.X - chunk.X * ChunkSize)];
+            return DetermineBiome(tile.X, tile.Y);
+        }
+
+        /// <summary>
+        /// Prüft ohne Cache, ob an einem Tile natürlich ein Grab der Helden liegt
+        /// (dieselben Bedingungen wie in RawBiome). Für die Grabsuche über große Flächen.
+        /// </summary>
+        public bool IsNaturalHeroTomb(int x, int y)
+        {
+            if (_altitudeNoise.GetNoise2D(x, y) >= -0.5f) return false;
+            if (_islandNoise.GetNoise2D(x, y)   <= 0.45f) return false;
+            if (_specialNoise.GetNoise2D(x, y)  <= 0.45f) return false;
+            float dist = Mathf.Sqrt((float)x * x + (float)y * y);
+            return !(dist > OuterZoneRadius && _specialNoise.GetNoise2D(y, x) > 0f);
+        }
+
+        /// <summary>
+        /// Legt eine kleine Grabinsel (Grab der Helden, Inselrand, See) an einem Tile an.
+        /// Bereits erzeugte Chunks in dem Bereich werden neu gezeichnet.
+        /// </summary>
+        public void AddForcedTomb(Vector2I centerTile)
+        {
+            _forcedTombs.Add(centerTile);
+            int r = ForcedTombLake + TransitionScan;
+            int fromX = Mathf.FloorToInt((float)(centerTile.X - r) / ChunkSize);
+            int fromY = Mathf.FloorToInt((float)(centerTile.Y - r) / ChunkSize);
+            int toX   = Mathf.FloorToInt((float)(centerTile.X + r) / ChunkSize);
+            int toY   = Mathf.FloorToInt((float)(centerTile.Y + r) / ChunkSize);
+            for (int cx = fromX; cx <= toX; cx++)
+                for (int cy = fromY; cy <= toY; cy++)
+                {
+                    var chunk = new Vector2I(cx, cy);
+                    if (_generatedChunks.Contains(chunk)) GenerateChunk(chunk);
+                    else _chunkBiomes.Remove(chunk);
+                }
+        }
+
+        private bool TryForcedBiome(int x, int y, out BiomeType biome)
+        {
+            biome = BiomeType.Water;
+            foreach (var c in _forcedTombs)
+            {
+                int dx = x - c.X, dy = y - c.Y;
+                int d2 = dx * dx + dy * dy;
+                if (d2 > ForcedTombLake * ForcedTombLake) continue;
+                biome = d2 <= ForcedTombCore * ForcedTombCore     ? BiomeType.HeroTomb
+                      : d2 <= ForcedTombIsland * ForcedTombIsland ? BiomeType.Island
+                      : BiomeType.Water;
+                return true;
+            }
+            return false;
         }
 
         public Vector2I WorldToChunk(Vector2 worldPos)
@@ -433,6 +518,8 @@ namespace SurvivorGame
 
         private BiomeType DetermineBiome(int x, int y)
         {
+            if (_forcedTombs.Count > 0 && TryForcedBiome(x, y, out var forced)) return forced;
+
             BiomeType self = CleanedBiome(x, y);
             if (IsExemptFromMinSize(self)) return self;
 

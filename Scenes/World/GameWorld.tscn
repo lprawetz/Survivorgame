@@ -6,7 +6,6 @@
 [ext_resource type="Script" path="res://Scripts/Combat/EnemySpawner.cs" id="4_spawn"]
 [ext_resource type="Script" path="res://Scripts/Combat/ExperienceSystem.cs" id="5_xp"]
 [ext_resource type="Script" path="res://Scripts/Combat/LevelUpSystem.cs" id="6_lvl"]
-[ext_resource type="Script" path="res://Scripts/Combat/UpgradeApplier.cs" id="7_upg"]
 [ext_resource type="Script" path="res://Scripts/Combat/RoundManager.cs" id="8_round"]
 [ext_resource type="Script" path="res://Scripts/Combat/MerchantSpawner.cs" id="9_mspawn"]
 [ext_resource type="PackedScene" uid="uid://c55m0f74bpe8i" path="res://Scenes/World/Player.tscn" id="10_player"]
@@ -55,9 +54,6 @@ script = ExtResource("5_xp")
 
 [node name="LevelUpSystem" type="Node" parent="."]
 script = ExtResource("6_lvl")
-
-[node name="UpgradeApplier" type="Node" parent="."]
-script = ExtResource("7_upg")
 
 [node name="RoundManager" type="Node" parent="."]
 script = ExtResource("8_round")

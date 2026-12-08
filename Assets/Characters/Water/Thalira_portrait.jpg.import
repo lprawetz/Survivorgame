@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dpp26vnw6c2v3"
-path="res://.godot/imported/Esmeralda.png-8f85f131a6c704c9bc1e3e34af4ef98e.ctex"
+uid="uid://cafsejllpdl6g"
+path="res://.godot/imported/Thalira_portrait.jpg-8f274eb25d1ca7d9a6e4e06d81a3f0c1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://Assets/Characters/Fire/Esmeralda.png"
-dest_files=["res://.godot/imported/Esmeralda.png-8f85f131a6c704c9bc1e3e34af4ef98e.ctex"]
+source_file="res://Assets/Characters/Water/Thalira_portrait.jpg"
+dest_files=["res://.godot/imported/Thalira_portrait.jpg-8f274eb25d1ca7d9a6e4e06d81a3f0c1.ctex"]
 
 [params]
 
@@ -23,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

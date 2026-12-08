@@ -13,7 +13,7 @@ namespace SurvivorGame
     ///   EnemySpawner.DropCollected   → ExperienceSystem.OnDropCollected
     ///   EnemySpawner.BossDefeated    → RoundManager.OnBossDefeated
     ///   ExperienceSystem.LevelUp     → LevelUpSystem.OnPlayerLevelUp
-    ///   LevelUpSystem.SkillSelected  → UpgradeApplier (nur der wählende Spieler)
+    ///   LevelUpSystem → Player.Abilities / Player.AddAttribute (nur der wählende Spieler)
     ///   MerchantSpawner / Merchant   → MerchantUI
     ///   RoundManager                 → GameOverScreen
     ///
@@ -29,6 +29,9 @@ namespace SurvivorGame
         public MapGenerator     Map        { get; private set; }
         public Node2D           Entities   { get; private set; }
         public ExperienceSystem Experience { get; private set; }
+        public EnemySpawner     Spawner    { get; private set; }
+        public FogOfWar         Fog        { get; private set; }
+        public Tombs.TombManager HeroTombs { get; private set; }
 
         /// <summary>Fügt ein Objekt der Spielwelt hinzu (Fallback: aktuelle Szene).</summary>
         public static void AddToWorld(Node caller, Node node)
@@ -60,7 +63,6 @@ namespace SurvivorGame
 
             var spawner         = GetNode<EnemySpawner>("EnemySpawner");
             var levelUp         = GetNode<LevelUpSystem>("LevelUpSystem");
-            var upgrades        = GetNode<UpgradeApplier>("UpgradeApplier");
             var round           = GetNode<RoundManager>("RoundManager");
             var merchantSpawner = GetNode<MerchantSpawner>("MerchantSpawner");
             var merchantUi      = GetNode<MerchantUI>("MerchantUI");
@@ -68,15 +70,23 @@ namespace SurvivorGame
             var gameOver        = GetNode<GameOverScreen>("GameOverScreen");
             var hud             = GetNode<HUD>("HUD/HUDControl");
 
+            Spawner = spawner;
+
             SpawnPlayers();
+
+            // Fog of War (Minikarte) und Grab der Helden werden im Code ergänzt
+            Fog = new FogOfWar { Name = "FogOfWar" };
+            AddChild(Fog);
+            Fog.Setup(Map);
+            HeroTombs = new Tombs.TombManager { Name = "TombManager" };
+            AddChild(HeroTombs);
 
             spawner.DropCollected += Experience.OnDropCollected;
             spawner.BossDefeated  += round.OnBossDefeated;
             Experience.LevelUp    += levelUp.OnPlayerLevelUp;
-            upgrades.ConnectTo(levelUp);
             levelUpUi.ConnectTo(levelUp);
             gameOver.ConnectTo(round);
-            hud.Setup(Experience, spawner);
+            hud.Setup(Experience, spawner, HeroTombs, Fog, Map);
 
             merchantSpawner.MerchantSpawned += m => m.ShopRequested += merchantUi.Open;
         }

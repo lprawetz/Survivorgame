@@ -1,36 +1,54 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- Thalira – Wasserwächterin -->
-  <!-- Fließendes Gewand unten -->
-  <ellipse cx="32" cy="54" rx="16" ry="9" fill="#1A4A6A" opacity="0.85"/>
-  <polygon points="16,46 48,46 44,64 20,64" fill="#1E5A80" opacity="0.9"/>
-  <!-- Wasserwirbel am Saum -->
-  <ellipse cx="24" cy="60" rx="5" ry="3" fill="#3D9ABF" opacity="0.6"/>
-  <ellipse cx="40" cy="60" rx="5" ry="3" fill="#3D9ABF" opacity="0.6"/>
-  <!-- Oberkörper -->
-  <rect x="23" y="30" width="18" height="18" rx="4" fill="#1E6A90"/>
-  <!-- Gewand-Schimmer -->
-  <ellipse cx="32" cy="39" rx="6" ry="8" fill="#3D9ABF" opacity="0.35"/>
-  <!-- Schultern – fließend -->
-  <ellipse cx="19" cy="34" rx="7" ry="4" fill="#155070" opacity="0.9"/>
-  <ellipse cx="45" cy="34" rx="7" ry="4" fill="#155070" opacity="0.9"/>
-  <!-- Kopf -->
-  <circle cx="32" cy="21" r="9" fill="#C8DDE8"/>
-  <!-- Fließende Haare -->
-  <ellipse cx="32" cy="13" rx="11" ry="7" fill="#4488AA"/>
-  <ellipse cx="20" cy="19" rx="5" ry="9" fill="#3A7A99" opacity="0.9"/>
-  <ellipse cx="44" cy="19" rx="5" ry="9" fill="#3A7A99" opacity="0.9"/>
-  <!-- Wasserperlen im Haar -->
-  <circle cx="22" cy="13" r="1.5" fill="#AADDEE"/>
-  <circle cx="32" cy="9"  r="1.5" fill="#AADDEE"/>
-  <circle cx="42" cy="13" r="1.5" fill="#AADDEE"/>
-  <!-- Augen – melancholisch, weit -->
-  <ellipse cx="28" cy="21" rx="2.5" ry="2" fill="#005577"/>
-  <ellipse cx="36" cy="21" rx="2.5" ry="2" fill="#005577"/>
-  <ellipse cx="28" cy="21" rx="1"   ry="1" fill="#AADDFF"/>
-  <ellipse cx="36" cy="21" rx="1"   ry="1" fill="#AADDFF"/>
-  <!-- Heilwasser in den Händen -->
-  <ellipse cx="15" cy="40" rx="4" ry="5" fill="#44AACC" opacity="0.7"/>
-  <ellipse cx="49" cy="40" rx="4" ry="5" fill="#44AACC" opacity="0.7"/>
-  <ellipse cx="15" cy="38" rx="2" ry="3" fill="#AAEEFF" opacity="0.9"/>
-  <ellipse cx="49" cy="38" rx="2" ry="3" fill="#AAEEFF" opacity="0.9"/>
+  <!-- Thalira – Wasserwächterin (Übergangs-Sprite, Farben nach Porträt) -->
+  <!-- Wasserkreise am Boden (sie steigt aus dem Wasser) -->
+  <ellipse cx="32" cy="57" rx="22" ry="5.5" fill="#3E8C96" opacity="0.45"/>
+  <ellipse cx="32" cy="57" rx="16" ry="3.8" fill="none" stroke="#9ED9DE" stroke-width="1" opacity="0.7"/>
+  <ellipse cx="32" cy="57" rx="22" ry="5.5" fill="none" stroke="#7CC4CC" stroke-width="0.8" opacity="0.6"/>
+  <g stroke="#0F2A30" stroke-width="1.2" stroke-linejoin="round">
+    <!-- Langes silberblaues Haar hinter dem Körper -->
+    <path d="M22,13 C15,24 16,40 21,50 L26,46 L25,20 Z" fill="#7FB3C2"/>
+    <path d="M42,13 C49,24 48,40 43,50 L38,46 L39,20 Z" fill="#7FB3C2"/>
+    <!-- Gewand, das unten in Wasser übergeht -->
+    <path d="M23,36 L41,36 L45,56 C40,58 24,58 19,56 Z" fill="#3F7F8C"/>
+    <path d="M28,36 L36,36 L38,56 C35,57 29,57 26,56 Z" fill="#5FA3AD"/>
+    <!-- Oberkörper -->
+    <path d="M24,26 L40,26 L41,37 L23,37 Z" fill="#4D919C"/>
+    <!-- Schultern (frei, hell) -->
+    <ellipse cx="22.5" cy="28" rx="3.6" ry="3" fill="#F2DCD0"/>
+    <ellipse cx="41.5" cy="28" rx="3.6" ry="3" fill="#F2DCD0"/>
+    <!-- Arme, leicht abgespreizt -->
+    <path d="M20,29 L16,41 L19,42 L23,31 Z" fill="#EBD2C4"/>
+    <path d="M44,29 L48,41 L45,42 L41,31 Z" fill="#EBD2C4"/>
+    <!-- Hals -->
+    <rect x="29.5" y="22" width="5" height="5" fill="#F2DCD0"/>
+    <!-- Kopf -->
+    <ellipse cx="32" cy="15" rx="7.5" ry="8" fill="#F5E0D4"/>
+    <!-- Wildes Haar oben -->
+    <path d="M24,15 C22,7 27,3 32,4 C37,3 42,7 40,15 C38,10 35,9.5 33,11.5 C31,9 27,10 24,15 Z" fill="#BFE3EA"/>
+    <path d="M30,4.5 L28,1.5 L32,3.5 L35,1 L35,4.5 Z" fill="#BFE3EA"/>
+    <!-- Strähnen vorne -->
+    <path d="M24.5,13 C22.5,19 23,25 25,28 L26.5,19 Z" fill="#A6D3DD"/>
+    <path d="M39.5,13 C41.5,19 41,25 39,28 L37.5,19 Z" fill="#A6D3DD"/>
+  </g>
+  <!-- Wasser-Spritzer an den Händen -->
+  <circle cx="16.5" cy="44" r="1.6" fill="#9ED9DE"/>
+  <circle cx="47.5" cy="44" r="1.6" fill="#9ED9DE"/>
+  <circle cx="14.5" cy="46.5" r="0.9" fill="#CDEFF2"/>
+  <circle cx="49.5" cy="46.5" r="0.9" fill="#CDEFF2"/>
+  <!-- Wellenlinien im Gewand -->
+  <path d="M21,51 Q26,49 32,51 Q38,53 43,51" stroke="#9ED9DE" stroke-width="1" fill="none" opacity="0.8"/>
+  <path d="M22,46 Q27,44.5 32,46 Q37,47.5 42,46" stroke="#9ED9DE" stroke-width="0.8" fill="none" opacity="0.6"/>
+  <!-- Augen (blaugrau) -->
+  <ellipse cx="29.2" cy="16" rx="1.2" ry="1.4" fill="#4E8FA6"/>
+  <ellipse cx="34.8" cy="16" rx="1.2" ry="1.4" fill="#4E8FA6"/>
+  <circle cx="29.5" cy="15.6" r="0.4" fill="#FFFFFF"/>
+  <circle cx="35.1" cy="15.6" r="0.4" fill="#FFFFFF"/>
+  <!-- Mund -->
+  <path d="M31,20 Q32,20.6 33,20" stroke="#B57A78" stroke-width="0.7" fill="none"/>
+  <!-- Seerose im Haar -->
+  <g transform="translate(38,8)">
+    <ellipse cx="0" cy="0" rx="2.6" ry="1.2" fill="#F4FAFA"/>
+    <ellipse cx="0" cy="-0.8" rx="1.4" ry="1.4" fill="#FFFFFF"/>
+    <circle cx="0" cy="-0.5" r="0.5" fill="#F2E07A"/>
+  </g>
 </svg>

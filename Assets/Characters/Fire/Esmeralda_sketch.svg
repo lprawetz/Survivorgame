@@ -1,32 +1,53 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- Esmeralda – Feuermagierin -->
-  <!-- Kleid -->
-  <ellipse cx="32" cy="50" rx="15" ry="11" fill="#7A0000"/>
-  <polygon points="18,44 46,44 42,62 22,62" fill="#9B0000"/>
-  <!-- Robe-Details -->
-  <polygon points="32,44 26,62 38,62" fill="#CC2200"/>
-  <!-- Oberkörper -->
-  <rect x="24" y="30" width="16" height="16" rx="3" fill="#AA1100"/>
-  <!-- Schulterschmuck -->
-  <ellipse cx="22" cy="32" rx="5" ry="3" fill="#8B0000"/>
-  <ellipse cx="42" cy="32" rx="5" ry="3" fill="#8B0000"/>
-  <!-- Kopf -->
-  <circle cx="32" cy="21" r="9" fill="#D4A47A"/>
-  <!-- Haare -->
-  <ellipse cx="32" cy="14" rx="10" ry="7" fill="#7A1500"/>
-  <ellipse cx="22" cy="20" rx="4" ry="7" fill="#7A1500"/>
-  <ellipse cx="42" cy="20" rx="4" ry="7" fill="#7A1500"/>
-  <!-- Krone -->
-  <polygon points="22,14 25,8 29,13 32,6 35,13 39,8 42,14 22,14" fill="#FFD700"/>
-  <circle cx="32" cy="8" r="2" fill="#FF4400"/>
-  <!-- Augen -->
-  <ellipse cx="29" cy="21" rx="2" ry="1.5" fill="#FF5500"/>
-  <ellipse cx="35" cy="21" rx="2" ry="1.5" fill="#FF5500"/>
-  <!-- Feuer in den Händen -->
-  <ellipse cx="16" cy="42" rx="4" ry="6" fill="#FF6600" opacity="0.9"/>
-  <ellipse cx="48" cy="42" rx="4" ry="6" fill="#FF6600" opacity="0.9"/>
-  <ellipse cx="16" cy="40" rx="2.5" ry="4" fill="#FFDD00"/>
-  <ellipse cx="48" cy="40" rx="2.5" ry="4" fill="#FFDD00"/>
-  <ellipse cx="16" cy="38" rx="1" ry="2" fill="#FFFFFF" opacity="0.8"/>
-  <ellipse cx="48" cy="38" rx="1" ry="2" fill="#FFFFFF" opacity="0.8"/>
+  <!-- Esmeralda – Feuermagierin (Übergangs-Sprite, Farben nach Porträt) -->
+  <g stroke="#1A0C0E" stroke-width="1.2" stroke-linejoin="round">
+    <!-- Langes rotes Haar hinter dem Körper -->
+    <path d="M19,14 C14,24 14,38 17,48 L24,46 L23,22 Z" fill="#7E1418"/>
+    <path d="M45,14 C50,24 50,38 47,48 L40,46 L41,22 Z" fill="#7E1418"/>
+    <!-- Kleid (Rock) -->
+    <path d="M22,38 L42,38 L49,62 L15,62 Z" fill="#6A1220"/>
+    <path d="M28,38 L36,38 L39,62 L25,62 Z" fill="#8C1D2A"/>
+    <!-- Goldsaum -->
+    <path d="M15,62 L49,62 L48.2,59 L15.8,59 Z" fill="#C9963A"/>
+    <!-- Oberkörper / Korsett -->
+    <path d="M24,27 L40,27 L41,39 L23,39 Z" fill="#8C1D2A"/>
+    <!-- Goldverzierung am Korsett -->
+    <path d="M32,28 L32,39" stroke="#D9A94A" stroke-width="1.6" fill="none"/>
+    <path d="M24,28 Q32,32 40,28" stroke="#D9A94A" stroke-width="1.4" fill="none"/>
+    <!-- Schulterstücke (Gold) -->
+    <ellipse cx="22.5" cy="29" rx="3.6" ry="2.6" fill="#C9963A"/>
+    <ellipse cx="41.5" cy="29" rx="3.6" ry="2.6" fill="#C9963A"/>
+    <!-- Linker Arm hängend -->
+    <path d="M20,30 L17,42 L20,43 L23,32 Z" fill="#F0C6B0"/>
+    <!-- Rechter Arm mit Flammenhand -->
+    <path d="M42,30 L47,37 L45,39 L40,33 Z" fill="#F0C6B0"/>
+    <!-- Hals -->
+    <rect x="29.5" y="23" width="5" height="5" fill="#F0C6B0"/>
+    <!-- Halsschmuck mit Rubin -->
+    <path d="M27,26.5 Q32,30 37,26.5" stroke="#D9A94A" stroke-width="1.6" fill="none"/>
+    <!-- Kopf -->
+    <ellipse cx="32" cy="16" rx="7.5" ry="8" fill="#F3CDB8"/>
+    <!-- Stirnhaar / Pony -->
+    <path d="M24.5,15 C24,8 28,6 32,6 C36,6 40,8 39.5,15 C37,11 34,10 32,12 C30,10 27,11 24.5,15 Z" fill="#A3212A"/>
+    <!-- Seitliche Haarsträhnen vorne -->
+    <path d="M24.5,14 C23,19 23.5,24 25,27 L26.5,20 Z" fill="#A3212A"/>
+    <path d="M39.5,14 C41,19 40.5,24 39,27 L37.5,20 Z" fill="#A3212A"/>
+    <!-- Krone -->
+    <path d="M25.5,8.5 L27,3.5 L29.5,6.5 L32,2 L34.5,6.5 L37,3.5 L38.5,8.5 Z" fill="#D9A94A"/>
+  </g>
+  <!-- Rubin in der Krone -->
+  <polygon points="32,4.6 33.3,6.6 32,8.3 30.7,6.6" fill="#C0182A"/>
+  <!-- Rubin am Hals -->
+  <circle cx="32" cy="29" r="1.3" fill="#C0182A"/>
+  <!-- Augen (bernsteinfarben) -->
+  <ellipse cx="29.2" cy="17" rx="1.2" ry="1.4" fill="#E08A2A"/>
+  <ellipse cx="34.8" cy="17" rx="1.2" ry="1.4" fill="#E08A2A"/>
+  <circle cx="29.2" cy="17" r="0.5" fill="#3A1208"/>
+  <circle cx="34.8" cy="17" r="0.5" fill="#3A1208"/>
+  <!-- Mund -->
+  <path d="M30.8,21 Q32,21.8 33.2,21" stroke="#B5434A" stroke-width="0.8" fill="none"/>
+  <!-- Flamme über der rechten Hand -->
+  <path d="M47,38 C43,34 45,30 47,27 C47.5,30 50,30 49.5,26 C53,30 53,35 50,38 Z" fill="#E8501C"/>
+  <path d="M47.5,37.5 C46,35 47,32.5 48,31 C48.5,33 50,33 50.2,31.5 C51.5,34 51,36.5 49.5,37.5 Z" fill="#FFB43A"/>
+  <path d="M48.4,36.8 C48,35.6 48.5,34.5 49,34 C49.5,35 50,35.6 49.6,36.8 Z" fill="#FFF0B0"/>
 </svg>

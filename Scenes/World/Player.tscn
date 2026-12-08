@@ -2,8 +2,6 @@
 
 [ext_resource type="Script" uid="uid://dlk7epvn55e75" path="res://Scripts/Player.cs" id="1_83ydu"]
 [ext_resource type="Texture2D" uid="uid://davyyfvmgwa70" path="res://Assets/Characters/Fire/Esmeralda_sketch.svg" id="2_5iun4"]
-[ext_resource type="Script" uid="uid://bhuupnhx4crbr" path="res://Scripts/Combat/AutoAttack.cs" id="4_ghrpn"]
-[ext_resource type="PackedScene" uid="uid://ohcw2n6023ja" path="res://Scenes/World/Projectile.tscn" id="5_n0wsk"]
 [ext_resource type="Script" uid="uid://csxgr001ywjvf" path="res://Scripts/Combat/SetManager.cs" id="6_6mnsb"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_body"]
@@ -21,10 +19,6 @@ shape = SubResource("CircleShape2D_body")
 
 [node name="Sprite2D" type="Sprite2D" parent="."]
 texture = ExtResource("2_5iun4")
-
-[node name="AutoAttack" type="Node" parent="."]
-script = ExtResource("4_ghrpn")
-ProjectileScene = ExtResource("5_n0wsk")
 
 [node name="SetManager" type="Node" parent="."]
 script = ExtResource("6_6mnsb")

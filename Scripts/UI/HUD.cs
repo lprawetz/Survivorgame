@@ -22,6 +22,9 @@ namespace SurvivorGame.UI
             public Label       HpLabel;
             public Label       GoldLabel;
             public Label       SetLabel;
+            public Label       AbilityLabel;
+            public Label       TraitLabel;
+            public ProgressBar TraitBar;   // z. B. Seelen bis zum nächsten Sturm
         }
 
         private readonly Dictionary<int, PlayerPanel> _panels = new();
@@ -43,9 +46,27 @@ namespace SurvivorGame.UI
             BuildMessage();
         }
 
-        public void Setup(ExperienceSystem xp, EnemySpawner spawner)
+        public void Setup(ExperienceSystem xp, EnemySpawner spawner,
+                          Tombs.TombManager tombs = null, FogOfWar fog = null, MapGenerator map = null)
         {
             _spawner = spawner;
+
+            if (tombs != null)
+            {
+                // Leuchten am Rand liegt hinter allen anderen HUD-Elementen
+                var glow = new TombGlowHint { Name = "TombGlowHint" };
+                AddChild(glow);
+                MoveChild(glow, 0);
+                glow.Setup(tombs);
+                tombs.Announcement += ShowMessage;
+            }
+
+            if (fog != null && map != null)
+            {
+                var minimap = new Minimap { Name = "Minimap" };
+                AddChild(minimap);
+                minimap.Setup(fog, map);
+            }
 
             foreach (Node node in GetTree().GetNodesInGroup("player"))
                 if (node is Player player)
@@ -75,7 +96,12 @@ namespace SurvivorGame.UI
             UpdateBossBar();
 
             foreach (var panel in _panels.Values)
+            {
                 UpdateSetLabel(panel);
+                var trait = panel.Player.Abilities?.Trait;
+                panel.TraitLabel.Text = trait?.StatusText ?? "";
+                UpdateTraitBar(panel.TraitBar, trait);
+            }
 
             if (_messageTime > 0f)
             {
@@ -158,8 +184,8 @@ namespace SurvivorGame.UI
                 AnchorTop    = bottom ? 1f : 0f, AnchorBottom = bottom ? 1f : 0f,
                 OffsetLeft   = right ? -230f : 10f,
                 OffsetRight  = right ? -10f : 230f,
-                OffsetTop    = bottom ? -86f : 10f,
-                OffsetBottom = bottom ? -10f : 86f,
+                OffsetTop    = bottom ? -170f : 10f,
+                OffsetBottom = bottom ? -10f : 170f,
                 MouseFilter  = MouseFilterEnum.Ignore,
             };
             AddChild(box);
@@ -190,9 +216,23 @@ namespace SurvivorGame.UI
             var setLabel = OutlinedLabel("", 11);
             box.AddChild(setLabel);
 
+            // Fähigkeiten-Plätze (Stufe, Meisterschaft) und Charakter-Merkmal
+            var abilityLabel = OutlinedLabel("", 11);
+            box.AddChild(abilityLabel);
+            var traitLabel = OutlinedLabel("", 11);
+            traitLabel.Modulate = new Color(1f, 0.9f, 0.7f);
+            box.AddChild(traitLabel);
+            var traitBar = new ProgressBar
+            {
+                MinValue = 0, MaxValue = 1, Step = 0, ShowPercentage = false, Visible = false,
+                CustomMinimumSize = new Vector2(220, 6), MouseFilter = MouseFilterEnum.Ignore,
+            };
+            box.AddChild(traitBar);
+
             var panel = new PlayerPanel
             {
-                Player = player, HpBar = bar, HpLabel = hpLabel, GoldLabel = goldLabel, SetLabel = setLabel
+                Player = player, HpBar = bar, HpLabel = hpLabel, GoldLabel = goldLabel, SetLabel = setLabel,
+                AbilityLabel = abilityLabel, TraitLabel = traitLabel, TraitBar = traitBar,
             };
             _panels[index] = panel;
 
@@ -201,6 +241,8 @@ namespace SurvivorGame.UI
             player.PlayerDied    += () => panel.HpLabel.Text = "Geist – Mitspieler kann wiederbeleben";
             player.PlayerRevived += () => OnHpChanged(panel, player.CurrentHp, player.MaxHp);
             OnHpChanged(panel, player.CurrentHp, player.MaxHp);
+            if (player.Abilities != null) player.Abilities.AbilitiesChanged += () => UpdateAbilityLabel(panel);
+            UpdateAbilityLabel(panel);
         }
 
         // ─── Updates ──────────────────────────────────────────────────────
@@ -210,7 +252,9 @@ namespace SurvivorGame.UI
             panel.HpBar.MaxValue = max;
             panel.HpBar.Value    = current;
             if (!panel.Player.IsDead)
-                panel.HpLabel.Text = $"{(int)current}/{(int)max}";
+                panel.HpLabel.Text = panel.Player.Shield > 0.5f
+                    ? $"{(int)current}/{(int)max}  +{(int)panel.Player.Shield} Schild"
+                    : $"{(int)current}/{(int)max}";
         }
 
         private void OnGoldChanged(int playerIndex, int gold)
@@ -223,6 +267,21 @@ namespace SurvivorGame.UI
         {
             _xpBar.MaxValue = required;
             _xpBar.Value    = current;
+        }
+
+        private static void UpdateAbilityLabel(PlayerPanel panel)
+        {
+            var mgr = panel.Player.Abilities;
+            if (mgr == null) { panel.AbilityLabel.Text = ""; return; }
+            var lines = new List<string>();
+            for (int i = 0; i < Abilities.AbilityManager.SlotCount; i++)
+            {
+                var a = mgr.Slots[i];
+                if (a == null) lines.Add($"{i + 1}  —");
+                else if (a.Mastery > 0) lines.Add($"{i + 1}  {a.Name} ★ {a.MasteryName}  [{a.ScalingShort}]");
+                else lines.Add($"{i + 1}  {a.Name}  St. {a.Level}  [{a.ScalingShort}]");
+            }
+            panel.AbilityLabel.Text = string.Join("\n", lines);
         }
 
         private static void UpdateSetLabel(PlayerPanel panel)
@@ -262,5 +321,19 @@ namespace SurvivorGame.UI
         }
 
         private static StyleBoxFlat FillStyle(Color color) => new() { BgColor = color };
+
+        /// <summary>Leiste des Charakter-Merkmals (z. B. Seelen bis zum nächsten Seelensturm).</summary>
+        private static void UpdateTraitBar(ProgressBar bar, Abilities.CharacterTrait trait)
+        {
+            float? meter = trait?.Meter;
+            bar.Visible = meter.HasValue;
+            if (!meter.HasValue) return;
+            bar.Value = Mathf.Clamp(meter.Value, 0f, 1f);
+            if (!bar.HasMeta("fill_color") || (Color)bar.GetMeta("fill_color") != trait.MeterColor)
+            {
+                bar.SetMeta("fill_color", trait.MeterColor);
+                bar.AddThemeStyleboxOverride("fill", FillStyle(trait.MeterColor));
+            }
+        }
     }
 }

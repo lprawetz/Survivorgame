@@ -6,14 +6,16 @@ namespace SurvivorGame
     /// Autoload-Singleton: Verwaltet die Eingabegeräte für 1–4 Spieler.
     ///
     /// Geräte:
-    ///   Tastatur A – WASD     + Leertaste (Aktivfähigkeit)   → immer Spieler 1
-    ///   Tastatur B – Pfeile   + Enter                         → tritt per Enter bei
-    ///   Gamepads   – Stick/D-Pad + Südtaste (A)               → treten per A/Start bei
+    ///   Spieler 1    – WASD + Leertaste UND jedes Gamepad, das keinem anderen Spieler
+    ///                  gehört (Stick/D-Pad + A). Solo kann man also einfach zum Gamepad greifen.
+    ///   Tastatur B   – Pfeile + Enter                       → tritt per Enter bei
+    ///   Gamepads     – Stick/D-Pad + Südtaste (A)           → treten per Start bei
     ///
-    /// Beitreten passiert bewusst in der Charakterauswahl (TryJoinFromEvent), damit
-    /// z. B. das Navigieren im Menü mit den Pfeiltasten nicht versehentlich Spieler 2
-    /// aktiviert. Jedes beitretende Gerät belegt den nächsten freien Slot, so sind die
-    /// Spieler-Indizes immer lückenlos (P1, P2, P3, P4).
+    /// Beitreten passiert bewusst in der Charakterauswahl (TryJoinFromEvent). Gamepads
+    /// treten nur per Start bei, damit A weiter zum Navigieren im Menü dient.
+    /// Abmelden (TryLeaveFromEvent): Back/Select am Gamepad, Rücktaste für die
+    /// Pfeiltasten-Tastatur. Die Slots rücken danach auf, so sind die Spieler-Indizes
+    /// immer lückenlos (P1, P2, P3, P4). P1 kann sich nicht abmelden.
     ///
     /// Wird ein Gamepad getrennt, bleibt sein Slot reserviert; beim Wiederverbinden
     /// erhält es denselben Slot zurück.
@@ -36,6 +38,9 @@ namespace SurvivorGame
         private readonly bool[] _padPrev = new bool[MaxPlayers];
         private readonly bool[] _padCur  = new bool[MaxPlayers];
 
+        // Freie (keinem Mitspieler zugeordnete) Gamepads steuern Spieler 1
+        private bool _freePadPrev, _freePadCur;
+
         [Signal] public delegate void PlayersChangedEventHandler(int activeCount);
 
         public int ActivePlayerCount
@@ -57,6 +62,25 @@ namespace SurvivorGame
 
             _slotKind[0] = DeviceKind.KeyboardWasd; // P1 ist immer aktiv
             Input.JoyConnectionChanged += OnJoyConnectionChanged;
+            AddGamepadUiButtons();
+        }
+
+        /// <summary>
+        /// Godot belegt ui_accept/ui_cancel standardmäßig nur mit Tasten der Tastatur.
+        /// Gamepad A (bestätigen) und B (zurück) für alle Geräte ergänzen.
+        /// </summary>
+        private static void AddGamepadUiButtons()
+        {
+            AddJoyButton("ui_accept", JoyButton.A);
+            AddJoyButton("ui_cancel", JoyButton.B);
+        }
+
+        private static void AddJoyButton(string action, JoyButton button)
+        {
+            if (!InputMap.HasAction(action)) return;
+            foreach (var e in InputMap.ActionGetEvents(action))
+                if (e is InputEventJoypadButton jb && jb.ButtonIndex == button) return;
+            InputMap.ActionAddEvent(action, new InputEventJoypadButton { Device = -1, ButtonIndex = button });
         }
 
         public override void _Process(double delta)
@@ -68,6 +92,12 @@ namespace SurvivorGame
                 _padCur[i]  = _slotKind[i] == DeviceKind.Gamepad && _slotJoyId[i] >= 0
                               && Input.IsJoyButtonPressed(_slotJoyId[i], JoyButton.A);
             }
+
+            _freePadPrev = _freePadCur;
+            _freePadCur  = false;
+            foreach (int pad in Input.GetConnectedJoypads())
+                if (!IsPadAssigned(pad) && Input.IsJoyButtonPressed(pad, JoyButton.A))
+                    _freePadCur = true;
         }
 
         // ─── Öffentliche API ─────────────────────────────────────────────
@@ -78,6 +108,15 @@ namespace SurvivorGame
         public DeviceKind GetDeviceKind(int playerIndex) =>
             playerIndex >= 0 && playerIndex < MaxPlayers ? _slotKind[playerIndex] : DeviceKind.None;
 
+        /// <summary>Kurzer Text für die Charakterauswahl, z. B. „Tastatur / Gamepad".</summary>
+        public string GetDeviceLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
+        {
+            DeviceKind.KeyboardWasd   => "WASD / Gamepad",
+            DeviceKind.KeyboardArrows => "Pfeiltasten",
+            DeviceKind.Gamepad        => _slotWaitingForPad[playerIndex] ? "Gamepad (getrennt)" : "Gamepad",
+            _                         => "",
+        };
+
         /// <summary>Gibt die Bewegungsrichtung für einen Spieler zurück (Länge 0–1).</summary>
         public Vector2 GetMovement(int playerIndex)
         {
@@ -85,7 +124,7 @@ namespace SurvivorGame
 
             return _slotKind[playerIndex] switch
             {
-                DeviceKind.KeyboardWasd   => GetKeyboardMovement("left_p1", "right_p1", "up_p1", "down_p1"),
+                DeviceKind.KeyboardWasd   => GetPlayerOneMovement(),
                 DeviceKind.KeyboardArrows => GetKeyboardMovement("left_p2", "right_p2", "up_p2", "down_p2"),
                 DeviceKind.Gamepad        => GetGamepadMovement(_slotJoyId[playerIndex]),
                 _                         => Vector2.Zero
@@ -102,7 +141,7 @@ namespace SurvivorGame
 
             return _slotKind[playerIndex] switch
             {
-                DeviceKind.KeyboardWasd   => Input.IsActionJustPressed("active_p1"),
+                DeviceKind.KeyboardWasd   => Input.IsActionJustPressed("active_p1") || (_freePadCur && !_freePadPrev),
                 DeviceKind.KeyboardArrows => Input.IsActionJustPressed("active_p2"),
                 DeviceKind.Gamepad        => _padCur[playerIndex] && !_padPrev[playerIndex],
                 _                         => false
@@ -111,7 +150,7 @@ namespace SurvivorGame
 
         /// <summary>
         /// Prüft ob ein Eingabe-Event ein neues Gerät beitreten lässt (Enter für die
-        /// Pfeiltasten-Tastatur, A/Start für ein noch nicht zugeordnetes Gamepad).
+        /// Pfeiltasten-Tastatur, Start für ein noch nicht zugeordnetes Gamepad).
         /// Gibt den neuen Slot-Index zurück oder -1.
         /// </summary>
         public int TryJoinFromEvent(InputEvent @event)
@@ -122,14 +161,60 @@ namespace SurvivorGame
                 return Join(DeviceKind.KeyboardArrows, -1);
 
             if (@event is InputEventJoypadButton jb && jb.Pressed &&
-                (jb.ButtonIndex == JoyButton.A || jb.ButtonIndex == JoyButton.Start) &&
-                FindSlot(DeviceKind.Gamepad, jb.Device) < 0)
+                jb.ButtonIndex == JoyButton.Start && FindSlot(DeviceKind.Gamepad, jb.Device) < 0)
                 return Join(DeviceKind.Gamepad, jb.Device);
 
             return -1;
         }
 
-        /// <summary>Entfernt alle Mitspieler, nur P1 (WASD) bleibt.</summary>
+        /// <summary>
+        /// Prüft ob ein Eingabe-Event einen Mitspieler abmeldet (Back/Select am eigenen
+        /// Gamepad, Rücktaste für die Pfeiltasten-Tastatur). Gibt den freigewordenen
+        /// Slot-Index zurück oder -1.
+        /// </summary>
+        public int TryLeaveFromEvent(InputEvent @event)
+        {
+            if (@event.IsEcho()) return -1;
+
+            if (@event is InputEventKey key && key.Pressed && key.Keycode == Key.Backspace)
+            {
+                int slot = FindSlot(DeviceKind.KeyboardArrows, -1);
+                if (slot > 0) { Leave(slot); return slot; }
+            }
+
+            if (@event is InputEventJoypadButton jb && jb.Pressed && jb.ButtonIndex == JoyButton.Back)
+            {
+                int slot = FindSlot(DeviceKind.Gamepad, jb.Device);
+                if (slot > 0) { Leave(slot); return slot; }
+            }
+
+            return -1;
+        }
+
+        /// <summary>Meldet einen Mitspieler ab; die folgenden Slots rücken auf. P1 bleibt immer.</summary>
+        public void Leave(int playerIndex)
+        {
+            if (playerIndex <= 0 || playerIndex >= MaxPlayers || _slotKind[playerIndex] == DeviceKind.None) return;
+
+            GD.Print($"[PlayerInputManager] Spieler {playerIndex + 1} abgemeldet ({_slotKind[playerIndex]}).");
+            for (int i = playerIndex; i < MaxPlayers - 1; i++)
+            {
+                _slotKind[i]          = _slotKind[i + 1];
+                _slotJoyId[i]         = _slotJoyId[i + 1];
+                _slotWaitingForPad[i] = _slotWaitingForPad[i + 1];
+                _padCur[i]            = _padCur[i + 1];
+                _padPrev[i]           = _padPrev[i + 1];
+            }
+            int last = MaxPlayers - 1;
+            _slotKind[last]          = DeviceKind.None;
+            _slotJoyId[last]         = -1;
+            _slotWaitingForPad[last] = false;
+            _padCur[last] = _padPrev[last] = false;
+
+            EmitSignal(SignalName.PlayersChanged, ActivePlayerCount);
+        }
+
+        /// <summary>Entfernt alle Mitspieler, nur P1 (WASD + freie Gamepads) bleibt.</summary>
         public void ResetToSolo()
         {
             for (int i = 1; i < MaxPlayers; i++)
@@ -150,6 +235,8 @@ namespace SurvivorGame
                 if (_slotKind[i] != DeviceKind.None) continue;
                 _slotKind[i]  = kind;
                 _slotJoyId[i] = joyId;
+                // Die A-Taste, die evtl. noch gehalten wird, nicht als Druck werten
+                _padCur[i] = _padPrev[i] = true;
                 GD.Print($"[PlayerInputManager] Spieler {i + 1} beigetreten ({kind}{(joyId >= 0 ? " " + joyId : "")}).");
                 EmitSignal(SignalName.PlayersChanged, ActivePlayerCount);
                 return i;
@@ -163,6 +250,28 @@ namespace SurvivorGame
                 if (_slotKind[i] == kind && (kind != DeviceKind.Gamepad || _slotJoyId[i] == joyId))
                     return i;
             return -1;
+        }
+
+        private bool IsPadAssigned(int joyId)
+        {
+            for (int i = 0; i < MaxPlayers; i++)
+                if (_slotKind[i] == DeviceKind.Gamepad && _slotJoyId[i] == joyId) return true;
+            return false;
+        }
+
+        /// <summary>Spieler 1: Tastatur hat Vorrang, sonst das erste freie Gamepad, das bewegt wird.</summary>
+        private Vector2 GetPlayerOneMovement()
+        {
+            var dir = GetKeyboardMovement("left_p1", "right_p1", "up_p1", "down_p1");
+            if (dir != Vector2.Zero) return dir;
+
+            foreach (int pad in Input.GetConnectedJoypads())
+            {
+                if (IsPadAssigned(pad)) continue;
+                var padDir = GetGamepadMovement(pad);
+                if (padDir != Vector2.Zero) return padDir;
+            }
+            return Vector2.Zero;
         }
 
         private static Vector2 GetKeyboardMovement(string left, string right, string up, string down)

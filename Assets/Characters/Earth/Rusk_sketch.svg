@@ -1,34 +1,51 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <!-- Rusk – Steinwächter aus Kharad -->
-  <!-- Massiver Steinleib -->
-  <rect x="12" y="30" width="40" height="32" rx="6" fill="#4A3728"/>
-  <!-- Basaltplatten-Textur -->
-  <rect x="14" y="32" width="17" height="14" rx="2" fill="#5C4535"/>
-  <rect x="33" y="32" width="17" height="14" rx="2" fill="#5C4535"/>
-  <rect x="14" y="48" width="17" height="12" rx="2" fill="#5C4535"/>
-  <rect x="33" y="48" width="17" height="12" rx="2" fill="#5C4535"/>
-  <!-- Magma-Risse -->
-  <line x1="32" y1="30" x2="32" y2="62" stroke="#FF8800" stroke-width="1.5" opacity="0.8"/>
-  <line x1="12" y1="46" x2="52" y2="46" stroke="#FF8800" stroke-width="1.5" opacity="0.8"/>
-  <line x1="20" y1="30" x2="14" y2="48" stroke="#FFAA00" stroke-width="1" opacity="0.6"/>
-  <line x1="44" y1="30" x2="50" y2="48" stroke="#FFAA00" stroke-width="1" opacity="0.6"/>
-  <!-- Breite steinerne Schultern -->
-  <rect x="6" y="28" width="14" height="10" rx="3" fill="#3D2E1E"/>
-  <rect x="44" y="28" width="14" height="10" rx="3" fill="#3D2E1E"/>
-  <!-- Kopf – Steinmaske -->
-  <rect x="19" y="12" width="26" height="22" rx="4" fill="#3D2E1E"/>
-  <!-- Masken-Details -->
-  <rect x="22" y="15" width="8" height="7" rx="2" fill="#1A1008"/>
-  <rect x="34" y="15" width="8" height="7" rx="2" fill="#1A1008"/>
-  <!-- Magma-Augen -->
-  <ellipse cx="26" cy="18" rx="3" ry="3" fill="#FF6600"/>
-  <ellipse cx="38" cy="18" rx="3" ry="3" fill="#FF6600"/>
-  <ellipse cx="26" cy="18" rx="1.5" ry="1.5" fill="#FFDD00"/>
-  <ellipse cx="38" cy="18" rx="1.5" ry="1.5" fill="#FFDD00"/>
-  <!-- Masken-Mund (horizontale Linie) -->
-  <rect x="23" y="27" width="18" height="3" rx="1" fill="#1A1008"/>
-  <!-- Steinige Krone/Hörner -->
-  <polygon points="24,12 22,4 28,10" fill="#4A3728"/>
-  <polygon points="40,12 42,4 36,10" fill="#4A3728"/>
-  <polygon points="32,11 30,3 34,3" fill="#5C4535"/>
+  <!-- Rusk – Steinwächter (Übergangs-Sprite, Farben nach Porträt) -->
+  <g stroke="#15130F" stroke-width="1.3" stroke-linejoin="round">
+    <!-- Beine: kurze, massive Steinblöcke -->
+    <path d="M20,48 L30,48 L29,62 L18,62 Z" fill="#55524A"/>
+    <path d="M34,48 L44,48 L46,62 L35,62 Z" fill="#4A4740"/>
+    <!-- Breiter Rumpf -->
+    <path d="M14,24 C18,20 46,20 50,24 L46,50 L18,50 Z" fill="#6E6B5E"/>
+    <!-- Brustplatten (Licht von links) -->
+    <path d="M18,26 C22,23 31,23 31.5,26 L30,38 L20,38 Z" fill="#8A877A"/>
+    <path d="M33,26 C34,23 42,23 46,26 L44,38 L34,38 Z" fill="#6A675B"/>
+    <!-- Riesige Schultern -->
+    <ellipse cx="13" cy="26" rx="7" ry="6" fill="#7E7B6E"/>
+    <ellipse cx="51" cy="26" rx="7" ry="6" fill="#625F54"/>
+    <!-- Arme -->
+    <path d="M7,29 L5,45 L13,47 L16,31 Z" fill="#6E6B5E"/>
+    <path d="M57,29 L59,45 L51,47 L48,31 Z" fill="#57544A"/>
+    <!-- Fäuste -->
+    <ellipse cx="9" cy="48" rx="5" ry="4.2" fill="#7E7B6E"/>
+    <ellipse cx="55" cy="48" rx="5" ry="4.2" fill="#625F54"/>
+    <!-- Kleiner kahler Kopf, tief zwischen den Schultern -->
+    <ellipse cx="32" cy="15" rx="8" ry="8.5" fill="#7E7B6E"/>
+  </g>
+  <!-- Schattenseite des Kopfes -->
+  <path d="M33,7 C38,8 40.5,12 40,17 C39,21 36,23.5 33,23.5 Z" fill="#5E5B50" opacity="0.8"/>
+  <!-- Glühende Risse (orange) -->
+  <g stroke="#F08A24" stroke-width="1.1" fill="none" stroke-linecap="round">
+    <path d="M35,7.5 L33.5,11 L35,13.5 L33.8,16"/>
+    <path d="M32,30 L33,34 L31.5,38 L33,43 L32,49"/>
+    <path d="M22,30 L25,33 L24,36"/>
+    <path d="M45,28 L42.5,31"/>
+    <path d="M10,30 L12,34"/>
+  </g>
+  <g stroke="#FFD08A" stroke-width="0.5" fill="none" opacity="0.8">
+    <path d="M32,30 L33,34 L31.5,38 L33,43 L32,49"/>
+  </g>
+  <!-- Feine Steinrisse (dunkel) -->
+  <g stroke="#3A3830" stroke-width="0.7" fill="none" opacity="0.8">
+    <path d="M27,9 L28.5,12"/>
+    <path d="M19,42 L23,44 L26,43"/>
+    <path d="M40,42 L44,45"/>
+    <path d="M12,24 L15,27"/>
+  </g>
+  <!-- Glühende Augen -->
+  <ellipse cx="29" cy="16" rx="1.8" ry="1" fill="#FF9A2A"/>
+  <ellipse cx="35" cy="16" rx="1.8" ry="1" fill="#FF9A2A"/>
+  <ellipse cx="29" cy="16" rx="0.8" ry="0.5" fill="#FFE2A0"/>
+  <ellipse cx="35" cy="16" rx="0.8" ry="0.5" fill="#FFE2A0"/>
+  <!-- Strenger Mund -->
+  <path d="M29.5,20.5 L34.5,20.5" stroke="#2E2C26" stroke-width="0.9"/>
 </svg>

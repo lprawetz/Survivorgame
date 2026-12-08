@@ -2,40 +2,51 @@ using Godot;
 using SurvivorGame.Characters;
 using SurvivorGame.Core;
 using SurvivorGame.Equipment;
+using SurvivorGame.Tombs;
 
 namespace SurvivorGame.UI.Menus
 {
     /// <summary>
-    /// Fortschrittsmenü: zeigt entdeckte Ausrüstungssets (aus EquipmentSetDatabase),
-    /// befreite Charaktere mit ihren Extraleben und den Stand der Ritual-Questreihe.
+    /// Fortschrittsmenü im gemeinsamen Menü-Stil: entdeckte Ausrüstungssets, befreite Helden
+    /// (mit Porträt und Extraleben) und der Stand der Ritual-Questreihe. B/Escape = Zurück.
     /// </summary>
     public partial class ProgressMenu : Control
     {
-        private GridContainer _grid;
+        private GridContainer _setGrid;
+        private GridContainer _heroGrid;
         private Label         _infoName;
         private Label         _infoDescription;
         private SaveSystem    _save;
+        private Button        _firstEntry;
 
         public override void _Ready()
         {
-            _grid            = GetNode<GridContainer>("EquipmentGrid");
-            _infoName        = GetNode<Label>("InfoPanel/SetName");
-            _infoDescription = GetNode<Label>("InfoPanel/SetDescription");
+            _setGrid         = GetNode<GridContainer>("Content/VBox/EquipmentGrid");
+            _heroGrid        = GetNode<GridContainer>("Content/VBox/HeroGrid");
+            _infoName        = GetNode<Label>("InfoPanel/VBox/SetName");
+            _infoDescription = GetNode<Label>("InfoPanel/VBox/SetDescription");
             _save            = GetNode<SaveSystem>("/root/SaveSystem");
 
-            GetNode<Button>("BackButton").Pressed += OnBackPressed;
+            MenuStyle.Apply(this, MenuBackground.Layout.Dimmed);
+            MenuStyle.StyleTitle(GetNode<Label>("Title"), 40);
+            _infoName.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
+            foreach (var header in new[] { "Content/VBox/SetsHeader", "Content/VBox/HeroesHeader" })
+                GetNode<Label>(header).AddThemeColorOverride("font_color", MenuStyle.Accent);
 
-            var ritual = new Label
-            {
-                Text                = $"Ritual-Questreihe: {_save.RitualQuestProgress}/3",
-                HorizontalAlignment = HorizontalAlignment.Center,
-                AnchorRight         = 1f,
-                OffsetTop           = 100f,
-                OffsetBottom        = 130f,
-            };
-            AddChild(ritual);
+            // Ritual-Questreihe als Rauten-Anzeige: ◆◆◇ 2/3
+            int ritual = _save.RitualQuestProgress;
+            var ritualLabel = GetNode<Label>("Ritual");
+            ritualLabel.Text = $"Ritual-Questreihe   {new string('◆', ritual)}{new string('◇', 3 - ritual)}   {ritual}/3";
+            ritualLabel.AddThemeColorOverride("font_color", new Color(MenuStyle.Accent, 0.9f));
+
+            var back = GetNode<Button>("BackButton");
+            back.Pressed      += OnBackPressed;
+            back.MouseEntered += () => back.GrabFocus();
 
             BuildEntries();
+
+            // Startfokus auf den ersten Eintrag (Gamepad), damit sofort Details sichtbar sind
+            (_firstEntry ?? back).CallDeferred(Control.MethodName.GrabFocus);
         }
 
         private void BuildEntries()
@@ -43,9 +54,9 @@ namespace SurvivorGame.UI.Menus
             foreach (var (id, set) in EquipmentSetDatabase.All)
             {
                 bool unlocked = _save.IsSetUnlocked(id);
-                AddEntry(
+                AddEntry(_setGrid, new Vector2(260, 44),
                     unlocked ? set.DisplayName : "Unbekanntes Set",
-                    unlocked,
+                    unlocked, null, MenuStyle.Accent,
                     () => ShowInfo(
                         unlocked ? set.DisplayName : $"Unbekanntes Set ({set.Culture})",
                         unlocked
@@ -57,9 +68,11 @@ namespace SurvivorGame.UI.Menus
             {
                 bool unlocked = _save.IsCharacterUnlocked(id);
                 int  lives    = _save.GetExtraLives(id);
-                AddEntry(
-                    unlocked ? data.DisplayName : "???",
-                    unlocked,
+                Texture2D portrait = unlocked && ResourceLoader.Exists(data.PortraitPath)
+                    ? GD.Load<Texture2D>(data.PortraitPath) : null;
+                AddEntry(_heroGrid, new Vector2(156, 56),
+                    unlocked ? id : "???",
+                    unlocked, portrait, TombSite.ElementColor(data.Element),
                     () => ShowInfo(
                         unlocked ? $"{data.DisplayName} – {data.Element.ToGerman()}" : "Verschollener Held",
                         unlocked
@@ -70,24 +83,65 @@ namespace SurvivorGame.UI.Menus
             }
         }
 
-        private void AddEntry(string text, bool unlocked, System.Action onSelect)
+        private void AddEntry(GridContainer grid, Vector2 size, string text, bool unlocked,
+                              Texture2D icon, Color accent, System.Action onSelect)
         {
             var btn = new Button
             {
                 Text              = text,
-                CustomMinimumSize = new Vector2(180, 60),
-                Modulate          = unlocked ? Colors.White : new Color(0.5f, 0.5f, 0.5f),
+                CustomMinimumSize = size,
                 ClipText          = true,
+                Icon              = icon,
+                ExpandIcon        = icon != null,
+                Alignment         = icon != null ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+                TextureFilter     = TextureFilterEnum.LinearWithMipmaps,
             };
-            btn.Pressed     += onSelect;
+            if (icon != null)
+            {
+                btn.AddThemeConstantOverride("icon_max_width", 36);
+                btn.AddThemeConstantOverride("h_separation", 6);
+                btn.AddThemeFontSizeOverride("font_size", 16);
+            }
+
+            if (unlocked)
+            {
+                // Farbiger Akzentstreifen links (Set: türkis, Held: Elementfarbe)
+                foreach (var state in new[] { "normal", "hover", "pressed", "focus" })
+                {
+                    if (MenuStyle.Theme.GetStylebox(state, "Button").Duplicate() is StyleBoxFlat box)
+                    {
+                        box.BorderColor = state == "normal" ? new Color(accent, 0.75f) : accent;
+                        if (icon != null) { box.ContentMarginLeft = 10; box.ContentMarginRight = 8; }
+                        btn.AddThemeStyleboxOverride(state, box);
+                    }
+                }
+            }
+            else
+            {
+                btn.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.4f));
+                btn.AddThemeStyleboxOverride("normal", MenuStyle.Theme.GetStylebox("disabled", "Button"));
+            }
+
+            btn.Pressed      += onSelect;
             btn.FocusEntered += onSelect;
-            _grid.AddChild(btn);
+            btn.MouseEntered += () => btn.GrabFocus();
+            grid.AddChild(btn);
+            _firstEntry ??= btn;
         }
 
         private void ShowInfo(string name, string description)
         {
             _infoName.Text        = name;
             _infoDescription.Text = description;
+        }
+
+        public override void _UnhandledInput(InputEvent @event)
+        {
+            if (@event.IsActionPressed("ui_cancel"))
+            {
+                GetViewport().SetInputAsHandled();
+                OnBackPressed();
+            }
         }
 
         private void OnBackPressed()

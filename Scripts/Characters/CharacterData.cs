@@ -26,34 +26,98 @@ namespace SurvivorGame.Characters
         };
     }
 
+    /// <summary>Die sechs Attribute. Beim Level-Up wird abwechselnd eines davon gesteigert.</summary>
+    public enum StatAttribute { Intelligence, Strength, Agility, Constitution, Willpower, Endurance }
+
+    public static class AttributeExtensions
+    {
+        public static string ToGerman(this StatAttribute a) => a switch
+        {
+            StatAttribute.Intelligence => "Intelligenz",
+            StatAttribute.Strength     => "Stärke",
+            StatAttribute.Agility      => "Beweglichkeit",
+            StatAttribute.Constitution => "Konstitution",
+            StatAttribute.Willpower    => "Willenskraft",
+            StatAttribute.Endurance    => "Ausdauer",
+            _                      => a.ToString()
+        };
+
+        /// <summary>Punkte pro Level-Up-Wahl (Ausdauer ist sehr stark, daher nur +1).</summary>
+        public static int PointsPerPick(this StatAttribute a) => a == StatAttribute.Endurance ? 1 : 2;
+
+        public static string Effect(this StatAttribute a) => a switch
+        {
+            StatAttribute.Intelligence => "Schaden magischer Fähigkeiten",
+            StatAttribute.Strength     => "Schaden physischer Fähigkeiten",
+            StatAttribute.Agility      => "Krit-Chance und kürzere Abklingzeiten",
+            StatAttribute.Constitution => "Leben, Regeneration und Widerstand",
+            StatAttribute.Willpower    => "Fläche und Dauer der Fähigkeiten, Set-Fähigkeit",
+            StatAttribute.Endurance    => "Bewegungsgeschwindigkeit",
+            _                      => ""
+        };
+    }
+
     /// <summary>
     /// Basisattribute eines Charakters. Alle abgeleiteten Werte berechnen sich aus diesen.
     /// </summary>
     public class CharacterStats
     {
-        public int Intelligence { get; set; }  // Magieschaden
-        public int Strength { get; set; }       // Angriffsschaden
-        public int Agility { get; set; }        // Angriffsgeschwindigkeit / Crit Chance
+        public int Intelligence { get; set; }  // Schaden magischer Fähigkeiten
+        public int Strength { get; set; }       // Schaden physischer Fähigkeiten
+        public int Agility { get; set; }        // Krit-Chance / Abklingzeiten
         public int Constitution { get; set; }   // Max HP / HP-Regen / Widerstände
-        public int Willpower { get; set; }      // Aktivfähigkeiten
+        public int Willpower { get; set; }      // Fläche / Dauer / Set-Fähigkeit
         public int Endurance { get; set; }      // Bewegungsgeschwindigkeit
+
+        public CharacterStats Clone() => (CharacterStats)MemberwiseClone();
+
+        public int Get(StatAttribute a) => a switch
+        {
+            StatAttribute.Intelligence => Intelligence,
+            StatAttribute.Strength     => Strength,
+            StatAttribute.Agility      => Agility,
+            StatAttribute.Constitution => Constitution,
+            StatAttribute.Willpower    => Willpower,
+            _                      => Endurance,
+        };
+
+        public void Add(StatAttribute a, int amount)
+        {
+            switch (a)
+            {
+                case StatAttribute.Intelligence: Intelligence += amount; break;
+                case StatAttribute.Strength:     Strength     += amount; break;
+                case StatAttribute.Agility:      Agility      += amount; break;
+                case StatAttribute.Constitution: Constitution += amount; break;
+                case StatAttribute.Willpower:    Willpower    += amount; break;
+                case StatAttribute.Endurance:    Endurance    += amount; break;
+            }
+        }
 
         // Abgeleitete Werte
         public float MaxHp        => 50f + Constitution * 15f;
         public float HpRegen      => Constitution * 0.5f;
         public float MoveSpeed    => 80f + Endurance * 10f;
-        public float AttackDamage => Strength * 5f;
-        public float MagicDamage  => Intelligence * 6f;
-        public float AttackSpeed  => 1.0f + Agility * 0.05f;
         public float CritChance   => Agility * 0.02f;
+
+        /// <summary>Schadensfaktor magischer Fähigkeiten (Intelligenz).</summary>
+        public float MagicScale    => 0.6f + Intelligence * 0.06f;
+        /// <summary>Schadensfaktor physischer Fähigkeiten (Stärke).</summary>
+        public float PhysicalScale => 0.6f + Strength * 0.06f;
+        /// <summary>Teiler der Abklingzeiten (Beweglichkeit).</summary>
+        public float AbilityHaste    => 1f + Agility * 0.03f;
+        /// <summary>Faktor für Flächen (Willenskraft).</summary>
+        public float AbilityArea     => 1f + Willpower * 0.025f;
+        /// <summary>Faktor für Wirkungsdauern (Willenskraft).</summary>
+        public float AbilityDuration => 1f + Willpower * 0.03f;
 
         /// <summary>Schadensreduktion durch Konstitution (Widerstände), max. 40 %.</summary>
         public float DamageReduction => Mathf.Min(0.4f, Constitution * 0.02f);
 
-        /// <summary>Stärke der Aktivfähigkeiten (Schaden/Heilung) durch Willenskraft.</summary>
+        /// <summary>Stärke der Set-Fähigkeit (Schaden/Heilung) durch Willenskraft.</summary>
         public float AbilityPower => 1f + Willpower * 0.05f;
 
-        /// <summary>Abklingzeit-Reduktion der Aktivfähigkeiten durch Willenskraft, max. 40 %.</summary>
+        /// <summary>Abklingzeit-Reduktion der Set-Fähigkeit durch Willenskraft, max. 40 %.</summary>
         public float AbilityCooldownReduction => Mathf.Min(0.4f, Willpower * 0.02f);
     }
 
@@ -74,12 +138,12 @@ namespace SurvivorGame.Characters
         }
     }
 
-    /// <summary>Gewichteter Eintrag im Skill-Pool eines Charakters.</summary>
-    public readonly struct SkillWeight
+    /// <summary>Gewichtung eines Attributs bei der Level-Up-Auswahl.</summary>
+    public readonly struct AttributeWeight
     {
-        public SkillType Type   { get; }
+        public StatAttribute Attribute { get; }
         public int       Weight { get; }
-        public SkillWeight(SkillType type, int weight) { Type = type; Weight = weight; }
+        public AttributeWeight(StatAttribute attribute, int weight) { Attribute = attribute; Weight = weight; }
     }
 
     public class CharacterData
@@ -95,10 +159,10 @@ namespace SurvivorGame.Characters
         public bool IsStartCharacter { get; }
 
         /// <summary>
-        /// Skill-Pool für die Level-Up-Auswahl (vorläufiger „Skillbaum"): welche Upgrades
-        /// dieser Charakter angeboten bekommt und wie häufig.
+        /// Gewichtung der Attribute bei der Level-Up-Auswahl: welche Attribute dieser
+        /// Charakter wie häufig angeboten bekommt.
         /// </summary>
-        public IReadOnlyList<SkillWeight> SkillPool { get; }
+        public IReadOnlyList<AttributeWeight> AttributeWeights { get; }
 
         /// <summary>
         /// 4 Varianten-Namen (Index 0 = Hauptname). Stammen aus der Kulturtradition des Charakters.
@@ -119,7 +183,7 @@ namespace SurvivorGame.Characters
 
         public CharacterData(string id, string displayName, string role, string description,
             CharacterElement element, CharacterStats baseStats, string portraitPath, string spritePath,
-            string[] variantNames, IReadOnlyList<SkillWeight> skillPool, bool isStartCharacter = false)
+            string[] variantNames, IReadOnlyList<AttributeWeight> attributeWeights, bool isStartCharacter = false)
         {
             Id               = id;
             DisplayName      = displayName;
@@ -130,7 +194,7 @@ namespace SurvivorGame.Characters
             PortraitPath     = portraitPath;
             SpritePath       = spritePath;
             VariantNames     = variantNames ?? new[] { displayName, displayName, displayName, displayName };
-            SkillPool        = skillPool;
+            AttributeWeights = attributeWeights;
             IsStartCharacter = isStartCharacter;
         }
 
@@ -147,7 +211,7 @@ namespace SurvivorGame.Characters
     /// </summary>
     public static class CharacterDatabase
     {
-        private static SkillWeight W(SkillType t, int w = 1) => new(t, w);
+        private static AttributeWeight W(StatAttribute a, int w = 1) => new(a, w);
 
         public static readonly Dictionary<string, CharacterData> All = new()
         {
@@ -169,14 +233,13 @@ namespace SurvivorGame.Characters
                         Willpower    = 7,
                         Endurance    = 5
                     },
-                    portraitPath: "res://Assets/Characters/Fire/Esmeralda.png",
+                    portraitPath: "res://Assets/Characters/Fire/Esmeralda_portrait.jpg",
                     spritePath:   "res://Assets/Characters/Fire/Esmeralda_sketch.svg",
                     variantNames: new[] { "Esmeralda", "Sera", "Vael", "Kaelra" },
-                    skillPool: new[]
+                    attributeWeights: new[]
                     {
-                        W(SkillType.MagicDamageUp, 3), W(SkillType.AreaUp, 2), W(SkillType.Multishot, 2),
-                        W(SkillType.AttackSpeed, 2), W(SkillType.CritChance), W(SkillType.HpUp),
-                        W(SkillType.HpRegen), W(SkillType.SpeedUp),
+                        W(StatAttribute.Intelligence, 3), W(StatAttribute.Willpower, 2), W(StatAttribute.Agility, 2),
+                        W(StatAttribute.Constitution), W(StatAttribute.Endurance), W(StatAttribute.Strength),
                     },
                     isStartCharacter: true)
             },
@@ -198,13 +261,13 @@ namespace SurvivorGame.Characters
                         Willpower    = 5,
                         Endurance    = 2
                     },
-                    portraitPath: "res://Assets/Characters/Earth/Rusk_sketch.svg",
+                    portraitPath: "res://Assets/Characters/Earth/Rusk_portrait.jpg",
                     spritePath:   "res://Assets/Characters/Earth/Rusk_sketch.svg",
                     variantNames: new[] { "Rusk", "Korrath", "Borvann", "Tharok" },
-                    skillPool: new[]
+                    attributeWeights: new[]
                     {
-                        W(SkillType.HpUp, 3), W(SkillType.HpRegen, 2), W(SkillType.DamageUp, 3),
-                        W(SkillType.AreaUp, 2), W(SkillType.AttackSpeed), W(SkillType.SpeedUp),
+                        W(StatAttribute.Constitution, 3), W(StatAttribute.Strength, 3), W(StatAttribute.Willpower, 2),
+                        W(StatAttribute.Agility), W(StatAttribute.Endurance), W(StatAttribute.Intelligence),
                     })
             },
             {
@@ -225,13 +288,13 @@ namespace SurvivorGame.Characters
                         Willpower    = 8,
                         Endurance    = 4
                     },
-                    portraitPath: "res://Assets/Characters/Water/Thalira_sketch.svg",
+                    portraitPath: "res://Assets/Characters/Water/Thalira_portrait.jpg",
                     spritePath:   "res://Assets/Characters/Water/Thalira_sketch.svg",
                     variantNames: new[] { "Thalira", "Nyris", "Selva", "Osea" },
-                    skillPool: new[]
+                    attributeWeights: new[]
                     {
-                        W(SkillType.HpRegen, 3), W(SkillType.MagicDamageUp, 2), W(SkillType.HpUp, 2),
-                        W(SkillType.AreaUp, 2), W(SkillType.Multishot), W(SkillType.SpeedUp),
+                        W(StatAttribute.Willpower, 3), W(StatAttribute.Intelligence, 3), W(StatAttribute.Constitution, 2),
+                        W(StatAttribute.Agility), W(StatAttribute.Endurance), W(StatAttribute.Strength),
                     })
             },
             {
@@ -252,13 +315,13 @@ namespace SurvivorGame.Characters
                         Willpower    = 4,
                         Endurance    = 8
                     },
-                    portraitPath: "res://Assets/Characters/Wind/Vehyr_sketch.svg",
+                    portraitPath: "res://Assets/Characters/Wind/Vehyr_portrait.jpg",
                     spritePath:   "res://Assets/Characters/Wind/Vehyr_sketch.svg",
                     variantNames: new[] { "Vehyr", "Caelan", "Aeron", "Ilyr" },
-                    skillPool: new[]
+                    attributeWeights: new[]
                     {
-                        W(SkillType.AttackSpeed, 3), W(SkillType.CritChance, 3), W(SkillType.SpeedUp, 2),
-                        W(SkillType.DamageUp, 2), W(SkillType.Multishot, 2), W(SkillType.HpUp),
+                        W(StatAttribute.Agility, 3), W(StatAttribute.Strength, 3), W(StatAttribute.Endurance, 2),
+                        W(StatAttribute.Constitution), W(StatAttribute.Willpower), W(StatAttribute.Intelligence),
                     })
             },
             {
@@ -279,13 +342,13 @@ namespace SurvivorGame.Characters
                         Willpower    = 9,
                         Endurance    = 3
                     },
-                    portraitPath: "res://Assets/Characters/Death/Morvane_sketch.svg",
+                    portraitPath: "res://Assets/Characters/Death/Morvane_portrait.jpg",
                     spritePath:   "res://Assets/Characters/Death/Morvane_sketch.svg",
                     variantNames: new[] { "Morvane", "Varkh", "Nyxar", "Drenhal" },
-                    skillPool: new[]
+                    attributeWeights: new[]
                     {
-                        W(SkillType.MagicDamageUp, 3), W(SkillType.Multishot, 3), W(SkillType.AreaUp, 2),
-                        W(SkillType.CritChance), W(SkillType.HpUp), W(SkillType.HpRegen),
+                        W(StatAttribute.Intelligence, 3), W(StatAttribute.Willpower, 3), W(StatAttribute.Constitution, 2),
+                        W(StatAttribute.Agility), W(StatAttribute.Endurance), W(StatAttribute.Strength),
                     })
             }
         };
