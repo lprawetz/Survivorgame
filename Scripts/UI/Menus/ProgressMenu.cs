@@ -56,12 +56,13 @@ namespace SurvivorGame.UI.Menus
                 bool unlocked = _save.IsSetUnlocked(id);
                 AddEntry(_setGrid, new Vector2(260, 44),
                     unlocked ? set.DisplayName : "Unbekanntes Set",
-                    unlocked, null, MenuStyle.Accent,
+                    unlocked, ItemIcons.ForPiece(id, EquipmentSlot.Chest), MenuStyle.Accent,
                     () => ShowInfo(
                         unlocked ? set.DisplayName : $"Unbekanntes Set ({set.Culture})",
                         unlocked
                             ? $"Kultur: {set.Culture}\n{set.AbilityDesc} (Abklingzeit {set.Cooldown:0} s)"
-                            : "Noch nicht vollständig getragen. Set-Teile gibt es bei Händlern dieser Kultur."));
+                            : "Noch nicht vollständig getragen. Set-Teile gibt es bei Händlern dieser Kultur."),
+                    pixelArt: true);
             }
 
             foreach (var (id, data) in CharacterDatabase.All)
@@ -84,7 +85,7 @@ namespace SurvivorGame.UI.Menus
         }
 
         private void AddEntry(GridContainer grid, Vector2 size, string text, bool unlocked,
-                              Texture2D icon, Color accent, System.Action onSelect)
+                              Texture2D icon, Color accent, System.Action onSelect, bool pixelArt = false)
         {
             var btn = new Button
             {
@@ -94,7 +95,7 @@ namespace SurvivorGame.UI.Menus
                 Icon              = icon,
                 ExpandIcon        = icon != null,
                 Alignment         = icon != null ? HorizontalAlignment.Left : HorizontalAlignment.Center,
-                TextureFilter     = TextureFilterEnum.LinearWithMipmaps,
+                TextureFilter     = pixelArt ? TextureFilterEnum.Nearest : TextureFilterEnum.LinearWithMipmaps,
             };
             if (icon != null)
             {
@@ -120,6 +121,9 @@ namespace SurvivorGame.UI.Menus
             {
                 btn.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.4f));
                 btn.AddThemeStyleboxOverride("normal", MenuStyle.Theme.GetStylebox("disabled", "Button"));
+                // Unentdeckt: Icon nur als dunkle Silhouette
+                foreach (var state in new[] { "icon_normal_color", "icon_hover_color", "icon_focus_color", "icon_pressed_color" })
+                    btn.AddThemeColorOverride(state, new Color(0f, 0f, 0f, 0.7f));
             }
 
             btn.Pressed      += onSelect;

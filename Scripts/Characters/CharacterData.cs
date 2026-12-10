@@ -233,7 +233,7 @@ namespace SurvivorGame.Characters
                         Willpower    = 7,
                         Endurance    = 5
                     },
-                    portraitPath: "res://Assets/Characters/Fire/Esmeralda_portrait.jpg",
+                    portraitPath: "res://Assets/Characters/Fire/Esmeralda_portrait_pixel.png",
                     spritePath:   "res://Assets/Characters/Fire/Esmeralda_sketch.svg",
                     variantNames: new[] { "Esmeralda", "Sera", "Vael", "Kaelra" },
                     attributeWeights: new[]
@@ -261,7 +261,7 @@ namespace SurvivorGame.Characters
                         Willpower    = 5,
                         Endurance    = 2
                     },
-                    portraitPath: "res://Assets/Characters/Earth/Rusk_portrait.jpg",
+                    portraitPath: "res://Assets/Characters/Earth/Rusk_portrait_pixel.png",
                     spritePath:   "res://Assets/Characters/Earth/Rusk_sketch.svg",
                     variantNames: new[] { "Rusk", "Korrath", "Borvann", "Tharok" },
                     attributeWeights: new[]
@@ -288,7 +288,7 @@ namespace SurvivorGame.Characters
                         Willpower    = 8,
                         Endurance    = 4
                     },
-                    portraitPath: "res://Assets/Characters/Water/Thalira_portrait.jpg",
+                    portraitPath: "res://Assets/Characters/Water/Thalira_portrait_pixel.png",
                     spritePath:   "res://Assets/Characters/Water/Thalira_sketch.svg",
                     variantNames: new[] { "Thalira", "Nyris", "Selva", "Osea" },
                     attributeWeights: new[]
@@ -315,7 +315,7 @@ namespace SurvivorGame.Characters
                         Willpower    = 4,
                         Endurance    = 8
                     },
-                    portraitPath: "res://Assets/Characters/Wind/Vehyr_portrait.jpg",
+                    portraitPath: "res://Assets/Characters/Wind/Vehyr_portrait_pixel.png",
                     spritePath:   "res://Assets/Characters/Wind/Vehyr_sketch.svg",
                     variantNames: new[] { "Vehyr", "Caelan", "Aeron", "Ilyr" },
                     attributeWeights: new[]
@@ -342,7 +342,7 @@ namespace SurvivorGame.Characters
                         Willpower    = 9,
                         Endurance    = 3
                     },
-                    portraitPath: "res://Assets/Characters/Death/Morvane_portrait.jpg",
+                    portraitPath: "res://Assets/Characters/Death/Morvane_portrait_pixel.png",
                     spritePath:   "res://Assets/Characters/Death/Morvane_sketch.svg",
                     variantNames: new[] { "Morvane", "Varkh", "Nyxar", "Drenhal" },
                     attributeWeights: new[]

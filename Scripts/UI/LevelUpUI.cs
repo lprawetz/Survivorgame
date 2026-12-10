@@ -34,6 +34,16 @@ namespace SurvivorGame.UI
             _actionsRow.AddThemeConstantOverride("separation", 20);
             _optionsRow.GetParent().AddChild(_actionsRow);
             _backdrop.Visible = false;
+            _backdrop.AddToGroup("ui_focus_fallback"); // Pausenmenü gibt den Fokus hierher zurück
+
+            // Stil des Hauptmenüs (Titelfarbe = Spielerfarbe, wird beim Öffnen gesetzt)
+            MenuStyle.StyleOverlay(_backdrop);
+            MenuStyle.StyleTitle(_titleLabel, 28);
+            var box = (VBoxContainer)_optionsRow.GetParent();
+            box.AddThemeConstantOverride("separation", 18);
+            var divider = MenuStyle.Divider(260f);
+            box.AddChild(divider);
+            box.MoveChild(divider, _titleLabel.GetIndex() + 1);
         }
 
         public void ConnectTo(LevelUpSystem levelUpSystem)
@@ -77,7 +87,8 @@ namespace SurvivorGame.UI
                     continue;
                 }
 
-                var card = new PanelContainer { CustomMinimumSize = new Vector2(220, 170) };
+                var card = new PanelContainer { CustomMinimumSize = new Vector2(230, 190) };
+                card.AddThemeStyleboxOverride("panel", MenuStyle.WindowBox(TagColor(opt)));
                 var vbox = new VBoxContainer();
                 card.AddChild(vbox);
 
@@ -95,7 +106,8 @@ namespace SurvivorGame.UI
                     HorizontalAlignment = HorizontalAlignment.Center,
                     AutowrapMode        = TextServer.AutowrapMode.WordSmart,
                 };
-                nameLabel.AddThemeFontSizeOverride("font_size", 16);
+                nameLabel.AddThemeFontSizeOverride("font_size", 17);
+                nameLabel.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
                 vbox.AddChild(nameLabel);
 
                 // Womit skaliert die Fähigkeit? (Intelligenz = blau, Stärke = orange)
@@ -118,6 +130,7 @@ namespace SurvivorGame.UI
                 vbox.AddChild(descLabel);
 
                 var btn = new Button { Text = "Wählen" };
+                btn.MouseEntered += () => btn.GrabFocus();
                 btn.Pressed += () => _levelUpSystem.SelectSkill(capturedIndex);
                 vbox.AddChild(btn);
                 first ??= btn;

@@ -1,0 +1,69 @@
+GIMP Palette
+Name: Survivorgame
+Columns: 8
+#
+ 27   5  28	Neutral_1
+ 51  32  57	Neutral_2
+ 78  65  91	Neutral_3
+106 101 125	Neutral_4
+157 139 125	Neutral_5
+201 188 167	Neutral_6
+252 243 217	Neutral_7
+  2  55  40	Gras_1
+  3  83  47	Gras_2
+ 17 110  37	Gras_3
+ 66 129  22	Gras_4
+103 148  12	Gras_5
+157 176  51	Gras_6
+207 210 108	Gras_7
+ 57  57  41	Stein_1
+ 85  84  62	Stein_2
+115 112  88	Stein_3
+ 22  31  48	Kuehlgrau_1
+ 46  62  83	Kuehlgrau_2
+ 80 102 122	Kuehlgrau_3
+ 95  48  41	Erde_1
+129  69  48	Erde_2
+159  95  58	Erde_3
+186 129  80	Erde_4
+207 171 119	Erde_5
+168  91   5	Bernstein_1
+202 127   8	Bernstein_2
+231 162   3	Bernstein_3
+253 202  58	Bernstein_4
+255 236 149	Bernstein_5
+173  50   2	Feuer_1
+203  82   4	Feuer_2
+234 113   5	Feuer_3
+254 151  48	Feuer_4
+ 88   8  27	Gefahr_1
+142   1  34	Gefahr_2
+197   5  32	Gefahr_3
+249  12  23	Gefahr_4
+255 159 162	Gefahr_5
+189 119 107	Haut_1
+215 154 133	Haut_2
+234 188 162	Haut_3
+246 221 195	Haut_4
+ 28  30  93	Wasser_1
+ 31  52 141	Wasser_2
+ 26  81 189	Wasser_3
+ 34 121 220	Wasser_4
+ 69 162 236	Wasser_5
+134 202 244	Wasser_6
+  7 105 123	Tuerkis_1
+  3 145 157	Tuerkis_2
+ 13 187 192	Tuerkis_3
+ 61 226 221	Tuerkis_4
+166 247 235	Tuerkis_5
+124 151 163	Wind_1
+150 184 195	Wind_2
+181 212 219	Wind_3
+214 237 238	Wind_4
+ 37  10  59	Tod_1
+ 72  11  97	Tod_2
+113  24 131	Tod_3
+155  47 157	Tod_4
+201  91 186	Tod_5
+238 162 212	Tod_6
+ 34  24  16	Tiefbraun_1

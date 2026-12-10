@@ -10,6 +10,8 @@ namespace SurvivorGame.UI
     ///   - Markierungen: Spieler (Spielerfarbe), Händler (Gold) und das Grab der Helden
     ///     (Runenfarbe) – Händler und Grab erst, wenn ihr Standort aufgedeckt ist.
     ///   - Taste M (Gamepad: Back/Select) schaltet zwischen kleiner Karte und großer Übersicht.
+    ///     Die große Übersicht ist ein durchsichtiges Overlay über dem Spielfeld (Diablo-Stil),
+    ///     sodass man sie offen lassen und weiterspielen kann.
     ///
     /// Klein: 1 Kartenpixel = 1 Tile (180 Tiles Ausschnitt).
     /// Groß:  1 Kartenpixel = 2 Tiles, doppelt so groß dargestellt (560 Tiles Ausschnitt).
@@ -20,8 +22,13 @@ namespace SurvivorGame.UI
         private const int   LargeImage = 280, LargeDisplay = 560, LargeTilesPerPx = 2;
         private const float SmallRefresh = 0.25f, LargeRefresh = 0.5f;
 
-        private static readonly Color UnknownColor = new(0.05f, 0.06f, 0.08f, 0.92f);
-        private static readonly Color FrameColor   = new(0.75f, 0.8f, 0.85f, 0.9f);
+        private static readonly Color UnknownColor = new(0.02f, 0.07f, 0.10f, 0.85f); // Glas wie im Menü
+        private static readonly Color FrameColor   = new(MenuStyle.Accent, 0.75f);
+
+        // Große Karte als durchsichtiges Overlay: Flächen schwach, Ränder kräftiger.
+        private const byte OverlayFillAlpha      = 70;
+        private const byte OverlayBiomeEdgeAlpha = 150;
+        private const byte OverlayFogEdgeAlpha   = 210;
 
         private FogOfWar     _fog;
         private MapGenerator _map;
@@ -29,6 +36,7 @@ namespace SurvivorGame.UI
         private Image        _image;
         private ImageTexture _texture;
         private byte[]       _pixels;
+        private byte[]       _biomes;
         private bool         _large;
         private float        _timer;
         private int          _imageSize;
@@ -44,9 +52,7 @@ namespace SurvivorGame.UI
             BuildColorTable();
 
             _hint = new Label { Text = "Karte [M]", MouseFilter = MouseFilterEnum.Ignore };
-            _hint.AddThemeFontSizeOverride("font_size", 10);
-            _hint.AddThemeConstantOverride("outline_size", 3);
-            _hint.AddThemeColorOverride("font_outline_color", Colors.Black);
+            MenuStyle.StyleOutlined(_hint, 10, new Color(MenuStyle.TextNormal, 0.8f));
             AddChild(_hint);
 
             ApplyLayout();
@@ -67,6 +73,7 @@ namespace SurvivorGame.UI
             _large = !_large;
             ApplyLayout();
             _timer = 0f;
+            if (_fog != null && _map != null) Render(); // sofort, damit kein Frame mit altem Stil erscheint
             GetViewport().SetInputAsHandled();
         }
 
@@ -82,7 +89,7 @@ namespace SurvivorGame.UI
             {
                 AnchorLeft = AnchorRight = 1f; AnchorTop = AnchorBottom = 0f;
                 OffsetLeft = -10f - SmallDisplay; OffsetRight  = -10f;
-                OffsetTop  = 180f;                OffsetBottom = 180f + SmallDisplay;
+                OffsetTop  = 205f;                OffsetBottom = 205f + SmallDisplay;
             }
             _hint.Position = new Vector2(2f, (_large ? LargeDisplay : SmallDisplay) + 2f);
         }
@@ -114,6 +121,7 @@ namespace SurvivorGame.UI
             {
                 _imageSize = size;
                 _pixels    = new byte[size * size * 4];
+                _biomes    = new byte[size * size];
             }
 
             int half = size / 2;
@@ -121,6 +129,7 @@ namespace SurvivorGame.UI
             var lastChunk = new Vector2I(int.MinValue, int.MinValue);
             byte[] chunkData = null;
 
+            // 1. Durchgang: Biom je Kartenpixel bestimmen
             for (int iy = 0; iy < size; iy++)
             {
                 int ty = _centerTile.Y + (iy - half) * tpp;
@@ -138,21 +147,44 @@ namespace SurvivorGame.UI
                         if (!_fog.TryGetChunk(lastChunk, out chunkData)) chunkData = null;
                     }
 
-                    byte biome = chunkData == null ? FogOfWar.Unknown : chunkData[ly * cs + (tx - cx * cs)];
-                    byte[] c   = biome < _biomeColors.Length ? _biomeColors[biome] : null;
+                    _biomes[iy * size + ix] = chunkData == null ? FogOfWar.Unknown : chunkData[ly * cs + (tx - cx * cs)];
+                }
+            }
 
-                    int o = (iy * size + ix) * 4;
+            // 2. Durchgang: Farben. Groß = durchsichtiges Overlay (Diablo-Stil):
+            //    Unerkundetes unsichtbar, Flächen nur angedeutet, Ränder deutlich.
+            byte unknownAlpha = _large ? (byte)0 : (byte)(UnknownColor.A * 255);
+            for (int iy = 0; iy < size; iy++)
+            {
+                for (int ix = 0; ix < size; ix++)
+                {
+                    int    i     = iy * size + ix;
+                    byte   biome = _biomes[i];
+                    byte[] c     = biome < _biomeColors.Length ? _biomeColors[biome] : null;
+
+                    int o = i * 4;
                     if (c == null)
                     {
                         _pixels[o]     = (byte)(UnknownColor.R * 255);
                         _pixels[o + 1] = (byte)(UnknownColor.G * 255);
                         _pixels[o + 2] = (byte)(UnknownColor.B * 255);
-                        _pixels[o + 3] = (byte)(UnknownColor.A * 255);
+                        _pixels[o + 3] = unknownAlpha;
+                        continue;
                     }
-                    else
+
+                    byte alpha = 255;
+                    if (_large)
                     {
-                        _pixels[o] = c[0]; _pixels[o + 1] = c[1]; _pixels[o + 2] = c[2]; _pixels[o + 3] = 255;
+                        alpha = OverlayFillAlpha;
+                        bool fogEdge = false, biomeEdge = false;
+                        CheckNeighbor(ix - 1, iy, size, biome, ref fogEdge, ref biomeEdge);
+                        CheckNeighbor(ix + 1, iy, size, biome, ref fogEdge, ref biomeEdge);
+                        CheckNeighbor(ix, iy - 1, size, biome, ref fogEdge, ref biomeEdge);
+                        CheckNeighbor(ix, iy + 1, size, biome, ref fogEdge, ref biomeEdge);
+                        if (fogEdge)        alpha = OverlayFogEdgeAlpha;
+                        else if (biomeEdge) alpha = OverlayBiomeEdgeAlpha;
                     }
+                    _pixels[o] = c[0]; _pixels[o + 1] = c[1]; _pixels[o + 2] = c[2]; _pixels[o + 3] = alpha;
                 }
             }
 
@@ -166,6 +198,14 @@ namespace SurvivorGame.UI
                 _image.SetData(size, size, false, Image.Format.Rgba8, _pixels);
                 _texture.Update(_image);
             }
+        }
+
+        private void CheckNeighbor(int x, int y, int size, byte biome, ref bool fogEdge, ref bool biomeEdge)
+        {
+            if (x < 0 || y < 0 || x >= size || y >= size) return;
+            byte n = _biomes[y * size + x];
+            if (n == FogOfWar.Unknown) fogEdge = true;
+            else if (n != biome)       biomeEdge = true;
         }
 
         private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
@@ -205,7 +245,7 @@ namespace SurvivorGame.UI
             float display = _large ? LargeDisplay : SmallDisplay;
             var   rect    = new Rect2(Vector2.Zero, new Vector2(display, display));
 
-            DrawRect(rect, UnknownColor);
+            if (!_large) DrawRect(rect, UnknownColor);
             if (_texture != null) DrawTextureRect(_texture, rect, false);
             if (_map == null) return;
 
@@ -251,7 +291,11 @@ namespace SurvivorGame.UI
                     DrawCircle(p, 3.5f, pl.IsDead ? new Color(pl.PlayerColor, 0.4f) : pl.PlayerColor);
                 }
 
-            DrawRect(rect, FrameColor, false, 2f);
+            if (!_large)
+            {
+                DrawRect(rect.Grow(3f), new Color(MenuStyle.Accent, 0.12f), false, 4f); // leichter Schein
+                DrawRect(rect, FrameColor, false, 1.5f);
+            }
         }
     }
 }

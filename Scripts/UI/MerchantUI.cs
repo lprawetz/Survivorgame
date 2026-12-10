@@ -17,6 +17,8 @@ namespace SurvivorGame.UI
         private Label          _status;
         private VBoxContainer  _offers;
 
+        private static readonly Color GoldColor = new("#FFCC44");
+
         private Merchant _merchant;
         private Player   _buyer;
         private ulong    _closedFrame;
@@ -29,29 +31,38 @@ namespace SurvivorGame.UI
             _panel = new PanelContainer
             {
                 AnchorLeft = 0.5f, AnchorRight = 0.5f, AnchorTop = 0.5f, AnchorBottom = 0.5f,
-                OffsetLeft = -260f, OffsetRight = 260f, OffsetTop = -200f, OffsetBottom = 200f,
+                OffsetLeft = -300f, OffsetRight = 300f, OffsetTop = -230f, OffsetBottom = 230f,
+                GrowHorizontal = Control.GrowDirection.Both, GrowVertical = Control.GrowDirection.Both,
                 Visible    = false,
+                Theme      = MenuStyle.Theme,
             };
+            _panel.AddThemeStyleboxOverride("panel", MenuStyle.WindowBox(GoldColor));
             AddChild(_panel);
+            _panel.AddToGroup("ui_focus_fallback"); // Pausenmenü gibt den Fokus hierher zurück
 
             var box = new VBoxContainer();
             box.AddThemeConstantOverride("separation", 10);
             _panel.AddChild(box);
 
             _title = new Label { HorizontalAlignment = HorizontalAlignment.Center };
-            _title.AddThemeFontSizeOverride("font_size", 22);
+            MenuStyle.StyleTitle(_title, 26);
             box.AddChild(_title);
+            box.AddChild(MenuStyle.Divider(200f));
 
             _goldLabel = new Label { HorizontalAlignment = HorizontalAlignment.Center };
+            _goldLabel.AddThemeColorOverride("font_color", GoldColor);
+            _goldLabel.AddThemeFontSizeOverride("font_size", 16);
             box.AddChild(_goldLabel);
 
             _offers = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+            _offers.AddThemeConstantOverride("separation", 6);
             box.AddChild(_offers);
 
             _status = new Label { HorizontalAlignment = HorizontalAlignment.Center };
             box.AddChild(_status);
 
-            var close = new Button { Text = "Schließen" };
+            var close = new Button { Text = "Schließen", CustomMinimumSize = new Vector2(220, 0), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
+            close.MouseEntered += () => close.GrabFocus();
             close.Pressed += Close;
             box.AddChild(close);
         }
@@ -109,10 +120,15 @@ namespace SurvivorGame.UI
 
                 var btn = new Button
                 {
-                    Text     = $"{offer.Describe()}  –  {offer.Price} Gold{(owned ? " (im Besitz)" : "")}",
-                    Disabled = owned || gold < offer.Price,
+                    Text      = $"{offer.Describe()}  ·  {offer.Price} Gold{(owned ? "  (im Besitz)" : "")}",
+                    Disabled  = owned || gold < offer.Price,
+                    Alignment = HorizontalAlignment.Left,
                 };
+                btn.AddThemeFontSizeOverride("font_size", 15);
+                ItemIcons.Attach(btn, offer.Kind == Merchant.OfferKind.SetPiece
+                    ? ItemIcons.ForPiece(offer.SetId, offer.Slot) : ItemIcons.Potion);
                 btn.Pressed += () => Buy(index);
+                btn.MouseEntered += () => { if (!btn.Disabled) btn.GrabFocus(); };
                 _offers.AddChild(btn);
                 if (!btn.Disabled) first ??= btn;
             }

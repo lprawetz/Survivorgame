@@ -26,6 +26,7 @@ namespace SurvivorGame.Combat
         public bool   HasActiveSet  => _activeSet != null;
         public float  CooldownLeft  => Mathf.Max(0f, _cooldownLeft);
         public string ActiveSetName => _activeSet?.DisplayName ?? "–";
+        public EquipmentSetData ActiveSet => _activeSet;
         public IReadOnlyDictionary<EquipmentSlot, string> WornPieces => _worn;
 
         [Signal] public delegate void SetAbilityReadyEventHandler();
@@ -99,6 +100,36 @@ namespace SurvivorGame.Combat
             if (_worn.TryGetValue(piece.Slot, out var old))
                 _bag.Insert(bagIndex, new Piece(old, piece.Slot));
             EquipPiece(piece.SetId, piece.Slot);
+        }
+
+        /// <summary>Index eines Teils im Inventar, -1 wenn nicht vorhanden.</summary>
+        public int BagIndexOf(string setId, EquipmentSlot slot) =>
+            _bag.FindIndex(p => p.SetId == setId && p.Slot == slot);
+
+        /// <summary>Wie viele verschiedene Teile eines Sets besitzt der Spieler (getragen + Inventar)?</summary>
+        public int OwnedCountOf(string setId)
+        {
+            int n = 0;
+            for (int i = 0; i < EquipmentSetData.SlotCount; i++)
+                if (Owns(setId, (EquipmentSlot)i)) n++;
+            return n;
+        }
+
+        /// <summary>Alle 4 Teile vorhanden, aber noch nicht alle angelegt?</summary>
+        public bool CanEquipFullSet(string setId) =>
+            OwnedCountOf(setId) == EquipmentSetData.SlotCount && WornCountOf(setId) < EquipmentSetData.SlotCount;
+
+        /// <summary>Legt alle Teile eines vollständig besessenen Sets an; bisher getragene Teile wandern ins Inventar.</summary>
+        public void EquipFullSet(string setId)
+        {
+            if (!CanEquipFullSet(setId)) return;
+            for (int i = 0; i < EquipmentSetData.SlotCount; i++)
+            {
+                var slot = (EquipmentSlot)i;
+                if (IsWearing(setId, slot)) continue;
+                int index = BagIndexOf(setId, slot);
+                if (index >= 0) EquipFromBag(index);
+            }
         }
 
         /// <summary>Legt ein getragenes Teil ab (ins Inventar).</summary>
