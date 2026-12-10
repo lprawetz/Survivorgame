@@ -32,6 +32,22 @@ namespace SurvivorGame.UI
             _retryButton = GetNode<Button>("Backdrop/VBoxContainer/RetryButton");
             _backdrop.Visible = false;
 
+            // Stil des Hauptmenüs
+            MenuStyle.StyleOverlay(_backdrop, 0.8f);
+            MenuStyle.StyleTitle(_title, 40);
+            var box = GetNode<VBoxContainer>("Backdrop/VBoxContainer");
+            var divider = MenuStyle.Divider(220f);
+            box.AddChild(divider);
+            box.MoveChild(divider, _title.GetIndex() + 1);
+            box.OffsetLeft -= 120f; box.OffsetRight += 120f; // Platz für den Sieg-Titel
+            foreach (var btn in new[] { _retryButton, GetNode<Button>("Backdrop/VBoxContainer/MenuButton") })
+            {
+                btn.AddThemeFontSizeOverride("font_size", 20);
+                btn.CustomMinimumSize   = new Vector2(300f, 0f);
+                btn.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+                btn.MouseEntered += () => btn.GrabFocus();
+            }
+
             _retryButton.Pressed += OnRetry;
             GetNode<Button>("Backdrop/VBoxContainer/MenuButton").Pressed += OnMenu;
         }
@@ -46,6 +62,8 @@ namespace SurvivorGame.UI
         {
             _won               = won;
             _title.Text        = won ? "Sieg! Der Endboss ist besiegt." : "Game Over";
+            _title.AddThemeColorOverride("font_shadow_color",
+                won ? new Color(MenuStyle.Accent, 0.55f) : new Color(0.85f, 0.2f, 0.2f, 0.5f));
             _retryButton.Text  = won ? "Weiterspielen" : "Neuer Versuch";
             _backdrop.Visible  = true;
             PauseController.Request(this, PauseController.GameOver);

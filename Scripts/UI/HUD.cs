@@ -25,6 +25,12 @@ namespace SurvivorGame.UI
             public Label       AbilityLabel;
             public Label       TraitLabel;
             public ProgressBar TraitBar;   // z. B. Seelen bis zum nächsten Sturm
+            public TextureRect[] SlotIcons; // getragene Set-Teile (Kopf, Brust, Hände, Füße)
+            public StyleBoxFlat  FrameBox;  // Glasbox des Feldes (blitzt bei „Set bereit" auf)
+            public Color         FrameBg;
+            public Color         FrameBorder;
+            public float         Flash;     // 1 → 0 während des Aufblitzens
+            public Color         FlashColor;
         }
 
         private readonly Dictionary<int, PlayerPanel> _panels = new();
@@ -42,6 +48,7 @@ namespace SurvivorGame.UI
         public override void _Ready()
         {
             MouseFilter = MouseFilterEnum.Ignore;
+            Theme       = MenuStyle.Theme;
             BuildTopBar();
             BuildMessage();
         }
@@ -98,6 +105,7 @@ namespace SurvivorGame.UI
             foreach (var panel in _panels.Values)
             {
                 UpdateSetLabel(panel);
+                UpdateFlash(panel, (float)delta);
                 var trait = panel.Player.Abilities?.Trait;
                 panel.TraitLabel.Text = trait?.StatusText ?? "";
                 UpdateTraitBar(panel.TraitBar, trait);
@@ -131,10 +139,10 @@ namespace SurvivorGame.UI
             var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             top.AddChild(row);
 
-            _levelLabel = OutlinedLabel("Lv. 1", 16);
+            _levelLabel = OutlinedLabel("Lv. 1", 16, MenuStyle.Accent);
             row.AddChild(_levelLabel);
 
-            _timerLabel = OutlinedLabel("00:00", 20);
+            _timerLabel = OutlinedLabel("00:00", 20, MenuStyle.TitleColor);
             _timerLabel.HorizontalAlignment = HorizontalAlignment.Center;
             _timerLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             row.AddChild(_timerLabel);
@@ -148,7 +156,7 @@ namespace SurvivorGame.UI
                 CustomMinimumSize = new Vector2(400, 10),
                 MouseFilter       = MouseFilterEnum.Ignore,
             };
-            _xpBar.AddThemeStyleboxOverride("fill", FillStyle(new Color("#00CFDF")));
+            _xpBar.AddThemeStyleboxOverride("fill", FillStyle(MenuStyle.Accent));
             top.AddChild(_xpBar);
 
             _bossBar = new ProgressBar
@@ -157,13 +165,14 @@ namespace SurvivorGame.UI
                 CustomMinimumSize = new Vector2(400, 14),
                 MouseFilter       = MouseFilterEnum.Ignore,
             };
-            _bossBar.AddThemeStyleboxOverride("fill", FillStyle(new Color("#6B0000")));
+            _bossBar.AddThemeStyleboxOverride("fill", FillStyle(new Color("#9E2228")));
             top.AddChild(_bossBar);
         }
 
         private void BuildMessage()
         {
             _messageLabel = OutlinedLabel("", 26);
+            MenuStyle.StyleTitle(_messageLabel, 26);
             _messageLabel.AnchorLeft  = 0f; _messageLabel.AnchorRight = 1f;
             _messageLabel.AnchorTop   = 0.3f; _messageLabel.AnchorBottom = 0.3f;
             _messageLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -178,20 +187,27 @@ namespace SurvivorGame.UI
             bool  right  = index is 1 or 3;
             bool  bottom = index is 2 or 3;
 
-            var box = new VBoxContainer
+            // Glasbox in Spielerfarbe; wächst vom Bildschirmrand weg (unten: nach oben)
+            var frame = new PanelContainer
             {
-                AnchorLeft   = right ? 1f : 0f, AnchorRight  = right ? 1f : 0f,
-                AnchorTop    = bottom ? 1f : 0f, AnchorBottom = bottom ? 1f : 0f,
-                OffsetLeft   = right ? -230f : 10f,
-                OffsetRight  = right ? -10f : 230f,
-                OffsetTop    = bottom ? -170f : 10f,
-                OffsetBottom = bottom ? -10f : 170f,
-                MouseFilter  = MouseFilterEnum.Ignore,
+                AnchorLeft     = right ? 1f : 0f, AnchorRight  = right ? 1f : 0f,
+                AnchorTop      = bottom ? 1f : 0f, AnchorBottom = bottom ? 1f : 0f,
+                OffsetLeft     = right ? -250f : 10f,
+                OffsetRight    = right ? -10f : 250f,
+                OffsetTop      = bottom ? -10f : 10f,
+                OffsetBottom   = bottom ? -10f : 10f,
+                GrowHorizontal = right ? GrowDirection.Begin : GrowDirection.End,
+                GrowVertical   = bottom ? GrowDirection.Begin : GrowDirection.End,
+                MouseFilter    = MouseFilterEnum.Ignore,
             };
-            AddChild(box);
+            var frameBox = MenuStyle.HudBox(color);
+            frame.AddThemeStyleboxOverride("panel", frameBox);
+            AddChild(frame);
+            var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            box.AddThemeConstantOverride("separation", 3);
+            frame.AddChild(box);
 
-            var name = OutlinedLabel($"P{index + 1}  {player.DisplayName}", 14);
-            name.Modulate = color;
+            var name = OutlinedLabel($"P{index + 1}  {player.DisplayName}", 14, color);
             box.AddChild(name);
 
             var bar = new ProgressBar
@@ -207,20 +223,37 @@ namespace SurvivorGame.UI
             var info = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             box.AddChild(info);
             var hpLabel   = OutlinedLabel("", 11);
-            var goldLabel = OutlinedLabel("Gold: 0", 11);
+            var goldLabel = OutlinedLabel("Gold: 0", 11, new Color("#FFCC44"));
             goldLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             goldLabel.HorizontalAlignment = HorizontalAlignment.Right;
             info.AddChild(hpLabel);
             info.AddChild(goldLabel);
 
+            // Getragene Set-Teile als Icons, daneben Set-Status
+            var setRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            setRow.AddThemeConstantOverride("separation", 3);
+            box.AddChild(setRow);
+            var slotIcons = new TextureRect[Equipment.EquipmentSetData.SlotCount];
+            for (int i = 0; i < slotIcons.Length; i++)
+            {
+                var slotFrame = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+                var slotBox   = MenuStyle.BarTrack();
+                slotBox.SetContentMarginAll(1);
+                slotFrame.AddThemeStyleboxOverride("panel", slotBox);
+                slotIcons[i] = ItemIcons.Rect(null, 22f);
+                slotFrame.AddChild(slotIcons[i]);
+                setRow.AddChild(slotFrame);
+            }
             var setLabel = OutlinedLabel("", 11);
-            box.AddChild(setLabel);
+            setLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            setLabel.VerticalAlignment   = VerticalAlignment.Center;
+            setRow.AddChild(setLabel);
 
             // Fähigkeiten-Plätze (Stufe, Meisterschaft) und Charakter-Merkmal
             var abilityLabel = OutlinedLabel("", 11);
             box.AddChild(abilityLabel);
             var traitLabel = OutlinedLabel("", 11);
-            traitLabel.Modulate = new Color(1f, 0.9f, 0.7f);
+            traitLabel.AddThemeColorOverride("font_color", new Color(1f, 0.9f, 0.7f));
             box.AddChild(traitLabel);
             var traitBar = new ProgressBar
             {
@@ -232,7 +265,8 @@ namespace SurvivorGame.UI
             var panel = new PlayerPanel
             {
                 Player = player, HpBar = bar, HpLabel = hpLabel, GoldLabel = goldLabel, SetLabel = setLabel,
-                AbilityLabel = abilityLabel, TraitLabel = traitLabel, TraitBar = traitBar,
+                AbilityLabel = abilityLabel, TraitLabel = traitLabel, TraitBar = traitBar, SlotIcons = slotIcons,
+                FrameBox = frameBox, FrameBg = frameBox.BgColor, FrameBorder = frameBox.BorderColor,
             };
             _panels[index] = panel;
 
@@ -243,6 +277,15 @@ namespace SurvivorGame.UI
             OnHpChanged(panel, player.CurrentHp, player.MaxHp);
             if (player.Abilities != null) player.Abilities.AbilitiesChanged += () => UpdateAbilityLabel(panel);
             UpdateAbilityLabel(panel);
+
+            // Set-Fähigkeit wieder bereit → Feld blitzt kurz in der Set-Farbe auf
+            if (player.SetManager != null)
+                player.SetManager.SetAbilityReady += () =>
+                {
+                    if (player.SetManager.ActiveSet == null) return;
+                    panel.Flash      = 1f;
+                    panel.FlashColor = player.SetManager.ActiveSet.Color;
+                };
         }
 
         // ─── Updates ──────────────────────────────────────────────────────
@@ -288,12 +331,39 @@ namespace SurvivorGame.UI
         {
             var sm = panel.Player.SetManager;
             if (sm == null || !IsInstanceValid(panel.Player)) return;
+            for (int i = 0; i < panel.SlotIcons.Length; i++)
+            {
+                var slot = (Equipment.EquipmentSlot)i;
+                panel.SlotIcons[i].Texture = sm.WornPieces.TryGetValue(slot, out var setId)
+                    ? ItemIcons.ForPiece(setId, slot) : null;
+            }
+            Color labelColor = MenuStyle.TextNormal;
             if (sm.HasActiveSet)
-                panel.SetLabel.Text = sm.CooldownLeft > 0f
-                    ? $"{sm.ActiveSetName}: {sm.CooldownLeft:0}s"
-                    : $"{sm.ActiveSetName}: BEREIT";
+            {
+                bool ready = sm.CooldownLeft <= 0f;
+                panel.SetLabel.Text = ready ? $"{sm.ActiveSetName}: BEREIT" : $"{sm.ActiveSetName}: {sm.CooldownLeft:0}s";
+                labelColor = ready ? sm.ActiveSet.Color : new Color(MenuStyle.TextNormal, 0.7f);
+            }
             else
                 panel.SetLabel.Text = sm.WornPieces.Count > 0 ? $"Ausrüstung {sm.WornPieces.Count}/4" : "";
+            if (panel.Flash > 0f) labelColor = labelColor.Lerp(Colors.White, panel.Flash);
+            panel.SetLabel.AddThemeColorOverride("font_color", labelColor);
+        }
+
+        private const float FlashDuration = 0.7f;
+
+        /// <summary>Kurzes Aufblitzen des Spielerfeldes (Hintergrund, Rand und Schein in der Set-Farbe).</summary>
+        private static void UpdateFlash(PlayerPanel panel, float delta)
+        {
+            if (panel.Flash <= 0f) return;
+            panel.Flash = Mathf.Max(0f, panel.Flash - delta / FlashDuration);
+            float f = panel.Flash * panel.Flash; // schnell hell, sanft ausklingen
+            var box = panel.FrameBox;
+            box.BgColor     = panel.FrameBg.Lerp(new Color(panel.FlashColor, 0.55f), f);
+            box.BorderColor = panel.FrameBorder.Lerp(panel.FlashColor, f);
+            box.BorderWidthTop = box.BorderWidthRight = box.BorderWidthBottom = f > 0.05f ? 1 : 0;
+            box.ShadowColor = new Color(panel.FlashColor, 0.6f * f);
+            box.ShadowSize  = Mathf.RoundToInt(16f * f);
         }
 
         private void UpdateBossBar()
@@ -311,16 +381,14 @@ namespace SurvivorGame.UI
             return $"{s / 60:00}:{s % 60:00}";
         }
 
-        private static Label OutlinedLabel(string text, int size)
+        private static Label OutlinedLabel(string text, int size, Color? color = null)
         {
             var label = new Label { Text = text, MouseFilter = MouseFilterEnum.Ignore };
-            label.AddThemeFontSizeOverride("font_size", size);
-            label.AddThemeConstantOverride("outline_size", 4);
-            label.AddThemeColorOverride("font_outline_color", Colors.Black);
+            MenuStyle.StyleOutlined(label, size, color);
             return label;
         }
 
-        private static StyleBoxFlat FillStyle(Color color) => new() { BgColor = color };
+        private static StyleBoxFlat FillStyle(Color color) => MenuStyle.BarFill(color);
 
         /// <summary>Leiste des Charakter-Merkmals (z. B. Seelen bis zum nächsten Seelensturm).</summary>
         private static void UpdateTraitBar(ProgressBar bar, Abilities.CharacterTrait trait)

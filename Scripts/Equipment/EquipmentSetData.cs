@@ -41,10 +41,13 @@ namespace SurvivorGame.Equipment
         public SetAbility Ability      { get; }
         public float      Cooldown     { get; }
         public string     AbilityDesc  { get; }
+        /// <summary>Leitfarbe des Sets (UI: Gruppierung, Aufblitzen bei „Bereit").</summary>
+        public Color      Color        { get; }
 
         public EquipmentSetData(string id, string displayName, string culture,
-            SetAbility ability, float cooldown, string abilityDesc)
+            SetAbility ability, float cooldown, string abilityDesc, string color)
         {
+            Color       = new Color(color);
             Id          = id;
             DisplayName = displayName;
             Culture     = culture;
@@ -62,32 +65,32 @@ namespace SurvivorGame.Equipment
             { "Kharad", new EquipmentSetData(
                 "Kharad", "Set der Kharadschen Wacht", "Berg/Erde",
                 SetAbility.Erdspalte, 18f,
-                "Erdspalte: Steinpfeiler schleudern alle Gegner im Umkreis zurück.") },
+                "Erdspalte: Steinpfeiler schleudern alle Gegner im Umkreis zurück.", "#C9C4A2") },
 
             { "Spiegelsee", new EquipmentSetData(
                 "Spiegelsee", "Set der Spiegelseen", "Wasser",
                 SetAbility.HeilendeFlut, 22f,
-                "Heilende Flut: Heilt 30% max. HP und verlangsamt Gegner.") },
+                "Heilende Flut: Heilt 30% max. HP und verlangsamt Gegner.", "#4FC4D4") },
 
             { "Wind", new EquipmentSetData(
                 "Wind", "Set der offenen Winde", "Wind",
                 SetAbility.Windstoss, 10f,
-                "Windstoß: Rast als Windwirbel vorwärts und schleudert Gegner weg.") },
+                "Windstoß: Rast als Windwirbel vorwärts und schleudert Gegner weg.", "#A8D4B0") },
 
             { "Asche", new EquipmentSetData(
                 "Asche", "Set der Asche-Stadt", "Tod",
                 SetAbility.Totenruf, 25f,
-                "Totenruf: Beschwört 3 Schattengeister die Gegner angreifen.") },
+                "Totenruf: Beschwört 3 Schattengeister die Gegner angreifen.", "#AA66DD") },
 
             { "Koenigserbe", new EquipmentSetData(
                 "Koenigserbe", "Königliches Erbe", "Feuer",
                 SetAbility.Feuersturm, 20f,
-                "Feuersturm: Expandierender Feuerring mit Brandschaden um den Träger.") },
+                "Feuersturm: Expandierender Feuerring mit Brandschaden um den Träger.", "#FF9A3C") },
 
             { "Haendler", new EquipmentSetData(
                 "Haendler", "Set des Wanderhändlers", "Überregional",
                 SetAbility.GoldeneGelegenheit, 45f,
-                "Goldene Gelegenheit: 20s doppeltes Gold und ein Händler erscheint.") },
+                "Goldene Gelegenheit: 20s doppeltes Gold und ein Händler erscheint.", "#FFCC44") },
         };
     }
 }

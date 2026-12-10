@@ -129,7 +129,7 @@ namespace SurvivorGame
             };
             label.AddThemeFontSizeOverride("font_size", 12);
             label.AddThemeConstantOverride("outline_size", 4);
-            label.AddThemeColorOverride("font_outline_color", Colors.Black);
+            label.AddThemeColorOverride("font_outline_color", SurvivorGame.UI.MenuStyle.Outline);
             AddChild(label);
         }
 

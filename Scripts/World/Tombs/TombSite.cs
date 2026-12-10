@@ -396,7 +396,7 @@ namespace SurvivorGame.Tombs
             };
             label.AddThemeFontSizeOverride("font_size", size);
             label.AddThemeConstantOverride("outline_size", 4);
-            label.AddThemeColorOverride("font_outline_color", Colors.Black);
+            label.AddThemeColorOverride("font_outline_color", SurvivorGame.UI.MenuStyle.Outline);
             return label;
         }
 

@@ -68,7 +68,8 @@ namespace SurvivorGame.Combat
             };
             _prompt.AddThemeFontSizeOverride("font_size", 12);
             _prompt.AddThemeConstantOverride("outline_size", 4);
-            _prompt.AddThemeColorOverride("font_outline_color", Colors.Black);
+            _prompt.AddThemeColorOverride("font_outline_color", SurvivorGame.UI.MenuStyle.Outline);
+            _prompt.AddThemeColorOverride("font_color", SurvivorGame.UI.MenuStyle.Accent);
             AddChild(_prompt);
 
             var nameLabel = new Label
@@ -80,7 +81,7 @@ namespace SurvivorGame.Combat
             };
             nameLabel.AddThemeFontSizeOverride("font_size", 11);
             nameLabel.AddThemeConstantOverride("outline_size", 4);
-            nameLabel.AddThemeColorOverride("font_outline_color", Colors.Black);
+            nameLabel.AddThemeColorOverride("font_outline_color", SurvivorGame.UI.MenuStyle.Outline);
             AddChild(nameLabel);
         }
 
