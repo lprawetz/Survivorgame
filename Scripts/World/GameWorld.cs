@@ -96,6 +96,7 @@ namespace SurvivorGame
             VillageSystem = new SurvivorGame.Villages.VillageManager { Name = "VillageManager" };
             AddChild(VillageSystem);
             AddChild(new VillageUI { Name = "VillageUI" });
+            AddChild(new InventoryUI { Name = "InventoryUI" });
             VillageSystem.Announcement += hud.ShowMessage;
 
             // Legendäre Schmieden und Einblendung beim Entdecken von Orten

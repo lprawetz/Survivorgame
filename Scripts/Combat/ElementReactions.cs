@@ -104,7 +104,7 @@ namespace SurvivorGame.Combat
                 float tick = Mathf.Max(3f, damage * 0.25f);
                 var zone = new Abilities.SkillZone
                 {
-                    GlobalPosition = pos, Radius = 60f, Duration = 3f, TickInterval = 0.5f,
+                    GlobalPosition = pos, Radius = 60f, Duration = 3f, TickInterval = 0.5f, FxElement = DamageElement.Fire,
                     Color = new Color(1f, 0.35f, 0.1f),
                 };
                 zone.OnTick = (z, enemies) =>

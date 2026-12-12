@@ -28,6 +28,7 @@ namespace SurvivorGame.UI
             public Control    Selected;
             public Control    Cell;
             public SeatMarker Marker;
+            public Vector2    LaidOut;
         }
 
         private readonly SortedDictionary<int, Seat> _seats = new();
@@ -43,7 +44,7 @@ namespace SurvivorGame.UI
 
         public override void _Ready()
         {
-            SetAnchorsPreset(LayoutPreset.FullRect);
+            SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); // mit Offsets: sonst bleibt die Größe 0 (im Baum gesetzt)
             MouseFilter = MouseFilterEnum.Ignore;
             ProcessMode = ProcessModeEnum.Always;
             Resized += Layout;
@@ -104,7 +105,8 @@ namespace SurvivorGame.UI
             if (!IsInsideTree()) return;
             var players = GamePlayers();
             int n = Mathf.Max(1, players.Count);
-            Vector2 area = Size;
+            // Sicherheitsnetz: ohne gültige Größe den ganzen Bildschirm nehmen (sonst negative Skalierung = unsichtbar)
+            Vector2 area = Size.X >= 100f && Size.Y >= 100f ? Size : GetViewportRect().Size;
             int cols = n == 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
             Vector2 cellSize = new(area.X / cols, area.Y / rows);
             const float pad = 8f;
@@ -114,19 +116,39 @@ namespace SurvivorGame.UI
                 int slot = Mathf.Max(0, players.IndexOf(seat.Player));
                 int cx = n == 1 ? 0 : slot % 2, cy = n <= 2 ? 0 : slot / 2;
                 var avail = cellSize - new Vector2(pad * 2, pad * 2);
-                float s = Mathf.Min(1f, Mathf.Min(avail.X / seat.DesignSize.X, avail.Y / seat.DesignSize.Y));
-                Vector2 size = seat.DesignSize * s;
+                Vector2 design = EffectiveSize(seat);
+                seat.LaidOut = design;
+                float s = Mathf.Clamp(Mathf.Min(avail.X / design.X, avail.Y / design.Y), 0.2f, 1f);
+                Vector2 size = design * s;
                 seat.Cell.Position = new Vector2(cx * cellSize.X, cy * cellSize.Y) + (cellSize - size) / 2f;
                 seat.Cell.Size = size;
                 seat.Content.Scale = new Vector2(s, s);
-                seat.Content.Size = seat.DesignSize;
+                seat.Content.Position = Vector2.Zero;
+                seat.Content.Size = design;
             }
         }
 
+        /// <summary>Sollgröße, mindestens so groß wie der Inhalt verlangt.</summary>
+        private static Vector2 EffectiveSize(Seat seat) =>
+            IsInstanceValid(seat.Content) ? seat.DesignSize.Max(seat.Content.GetCombinedMinimumSize()) : seat.DesignSize;
+
         public override void _Process(double delta)
         {
+            bool relayout = false;
             foreach (var seat in _seats.Values)
             {
+                // Inhalte wachsen beim Aufbau kurz (Textfelder messen erst bei 0 Breite) und schrumpfen
+                // nicht von selbst zurück → jedes Bild auf die Sollgröße festhalten
+                if (IsInstanceValid(seat.Content))
+                {
+                    Vector2 want = EffectiveSize(seat);
+                    if (!want.IsEqualApprox(seat.LaidOut)) relayout = true;
+                    else if (!seat.Content.Size.IsEqualApprox(want) || seat.Content.Position != Vector2.Zero)
+                    {
+                        seat.Content.Size = want;
+                        seat.Content.Position = Vector2.Zero;
+                    }
+                }
                 if (seat.Selected != null && (!IsInstanceValid(seat.Selected) || !seat.Selected.IsVisibleInTree() || IsDisabled(seat.Selected)))
                 {
                     var old = seat.Selected;
@@ -137,6 +159,7 @@ namespace SurvivorGame.UI
                 if (seat.Selected == null) SelectFirst(seat.Player);
                 seat.Marker.QueueRedraw();
             }
+            if (relayout) Layout();
         }
 
         // ─── Auswahl ──────────────────────────────────────────────────────
@@ -303,9 +326,8 @@ namespace SurvivorGame.UI
                 (s.Content as ISeatContent)?.OnShoulder(jb.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1);
                 return;
             }
-            // Y / Tab: Umschalter des Inhalts (z. B. Vergleich mit Angelegtem beim Händler)
-            if ((e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Y }) ||
-                (e is InputEventKey { Pressed: true, Echo: false } tabKey && (tabKey.Keycode == Key.Tab || tabKey.PhysicalKeycode == Key.Tab)))
+            // Y / Tab / Num 2: Umschalter des Inhalts (z. B. Vergleich mit Angelegtem beim Händler)
+            if (PlayerInputManager.IsToggleEvent(e))
             {
                 (s.Content as ISeatContent)?.OnToggle();
                 return;
@@ -340,7 +362,7 @@ namespace SurvivorGame.UI
         public override void _Ready()
         {
             MouseFilter = MouseFilterEnum.Ignore;
-            SetAnchorsPreset(LayoutPreset.FullRect);
+            SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); // mit Offsets: sonst bleibt die Größe 0 (im Baum gesetzt)
             ZIndex = 10;
         }
 

@@ -491,7 +491,7 @@ namespace SurvivorGame.Poi
             };
             if (mats > 0)
             {
-                var all = (MaterialType[])System.Enum.GetValues(typeof(MaterialType));
+                var all = MaterialCatalog.Base; // veredeltes Material gibt es nur beim Schmied
                 var m = Rng.Randf() < 0.7f ? MaterialCatalog.ForBiome(biome) : all[Rng.RandiRange(0, all.Length - 1)];
                 if (source != null)
                     // Fällt sichtbar heraus und fliegt dann zum Spieler (wie bei Gegnern)

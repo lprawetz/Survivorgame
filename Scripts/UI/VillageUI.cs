@@ -74,7 +74,7 @@ namespace SurvivorGame.UI
         private Label          _title;
         private Label          _subtitle;
         private Label          _wallet;
-        private HFlowContainer _materials;
+        private HBoxContainer  _materials;
         private VBoxContainer  _entries;
         private Label          _status;
 
@@ -84,6 +84,7 @@ namespace SurvivorGame.UI
         private readonly bool            _coop;
         private string          _focusKey;
         private ItemInstance    _enchantItem;   // Verzauberer: aufgerufener Gegenstand
+        private int             _smithTab;      // Schmied: 0 Aufwerten, 1 Veredeln, 2 Set schmieden
 
         private static readonly Color GoldColor = new("#FFCC44");
 
@@ -119,8 +120,8 @@ namespace SurvivorGame.UI
             _wallet.AddThemeColorOverride("font_color", GoldColor);
             _wallet.AddThemeFontSizeOverride("font_size", 16);
             walletRow.AddChild(_wallet);
-            _materials = new HFlowContainer();
-            _materials.AddThemeConstantOverride("h_separation", 8);
+            _materials = new HBoxContainer(); // eine Zeile (ein Fluss-Container bricht in der HBox jedes Material um)
+            _materials.AddThemeConstantOverride("separation", 10);
             walletRow.AddChild(_materials);
 
             var scroll = new ScrollContainer
@@ -140,8 +141,10 @@ namespace SurvivorGame.UI
             close.Pressed += Close;
             box.AddChild(close);
 
-            _title.Text = $"{VillageBuilding.Title(_building.BuildingKind)} – {_building.Village?.VillageName} · P{_player.PlayerIndex + 1}";
-            _title.AddThemeColorOverride("font_color", _player.PlayerColor);
+            string village = _building.Village?.VillageName;
+            _title.Text = VillageBuilding.Title(_building.BuildingKind) + (string.IsNullOrEmpty(village) ? "" : $" – {village}") +
+                          (_coop ? $"  ·  P{_player.PlayerIndex + 1}" : "");
+            if (_coop) _title.AddThemeColorOverride("font_color", _player.PlayerColor);
             _subtitle.Text = Subtitle(_building.BuildingKind);
             Refresh();
         }
@@ -150,6 +153,7 @@ namespace SurvivorGame.UI
         public void OnCancel()
         {
             if (_enchantItem != null) { _enchantItem = null; _focusKey = null; _status.Text = ""; Refresh(); }
+            else if (_building.BuildingKind == VillageBuilding.Kind.Schmied && _smithTab != 0) { _smithTab = 0; _focusKey = "tab0"; _status.Text = ""; Refresh(); }
             else Close();
         }
 
@@ -157,7 +161,7 @@ namespace SurvivorGame.UI
 
         private static string Subtitle(VillageBuilding.Kind k) => k switch
         {
-            VillageBuilding.Kind.Schmied          => "Wertet Gegenstände auf (+1 bis +5). Jede Stufe erhöht ihre Werte um die Hälfte der Grundwerte.",
+            VillageBuilding.Kind.Schmied          => "Wertet Gegenstände auf (+1 bis +5), veredelt Materialien und schmiedet Set-Teile.",
             VillageBuilding.Kind.Materialhaendler => "Kauft und verkauft Materialien. Das Material des Dorfes ist günstiger.",
             VillageBuilding.Kind.Gluecksspiel     => "Unbekannte Ware – was drin ist, zeigt sich erst nach dem Kauf.",
             VillageBuilding.Kind.Verzauberer      => "Ruf einen Gegenstand auf und wähle, welche Eigenschaft neu gewürfelt wird – oder füge eine Verzauberung hinzu.",
@@ -174,11 +178,15 @@ namespace SurvivorGame.UI
 
             var economy = GameWorld.Instance?.Experience;
             _wallet.Text = $"Gold: {economy?.GetGold(_player.PlayerIndex) ?? 0}";
+            bool smith = _building.BuildingKind == VillageBuilding.Kind.Schmied;
             foreach (MaterialType m in Enum.GetValues(typeof(MaterialType)))
             {
+                int have = economy?.GetMaterial(_player.PlayerIndex, m) ?? 0;
+                // Veredeltes nur beim Schmied oder wenn vorhanden (sonst wird die Zeile zu breit)
+                if (MaterialCatalog.IsRefined(m) && !smith && have == 0) continue;
                 var row = new HBoxContainer { TooltipText = MaterialCatalog.Name(m) };
-                row.AddChild(ItemIcons.Rect(ItemIcons.ForMaterial(m), 20f));
-                var n = new Label { Text = (economy?.GetMaterial(_player.PlayerIndex, m) ?? 0).ToString() };
+                row.AddChild(ItemIcons.Rect(ItemIcons.ForMaterial(m), 20f, have > 0 ? 1f : 0.4f));
+                var n = new Label { Text = have.ToString() };
                 n.AddThemeFontSizeOverride("font_size", 13);
                 row.AddChild(n);
                 _materials.AddChild(row);
@@ -194,10 +202,18 @@ namespace SurvivorGame.UI
             }
 
             // Markierung halten: gleiches Element wie vorher (sonst wählt der SeatHost den nächstgelegenen Button)
-            Button focus = null;
-            foreach (Node c in _entries.GetChildren())
-                if (c is Button b && !b.Disabled && _focusKey != null && (string)b.GetMeta("key", "") == _focusKey) focus = b;
+            Button focus = _focusKey != null ? FindByKey(_entries, _focusKey) : null;
             if (focus != null) _ui?.Host.Select(_player.PlayerIndex, focus);
+        }
+
+        private static Button FindByKey(Node parent, string key)
+        {
+            foreach (Node c in parent.GetChildren())
+            {
+                if (c is Button b && !b.Disabled && (string)b.GetMeta("key", "") == key) return b;
+                if (c.GetChildCount() > 0 && FindByKey(c, key) is { } inner) return inner;
+            }
+            return null;
         }
 
         private Button Entry(string key, string text, Texture2D icon, bool enabled, Action onPress, Color? color = null)
@@ -225,7 +241,88 @@ namespace SurvivorGame.UI
             _entries.AddChild(l);
         }
 
+        // Schmied in drei Reitern: Aufwerten, Veredeln (Grund → Stufe 2), Set-Teile schmieden
+        private static readonly string[] SmithTabs = { "Aufwerten", "Veredeln", "Set schmieden" };
+
         private void BuildSmith()
+        {
+            var tabs = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            tabs.AddThemeConstantOverride("separation", 8);
+            _entries.AddChild(tabs);
+            for (int t = 0; t < SmithTabs.Length; t++)
+            {
+                int tab = t;
+                var b = new Button { Text = SmithTabs[t], ToggleMode = true, ButtonPressed = t == _smithTab, CustomMinimumSize = new Vector2(170, 0) };
+                b.AddThemeFontSizeOverride("font_size", 14);
+                b.SetMeta("key", $"tab{t}");
+                if (t == _smithTab) b.AddThemeColorOverride("font_color", MenuStyle.Accent);
+                b.Pressed += () => { _smithTab = tab; _focusKey = $"tab{tab}"; _status.Text = ""; Refresh(); };
+                tabs.AddChild(b);
+            }
+
+            switch (_smithTab)
+            {
+                case 1:  BuildSmithRefine(); break;
+                case 2:  BuildSmithSets();   break;
+                default: BuildSmithUpgrade(); break;
+            }
+        }
+
+        private void BuildSmithRefine()
+        {
+            Info($"{MaterialCatalog.RefineInput} Grundmaterialien + {MaterialCatalog.RefineGold} Gold ergeben 1 veredeltes Material derselben Sorte. " +
+                 "Veredeltes Material braucht man zum Schmieden von Set-Teilen.");
+            var economy = GameWorld.Instance?.Experience;
+            foreach (var m in MaterialCatalog.Base)
+            {
+                var mat = m;
+                var refined = MaterialCatalog.RefinedOf(m);
+                int have = economy?.GetMaterial(_player.PlayerIndex, m) ?? 0;
+                int haveR = economy?.GetMaterial(_player.PlayerIndex, refined) ?? 0;
+                bool ok = VillageServices.CanRefine(_player, m, out string reason);
+                Entry($"r{m}",
+                    $"{MaterialCatalog.RefineInput}× {MaterialCatalog.Name(m)} → 1× {MaterialCatalog.Name(refined)}  ·  {MaterialCatalog.RefineGold} Gold\n" +
+                    $"   du hast {have}× {MaterialCatalog.Name(m)}, {haveR}× {MaterialCatalog.Name(refined)}{(ok ? "" : $"  –  {reason}")}",
+                    ItemIcons.ForMaterial(refined), ok,
+                    () => _status.Text = VillageServices.Refine(_player, mat) ? $"1× {MaterialCatalog.Name(MaterialCatalog.RefinedOf(mat))} hergestellt." : "Nicht möglich.",
+                    MaterialCatalog.Glow(refined));
+            }
+        }
+
+        private void BuildSmithSets()
+        {
+            Info("Set-Teile gibt es nicht beim Händler. Der Schmied fertigt sie aus veredeltem Material des Sets. " +
+                 "Alle vier Teile eines Sets schalten seine Set-Fähigkeit frei.");
+            var sm = _player.SetManager;
+            foreach (var (setId, data) in EquipmentSetDatabase.All)
+            {
+                var mat = ItemCatalog.SetMaterial(setId);
+                var head = new Label { Text = $"{data.DisplayName}  ·  {sm.OwnedCountOf(setId)}/4 im Besitz  ·  Material: {MaterialCatalog.Name(mat)}" };
+                head.AddThemeFontSizeOverride("font_size", 15);
+                head.AddThemeColorOverride("font_color", data.Color);
+                _entries.AddChild(head);
+                Info($"4 Teile: {data.AbilityDesc}");
+                for (int i = 0; i < EquipmentSetData.SlotCount; i++)
+                {
+                    var slot = (EquipmentSlot)i;
+                    var def = ItemCatalog.SetPiece(setId, slot);
+                    if (def == null) continue;
+                    var (gold, refined) = ItemCatalog.SetCraftCost(slot);
+                    bool ok = VillageServices.CanCraftSetPiece(_player, setId, slot, out string reason);
+                    string id = setId;
+                    Entry($"c{setId}{slot}",
+                        $"{def.Name}  ·  {refined}× {MaterialCatalog.Name(mat)}, {gold} Gold\n   {def.DescribeBonuses()}{(ok ? "" : $"  –  {reason}")}",
+                        ItemIcons.ForItem(def), ok, () =>
+                        {
+                            var item = VillageServices.CraftSetPiece(_player, id, slot);
+                            _status.Text = item == null ? "Nicht möglich."
+                                : $"Geschmiedet: {item.Name}" + (_player.SetManager.IsWorn(item) ? " – direkt angelegt." : " – liegt im Rucksack.");
+                        }, ItemCatalog.RarityColor(ItemRarity.Set));
+                }
+            }
+        }
+
+        private void BuildSmithUpgrade()
         {
             var sm = _player.SetManager;
             int i = 0;
@@ -254,16 +351,16 @@ namespace SurvivorGame.UI
         {
             var economy = GameWorld.Instance?.Experience;
             var v = _building.Village;
-            foreach (MaterialType m in Enum.GetValues(typeof(MaterialType)))
+            foreach (MaterialType m in MaterialCatalog.Base)
             {
                 var mat = m;
                 int price = VillageServices.BuyPrice(m, v);
                 int gold = economy?.GetGold(_player.PlayerIndex) ?? 0;
-                Entry($"b{m}", $"{MaterialCatalog.Name(m)} kaufen  ·  {price} Gold{(price < 15 ? "  (Dorfware)" : "")}",
+                Entry($"b{m}", $"{MaterialCatalog.Name(m)} kaufen  ·  {price} Gold{(m == VillageServices.CultureMaterial(v) ? "  (Dorfware)" : "")}",
                     ItemIcons.ForMaterial(m), gold >= price,
                     () => _status.Text = VillageServices.BuyMaterial(_player, mat, v) ? $"1× {MaterialCatalog.Name(mat)} gekauft." : "Zu wenig Gold.");
             }
-            foreach (MaterialType m in Enum.GetValues(typeof(MaterialType)))
+            foreach (MaterialType m in MaterialCatalog.Base)
             {
                 var mat = m;
                 int have = economy?.GetMaterial(_player.PlayerIndex, m) ?? 0;

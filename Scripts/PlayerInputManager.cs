@@ -48,6 +48,9 @@ namespace SurvivorGame
         private readonly bool[] _lootCur  = new bool[MaxPlayers];
         private readonly bool[] _lootPrev = new bool[MaxPlayers];
         private bool _rightCtrl;
+        // Inventar (Steuerkreuz oben / I / Num 1)
+        private readonly bool[] _invCur  = new bool[MaxPlayers];
+        private readonly bool[] _invPrev = new bool[MaxPlayers];
 
         // Stick-Stellung je Gamepad/Achse für Menü-Schritte (nur beim Überschreiten der Schwelle)
         private readonly Dictionary<(int, JoyAxis), int> _stickStep = new();
@@ -129,6 +132,19 @@ namespace SurvivorGame
                 };
             }
 
+            for (int i = 0; i < MaxPlayers; i++)
+            {
+                _invPrev[i] = _invCur[i];
+                _invCur[i]  = _slotKind[i] switch
+                {
+                    DeviceKind.Gamepad        => _slotJoyId[i] >= 0 && Input.IsJoyButtonPressed(_slotJoyId[i], JoyButton.DpadUp),
+                    DeviceKind.KeyboardWasd   => Input.IsPhysicalKeyPressed(Key.I),
+                    DeviceKind.KeyboardArrows => Input.IsPhysicalKeyPressed(Key.Kp1),
+                    DeviceKind.Shared         => Input.IsPhysicalKeyPressed(Key.I) || FreePadPressed(JoyButton.DpadUp),
+                    _                         => false,
+                };
+            }
+
             _freePadPrev = _freePadCur;
             _freePadCur  = false;
             if (FindSlot(DeviceKind.Shared, -1) >= 0)
@@ -161,6 +177,14 @@ namespace SurvivorGame
             return _lootCur[playerIndex] && !_lootPrev[playerIndex];
         }
 
+        /// <summary>True genau in dem Frame, in dem die Inventar-Taste gedrückt wurde (Steuerkreuz oben / I / Num 1).</summary>
+        public bool IsInventoryJustPressed(int playerIndex)
+        {
+            if (!IsSlotActive(playerIndex)) return false;
+            if (Engine.GetProcessFrames() <= Core.PauseController.LastUnpauseFrame + 1) return false;
+            return _invCur[playerIndex] && !_invPrev[playerIndex];
+        }
+
         /// <summary>Tastenname für Hinweise („[X] Alles“).</summary>
         public string LootAllLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
         {
@@ -169,6 +193,50 @@ namespace SurvivorGame
             DeviceKind.KeyboardArrows => "Num 0",
             DeviceKind.Shared         => "F / X",
             _                         => "",
+        };
+
+        /// <summary>
+        /// Umschalt-Taste in Menüs (Y am Gamepad, Tab für WASD, Num 2 für die Pfeiltasten):
+        /// z. B. Vergleich beim Händler, „Attribute direkt zeigen“ im Level-Up.
+        /// </summary>
+        public static bool IsToggleEvent(InputEvent e) => e switch
+        {
+            InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Y } => true,
+            InputEventKey { Pressed: true, Echo: false } k =>
+                (k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode) is Key.Tab or Key.Kp2,
+            _ => false,
+        };
+
+        /// <summary>
+        /// Info-Taste in Menüs (X am Gamepad, F für WASD, Num 3 für die Pfeiltasten):
+        /// z. B. Details der gelernten Fähigkeiten im Level-Up ein-/ausblenden.
+        /// </summary>
+        public static bool IsInfoEvent(InputEvent e) => e switch
+        {
+            InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.X } => true,
+            InputEventKey { Pressed: true, Echo: false } k =>
+                (k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode) is Key.F or Key.Kp3,
+            _ => false,
+        };
+
+        /// <summary>Tastenname der Info-Taste für Hinweise.</summary>
+        public string InfoLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
+        {
+            DeviceKind.Gamepad        => "X",
+            DeviceKind.KeyboardWasd   => "F",
+            DeviceKind.KeyboardArrows => "Num 3",
+            DeviceKind.Shared         => "F / X",
+            _                         => "X",
+        };
+
+        /// <summary>Tastenname der Umschalt-Taste für Hinweise.</summary>
+        public string ToggleLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
+        {
+            DeviceKind.Gamepad        => "Y",
+            DeviceKind.KeyboardWasd   => "Tab",
+            DeviceKind.KeyboardArrows => "Num 2",
+            DeviceKind.Shared         => "Tab / Y",
+            _                         => "Y",
         };
 
         /// <summary>Tastenname der Aktiv-Taste für Hinweise.</summary>
@@ -482,6 +550,7 @@ namespace SurvivorGame
             _slotWaitingForPad[i] = false;
             _padCur[i] = _padPrev[i] = false;
             _lootCur[i] = _lootPrev[i] = false;
+            _invCur[i]  = _invPrev[i]  = false;
         }
 
         private int Join(DeviceKind kind, int joyId)
@@ -550,13 +619,7 @@ namespace SurvivorGame
                 Input.GetJoyAxis(deviceId, JoyAxis.LeftY)
             );
 
-            // D-Pad hat Vorrang, falls gedrückt
-            var dpad = new Vector2(
-                (Input.IsJoyButtonPressed(deviceId, JoyButton.DpadRight) ? 1 : 0) -
-                (Input.IsJoyButtonPressed(deviceId, JoyButton.DpadLeft)  ? 1 : 0),
-                (Input.IsJoyButtonPressed(deviceId, JoyButton.DpadDown)  ? 1 : 0) -
-                (Input.IsJoyButtonPressed(deviceId, JoyButton.DpadUp)    ? 1 : 0));
-            if (dpad != Vector2.Zero) return dpad.Normalized();
+            // Das Steuerkreuz bewegt im Spiel nicht mehr (oben öffnet das Inventar), nur noch in Menüs
 
             // Deadzone 0.2, darüber analog (langsames Gehen möglich)
             float len = dir.Length();

@@ -42,6 +42,66 @@ namespace SurvivorGame.Villages
             return true;
         }
 
+        // ─── Schmied: Veredeln ────────────────────────────────────────────
+        // 5 Grundmaterialien + Gold → 1 veredeltes Material derselben Sorte.
+
+        public static bool CanRefine(Player p, MaterialType baseMat, out string reason)
+        {
+            reason = "";
+            var economy = Economy;
+            if (economy == null || MaterialCatalog.IsRefined(baseMat)) return false;
+            if (economy.GetMaterial(p.PlayerIndex, baseMat) < MaterialCatalog.RefineInput) { reason = $"zu wenig {MaterialCatalog.Name(baseMat)}"; return false; }
+            if (economy.GetGold(p.PlayerIndex) < MaterialCatalog.RefineGold) { reason = "zu wenig Gold"; return false; }
+            return true;
+        }
+
+        public static bool Refine(Player p, MaterialType baseMat)
+        {
+            if (!CanRefine(p, baseMat, out _)) return false;
+            Economy.SpendGold(p.PlayerIndex, MaterialCatalog.RefineGold);
+            Economy.SpendMaterial(p.PlayerIndex, baseMat, MaterialCatalog.RefineInput);
+            AddMaterial(p, MaterialCatalog.RefinedOf(baseMat), 1);
+            return true;
+        }
+
+        // ─── Schmied: Set-Teile schmieden ─────────────────────────────────
+        // Set-Teile gibt es nicht mehr beim Händler. Man schmiedet sie aus veredeltem Material
+        // des Sets (oder findet sie sehr selten bei Bossen und Champions).
+
+        public static bool CanCraftSetPiece(Player p, string setId, EquipmentSlot slot, out string reason)
+        {
+            reason = "";
+            var economy = Economy;
+            if (economy == null || p.SetManager == null || ItemCatalog.SetPiece(setId, slot) == null) return false;
+            if (p.SetManager.Owns(setId, slot)) { reason = "schon im Besitz"; return false; }
+            var (gold, refined) = ItemCatalog.SetCraftCost(slot);
+            var mat = ItemCatalog.SetMaterial(setId);
+            if (economy.GetMaterial(p.PlayerIndex, mat) < refined) { reason = $"zu wenig {MaterialCatalog.Name(mat)}"; return false; }
+            if (economy.GetGold(p.PlayerIndex) < gold) { reason = "zu wenig Gold"; return false; }
+            return true;
+        }
+
+        public static ItemInstance CraftSetPiece(Player p, string setId, EquipmentSlot slot)
+        {
+            if (!CanCraftSetPiece(p, setId, slot, out _)) return null;
+            var (gold, refined) = ItemCatalog.SetCraftCost(slot);
+            Economy.SpendGold(p.PlayerIndex, gold);
+            Economy.SpendMaterial(p.PlayerIndex, ItemCatalog.SetMaterial(setId), refined);
+            var item = new ItemInstance($"{setId}_{slot}");
+            p.SetManager.AddItem(item); // freier Platz: anlegen, sonst in den Rucksack
+            return item;
+        }
+
+        /// <summary>Zufälliges Set-Teil (seltener Drop von Bossen und Champions).</summary>
+        public static ItemInstance RollSetPiece()
+        {
+            var sets = new List<string>(EquipmentSetDatabase.All.Keys);
+            if (sets.Count == 0) return null;
+            string setId = sets[Rng.RandiRange(0, sets.Count - 1)];
+            var slot = (EquipmentSlot)Rng.RandiRange(0, EquipmentSetData.SlotCount - 1);
+            return ItemCatalog.SetPiece(setId, slot) != null ? new ItemInstance($"{setId}_{slot}") : null;
+        }
+
         // ─── Materialhändler ──────────────────────────────────────────────
 
         /// <summary>Kaufpreis; das Material der Dorfkultur ist günstiger.</summary>
@@ -61,6 +121,7 @@ namespace SurvivorGame.Villages
         public static bool BuyMaterial(Player p, MaterialType m, Village v)
         {
             var economy = Economy;
+            if (MaterialCatalog.IsRefined(m)) return false; // veredeltes Material nur beim Schmied
             if (economy == null || !economy.SpendGold(p.PlayerIndex, BuyPrice(m, v))) return false;
             AddMaterial(p, m, 1);
             return true;
@@ -69,6 +130,7 @@ namespace SurvivorGame.Villages
         public static bool SellMaterial(Player p, MaterialType m)
         {
             var economy = Economy;
+            if (MaterialCatalog.IsRefined(m)) return false;
             if (economy == null || !economy.SpendMaterial(p.PlayerIndex, m, 1)) return false;
             economy.AddGold(p.PlayerIndex, SellPrice);
             return true;
@@ -88,7 +150,7 @@ namespace SurvivorGame.Villages
         {
             GambleKind.Schmuck  => "Unbekanntes Schmuckstück (Amulett oder Ring)",
             GambleKind.Guertel  => "Unbekannter Gürtel",
-            _                   => "Unbekanntes Rüstungsteil (Set-Teil)",
+            _                   => "Unbekanntes Rüstungsteil (Kopf, Brust, Hände oder Füße)",
         };
 
         public static int GamblePrice(GambleKind k) => k switch
@@ -98,20 +160,24 @@ namespace SurvivorGame.Villages
             _                  => 170,
         };
 
-        /// <summary>Zufälliger Gegenstand einer Art. Seltenheit gewichtet: Gewöhnlich 50, Magisch 35, Selten 15.</summary>
+        /// <summary>
+        /// Zufälliger Gegenstand einer Art (nie ein Set-Teil – die gibt es nur beim Schmied oder
+        /// als seltenen Drop, siehe RollSetPiece). Seltenheit gewichtet: Gewöhnlich 50, Magisch 35, Selten 15.
+        /// </summary>
         public static ItemInstance RollItem(GambleKind k, ItemRarity minRarity = ItemRarity.Normal)
         {
             var pool = new List<(ItemDef Def, int Weight)>();
             foreach (var def in ItemCatalog.All.Values)
             {
+                if (def.Rarity == ItemRarity.Set) continue;
                 bool fits = k switch
                 {
                     GambleKind.Schmuck => def.Slot is ItemSlot.Amulet or ItemSlot.Ring,
                     GambleKind.Guertel => def.Slot == ItemSlot.Belt,
-                    _                  => def.Rarity == ItemRarity.Set,
+                    _                  => def.Slot is ItemSlot.Head or ItemSlot.Chest or ItemSlot.Hands or ItemSlot.Feet,
                 };
                 if (!fits) continue;
-                if (def.Rarity != ItemRarity.Set && def.Rarity < minRarity) continue;
+                if (def.Rarity < minRarity) continue;
                 int w = def.Rarity switch { ItemRarity.Normal => 50, ItemRarity.Magic => 35, ItemRarity.Rare => 15, _ => 10 };
                 pool.Add((def, w));
             }
