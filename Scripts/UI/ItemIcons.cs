@@ -17,6 +17,8 @@ namespace SurvivorGame.UI
 
         public static Texture2D ForPiece(string setId, EquipmentSlot slot) => Load($"{setId}_{slot}");
         public static Texture2D Potion => Load("Potion");
+        public static Texture2D ForItem(ItemDef item) => item == null ? null : Load(item.Icon);
+        public static Texture2D ForMaterial(MaterialType m) => Load(MaterialCatalog.Icon(m));
 
         private static Texture2D Load(string name)
         {

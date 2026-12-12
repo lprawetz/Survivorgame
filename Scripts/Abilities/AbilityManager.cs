@@ -57,13 +57,13 @@ namespace SurvivorGame.Abilities
         {
             get
             {
-                float bonus = 0f;
+                float bonus = Progression.SkillTreeHooks.DamageBonus(Owner);
                 foreach (var a in Slots) if (a != null) bonus += a.DamageBonus;
                 return (Trait?.DamageMultiplier ?? 1f) * (1f + bonus);
             }
         }
 
-        public float CritChance => Mathf.Clamp(Owner.Stats.CritChance + (Trait?.CritBonus ?? 0f), 0f, 0.9f);
+        public float CritChance => Mathf.Clamp(Owner.Stats.CritChance + (Trait?.CritBonus ?? 0f) + Owner.Tree.Get("g:crit"), 0f, 0.9f);
 
         public float DamageReductionBonus
         {
@@ -91,6 +91,23 @@ namespace SurvivorGame.Abilities
             ability.Mastery = mastery;
             Slots[slot] = ability;
             ability.Attach(Owner, this);
+            EmitSignal(SignalName.AbilitiesChanged);
+        }
+
+        /// <summary>Spielstand: Plätze leeren und mit gespeicherten Fähigkeiten aus dem Pool belegen.</summary>
+        public void RestoreSlots(IEnumerable<(int Slot, string Id, int Level, int Mastery)> entries)
+        {
+            for (int i = 0; i < SlotCount; i++)
+            {
+                Slots[i]?.Detach();
+                Slots[i] = null;
+            }
+            foreach (var (slot, id, level, mastery) in entries)
+            {
+                var ability = Pool.Find(a => a.Id == id);
+                if (ability == null || Owns(ability)) continue;
+                Learn(ability, slot, level, mastery);
+            }
             EmitSignal(SignalName.AbilitiesChanged);
         }
 

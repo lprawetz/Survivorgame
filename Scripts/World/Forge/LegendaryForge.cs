@@ -1,0 +1,294 @@
+using Godot;
+using System.Collections.Generic;
+using SurvivorGame.Core;
+
+namespace SurvivorGame.Forge
+{
+    /// <summary>
+    /// Platziert die Legendären Schmieden. Nur dort sollen später legendäre Waffen aus ihren
+    /// drei Bruchstücken neu geschmiedet werden (siehe Docs/TODO.md).
+    ///
+    /// Platzierung wie bei den Dörfern, aber viel seltener: Die Welt ist in große Zellen geteilt,
+    /// jede Zelle prüft aus dem Weltseed mehrere Kandidatenpunkte. Eine Schmiede steht nur an
+    /// besonderen Orten: begehbarer Boden am Fuß eines Gebirges, Vulkans oder Eisbergs, weit weg
+    /// vom Start. Bei gleichem Seed immer an derselben Stelle.
+    ///
+    /// Den Namen bekommt sie erst beim Entdecken (Zufallsgenerator, danach im WorldAtlas fest).
+    /// </summary>
+    public partial class ForgeManager : Node
+    {
+        [Export] public int   CellTiles      { get; set; } = 240;     // 240 × 64 px ≈ 15400 px
+        [Export] public float CellChance     { get; set; } = 0.6f;
+        [Export] public float StartClearance { get; set; } = 4500f;
+        [Export] public float LoadRange      { get; set; } = 4200f;
+        [Export] public float UnloadRange    { get; set; } = 7000f;
+        [Export] public float DiscoverRange  { get; set; } = 420f;
+
+        public const string UnknownName = "Unbekannte Schmiede";
+        public static readonly Color DiscoveryColor = new("EA7105");   // Glut
+
+        private readonly Dictionary<Vector2I, LegendaryForge> _loaded = new();
+        private float _scanTimer;
+        private int   _seed;
+
+        private static readonly BiomeType[] Feature = { BiomeType.Mountains, BiomeType.Volcano, BiomeType.IceMountain };
+        private static readonly BiomeType[] Blocked =
+        {
+            BiomeType.Water, BiomeType.FrozenWater, BiomeType.Mountains, BiomeType.IceMountain,
+            BiomeType.Volcano, BiomeType.HeroTomb, BiomeType.Island, BiomeType.DragonGraveyard,
+        };
+
+        public override void _Ready()
+        {
+            _seed = GetNodeOrNull<SaveSystem>("/root/SaveSystem")?.WorldSeed ?? 1;
+        }
+
+        public override void _Process(double delta)
+        {
+            _scanTimer -= (float)delta;
+            if (_scanTimer <= 0f) { _scanTimer = 1f; Scan(); }
+            CheckDiscoveries();
+        }
+
+        private void Scan()
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return;
+            Vector2 center = GroupCenter();
+            if (center == Vector2.Inf) return;
+
+            float cellPx = CellTiles * map.TileSizePx;
+            int cx = Mathf.FloorToInt(center.X / cellPx), cy = Mathf.FloorToInt(center.Y / cellPx);
+            for (int x = cx - 1; x <= cx + 1; x++)
+                for (int y = cy - 1; y <= cy + 1; y++)
+                {
+                    var cell = new Vector2I(x, y);
+                    if (_loaded.ContainsKey(cell)) continue;
+                    if (!TryCandidate(map, cell, cellPx, out Vector2 pos)) continue;
+                    if (pos.DistanceTo(center) > LoadRange) continue;
+
+                    var forge = new LegendaryForge
+                    {
+                        Cell           = cell,
+                        ForgeName      = WorldAtlas.ForRun(this).FindForge(cell)?.Name ?? UnknownName,
+                        GlobalPosition = pos,
+                    };
+                    GameWorld.Instance.AddChild(forge); // unter den Figuren, über der Karte
+                    _loaded[cell] = forge;
+                }
+
+            foreach (var (cell, f) in new List<KeyValuePair<Vector2I, LegendaryForge>>(_loaded))
+                if (!IsInstanceValid(f) || f.GlobalPosition.DistanceTo(center) > UnloadRange)
+                {
+                    if (IsInstanceValid(f)) f.QueueFree();
+                    _loaded.Remove(cell);
+                }
+        }
+
+        // Kandidaten je Zelle (gecacht) – für Abfragen wie „Wächst hier ein Baum?“
+        private readonly Dictionary<Vector2I, Vector2?> _siteCache = new();
+
+        /// <summary>true, wenn an dieser Stelle eine Legendäre Schmiede steht oder stehen wird.</summary>
+        public bool IsForgeSite(Vector2 pos, float margin)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return false;
+            float cellPx = CellTiles * map.TileSizePx;
+            int cx = Mathf.FloorToInt(pos.X / cellPx), cy = Mathf.FloorToInt(pos.Y / cellPx);
+            float r = LegendaryForge.Radius + margin;
+            for (int x = cx - 1; x <= cx + 1; x++)
+                for (int y = cy - 1; y <= cy + 1; y++)
+                {
+                    var cell = new Vector2I(x, y);
+                    if (!_siteCache.TryGetValue(cell, out Vector2? site))
+                    {
+                        site = TryCandidate(map, cell, cellPx, out Vector2 p) ? p : null;
+                        _siteCache[cell] = site;
+                    }
+                    if (site.HasValue && site.Value.DistanceSquaredTo(pos) < r * r) return true;
+                }
+            return false;
+        }
+
+        private int CellHash(Vector2I cell) =>
+            (int)((uint)(cell.X * 50331653) ^ (uint)(cell.Y * 12582917) ^ (uint)(_seed * 25165843) ^ 0x5F0E6Du);
+
+        /// <summary>Erster passender Kandidatenpunkt einer Zelle (deterministisch).</summary>
+        private bool TryCandidate(MapGenerator map, Vector2I cell, float cellPx, out Vector2 pos)
+        {
+            var rng = new RandomNumberGenerator { Seed = (ulong)(uint)CellHash(cell) };
+            pos = Vector2.Zero;
+            if (rng.Randf() > CellChance) return false;
+
+            for (int attempt = 0; attempt < 14; attempt++)
+            {
+                var p = new Vector2((cell.X + rng.RandfRange(0.15f, 0.85f)) * cellPx, (cell.Y + rng.RandfRange(0.15f, 0.85f)) * cellPx);
+                if (p.Length() < StartClearance) continue;
+                if (IsBlocked(map.GetBiomeAt(p))) continue;
+
+                // Platz für die Schmiede selbst
+                bool free = true;
+                for (int i = 0; i < 8 && free; i++)
+                    free = !IsBlocked(map.GetBiomeAt(p + Vector2.FromAngle(Mathf.Tau * i / 8f) * LegendaryForge.Radius));
+                if (!free) continue;
+
+                // Besonderer Ort: ein Berg/Vulkan/Eisberg ganz in der Nähe
+                bool feature = false;
+                for (int i = 0; i < 12 && !feature; i++)
+                    for (float d = 380f; d <= 760f && !feature; d += 190f)
+                        feature = System.Array.IndexOf(Feature, map.GetBiomeAt(p + Vector2.FromAngle(Mathf.Tau * i / 12f) * d)) >= 0;
+                if (!feature) continue;
+
+                pos = p;
+                return true;
+            }
+            return false;
+        }
+
+        private static bool IsBlocked(BiomeType b) => System.Array.IndexOf(Blocked, b) >= 0;
+
+        private void CheckDiscoveries()
+        {
+            foreach (var (cell, f) in _loaded)
+            {
+                if (!IsInstanceValid(f) || f.ForgeName != UnknownName) continue;
+                foreach (Node node in GetTree().GetNodesInGroup("player"))
+                {
+                    if (node is not Player p || p.IsDead || p.GlobalPosition.DistanceTo(f.GlobalPosition) > DiscoverRange) continue;
+                    var atlas = WorldAtlas.ForRun(this);
+                    string name = PlaceNames.Forge(atlas.AllNames());
+                    atlas.AddForge(cell, f.GlobalPosition, name);
+                    f.ForgeName = name;
+                    UI.DiscoveryBanner.Show("Legendäre Schmiede entdeckt", name, DiscoveryColor);
+                    break;
+                }
+            }
+        }
+
+        private Vector2 GroupCenter()
+        {
+            Vector2 sum = Vector2.Zero; int n = 0;
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && !p.IsDead) { sum += p.GlobalPosition; n++; }
+            return n == 0 ? Vector2.Inf : sum / n;
+        }
+    }
+
+    /// <summary>
+    /// Eine Legendäre Schmiede: Steinplattform mit Runenring, Amboss und glühender Esse.
+    /// Noch ohne Funktion – zeigt in der Nähe ihren Namen und einen Hinweis auf die Bruchstücke.
+    /// </summary>
+    public partial class LegendaryForge : Node2D
+    {
+        public const float Radius = 170f;
+
+        public Vector2I Cell { get; set; }
+        public string   ForgeName
+        {
+            get => _name;
+            set { _name = value; if (_label != null) _label.Text = value; }
+        }
+
+        private string _name = ForgeManager.UnknownName;
+        private Label  _label;
+        private Label  _hint;
+        private float  _time;
+
+        // Farben aus der Spielpalette
+        private static readonly Color Outline   = new("1B051C");
+        private static readonly Color Stone     = new("4E415B");   // Neutral_3
+        private static readonly Color StoneDark = new("332039");   // Neutral_2
+        private static readonly Color StoneLite = new("9D8B7D");   // Neutral_5
+        private static readonly Color Iron      = new("332039");   // Neutral_2
+        private static readonly Color Glow      = new("EA7105");   // Feuer_3
+        private static readonly Color GlowHot   = new("FDCA3A");   // Bernstein_4
+
+        public override void _Ready()
+        {
+            AddToGroup("legendary_forge");
+            ZIndex = -5;
+
+            _label = new Label
+            {
+                Text = _name, HorizontalAlignment = HorizontalAlignment.Center,
+                Position = new Vector2(-200, -Radius - 46), Size = new Vector2(400, 24),
+                ZIndex = 40, ZAsRelative = false,
+            };
+            UI.MenuStyle.StyleOutlined(_label, 16, GlowHot);
+            AddChild(_label);
+
+            _hint = new Label
+            {
+                Text = "Die Esse wartet auf die drei Bruchstücke einer legendären Waffe.",
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Position = new Vector2(-260, -Radius - 22), Size = new Vector2(520, 20),
+                ZIndex = 40, ZAsRelative = false, Visible = false,
+            };
+            UI.MenuStyle.StyleOutlined(_hint, 11, UI.MenuStyle.TextNormal);
+            AddChild(_hint);
+        }
+
+        public override void _Process(double delta)
+        {
+            _time += (float)delta;
+            bool near = false;
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && !p.IsDead && p.GlobalPosition.DistanceTo(GlobalPosition) < Radius + 120f) { near = true; break; }
+            _hint.Visible = near;
+            QueueRedraw();
+        }
+
+        public override void _Draw()
+        {
+            // Plattform
+            DrawCircle(Vector2.Zero, Radius + 4f, Outline);
+            DrawCircle(Vector2.Zero, Radius, StoneDark);
+            DrawCircle(Vector2.Zero, Radius - 18f, Stone);
+
+            // Runenring: glimmt langsam
+            float pulse = 0.5f + 0.5f * Mathf.Sin(_time * 1.6f);
+            for (int i = 0; i < 12; i++)
+            {
+                float a = Mathf.Tau * i / 12f + _time * 0.05f;
+                Vector2 p = Vector2.FromAngle(a) * (Radius - 9f);
+                var rune = new[] { p + new Vector2(0, -5), p + new Vector2(4, 0), p + new Vector2(0, 5), p + new Vector2(-4, 0) };
+                DrawColoredPolygon(rune, new Color(Glow, 0.35f + 0.5f * pulse));
+            }
+
+            // Steinpfeiler im Kreis
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 p = Vector2.FromAngle(Mathf.Tau * i / 4f + Mathf.Pi / 4f) * (Radius - 34f);
+                DrawRect(new Rect2(p + new Vector2(-11, -26), new Vector2(22, 34)), Outline);
+                DrawRect(new Rect2(p + new Vector2(-9, -24), new Vector2(18, 30)), StoneLite);
+                DrawRect(new Rect2(p + new Vector2(-9, -24), new Vector2(18, 6)), new Color(GlowHot, 0.25f + 0.35f * pulse));
+            }
+
+            // Esse (hinten) mit Glut
+            var forge = new Rect2(-42, -70, 84, 46);
+            DrawRect(forge.Grow(3f), Outline);
+            DrawRect(forge, StoneDark);
+            float flicker = 0.75f + 0.25f * Mathf.Sin(_time * 9f) * Mathf.Sin(_time * 5.3f);
+            DrawRect(new Rect2(-30, -58, 60, 22), new Color(Glow, flicker));
+            DrawRect(new Rect2(-20, -54, 40, 12), new Color(GlowHot, flicker));
+            DrawCircle(new Vector2(0, -47), 40f, new Color(Glow, 0.10f * flicker));
+
+            // Amboss (vorne)
+            var top  = new[] { new Vector2(-46, 6), new Vector2(40, 6), new Vector2(54, 12), new Vector2(40, 18), new Vector2(-46, 18) };
+            var foot = new Rect2(-22, 18, 44, 22);
+            DrawRect(foot.Grow(3f), Outline);
+            DrawColoredPolygon(new[] { top[0] + new Vector2(-3, -3), top[1] + new Vector2(0, -3), top[2] + new Vector2(4, 0), top[3] + new Vector2(0, 3), top[4] + new Vector2(-3, 3) }, Outline);
+            DrawRect(foot, Iron);
+            DrawColoredPolygon(top, new Color("6A657D"));
+            DrawLine(top[0], top[1], StoneLite, 2f);
+
+            // Funken über der Esse
+            for (int i = 0; i < 5; i++)
+            {
+                float t = (_time * 0.8f + i * 0.21f) % 1f;
+                Vector2 s = new(Mathf.Sin(i * 2.3f + _time) * 14f, -64f - t * 50f);
+                DrawRect(new Rect2(s, new Vector2(3, 3)), new Color(GlowHot, 1f - t));
+            }
+        }
+    }
+}

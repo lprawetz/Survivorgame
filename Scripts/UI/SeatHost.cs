@@ -1,0 +1,363 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+
+namespace SurvivorGame.UI
+{
+    /// <summary>
+    /// Mehrere Menüs gleichzeitig – eins pro Spieler, wie beim Level-Up.
+    ///
+    /// Jeder Spieler bekommt einen eigenen Bereich (solo mittig, zu zweit nebeneinander, zu dritt/viert
+    /// 2×2; feste Plätze nach Spielerreihenfolge, damit nichts springt). Ist das Menü größer als der
+    /// Bereich, wird es verkleinert. Weil Godot nur einen GUI-Fokus kennt, navigiert jeder Spieler
+    /// über sein eigenes Gerät (PlayerInputManager.ReadMenuAction) mit einer Markierung in Spielerfarbe:
+    ///   Richtungen = nächster Button in der Richtung, A/Enter = drücken, B/Rücktaste = OnCancel.
+    /// Die Maus wählt per Überfahren/Klick – im eigenen Bereich, mit Mastercontrol überall.
+    ///
+    /// Gewählte Buttons bekommen das Signal focus_entered (ohne echten Fokus), damit vorhandene
+    /// Info-Anzeigen („Details zum gewählten Gegenstand“) weiter funktionieren.
+    /// </summary>
+    public partial class SeatHost : Control
+    {
+        public sealed class Seat
+        {
+            public int        Player;
+            public Control    Content;
+            public Vector2    DesignSize;
+            public Action     OnCancel;
+            public Control    Selected;
+            public Control    Cell;
+            public SeatMarker Marker;
+        }
+
+        private readonly SortedDictionary<int, Seat> _seats = new();
+
+        /// <summary>Solange true, ignoriert der Host Tasten (z. B. Pausenmenü liegt darüber).</summary>
+        public Func<bool> Blocked { get; set; }
+        /// <summary>Alle Bereiche geschlossen.</summary>
+        public event Action AllClosed;
+
+        public int  Count => _seats.Count;
+        public bool IsOpen(int player) => _seats.ContainsKey(player);
+        public IEnumerable<int> OpenPlayers => _seats.Keys;
+
+        public override void _Ready()
+        {
+            SetAnchorsPreset(LayoutPreset.FullRect);
+            MouseFilter = MouseFilterEnum.Ignore;
+            ProcessMode = ProcessModeEnum.Always;
+            Resized += Layout;
+        }
+
+        // ─── Öffnen / Schließen ───────────────────────────────────────────
+
+        public Seat Open(int player, Control content, Vector2 designSize, Action onCancel)
+        {
+            Close(player, notify: false);
+            var cell = new Control { MouseFilter = MouseFilterEnum.Ignore, ClipContents = false };
+            AddChild(cell);
+            content.Position = Vector2.Zero;
+            content.Size = designSize;
+            content.CustomMinimumSize = designSize;
+            cell.AddChild(content);
+            var seat = new Seat { Player = player, Content = content, DesignSize = designSize, OnCancel = onCancel, Cell = cell };
+            seat.Marker = new SeatMarker { Host = this, SeatRef = seat };
+            cell.AddChild(seat.Marker);
+            _seats[player] = seat;
+            GetViewport()?.GuiReleaseFocus();
+            Layout();
+            Callable.From(() => SelectFirst(player)).CallDeferred();
+            return seat;
+        }
+
+        public void Close(int player, bool notify = true)
+        {
+            if (!_seats.TryGetValue(player, out var seat)) return;
+            _seats.Remove(player);
+            if (IsInstanceValid(seat.Cell)) seat.Cell.QueueFree();
+            Layout();
+            if (notify && _seats.Count == 0) AllClosed?.Invoke();
+        }
+
+        public void CloseAll()
+        {
+            foreach (var p in new List<int>(_seats.Keys)) Close(p, notify: false);
+            AllClosed?.Invoke();
+        }
+
+        // ─── Anordnung ────────────────────────────────────────────────────
+
+        private List<int> GamePlayers()
+        {
+            var list = new List<int>();
+            foreach (Node n in GetTree().GetNodesInGroup("player"))
+                if (n is Player p && IsInstanceValid(p)) list.Add(p.PlayerIndex);
+            list.Sort();
+            if (list.Count == 0) list.AddRange(_seats.Keys);
+            return list;
+        }
+
+        public bool IsCoop => GamePlayers().Count > 1;
+
+        private void Layout()
+        {
+            if (!IsInsideTree()) return;
+            var players = GamePlayers();
+            int n = Mathf.Max(1, players.Count);
+            Vector2 area = Size;
+            int cols = n == 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
+            Vector2 cellSize = new(area.X / cols, area.Y / rows);
+            const float pad = 8f;
+
+            foreach (var seat in _seats.Values)
+            {
+                int slot = Mathf.Max(0, players.IndexOf(seat.Player));
+                int cx = n == 1 ? 0 : slot % 2, cy = n <= 2 ? 0 : slot / 2;
+                var avail = cellSize - new Vector2(pad * 2, pad * 2);
+                float s = Mathf.Min(1f, Mathf.Min(avail.X / seat.DesignSize.X, avail.Y / seat.DesignSize.Y));
+                Vector2 size = seat.DesignSize * s;
+                seat.Cell.Position = new Vector2(cx * cellSize.X, cy * cellSize.Y) + (cellSize - size) / 2f;
+                seat.Cell.Size = size;
+                seat.Content.Scale = new Vector2(s, s);
+                seat.Content.Size = seat.DesignSize;
+            }
+        }
+
+        public override void _Process(double delta)
+        {
+            foreach (var seat in _seats.Values)
+            {
+                if (seat.Selected != null && (!IsInstanceValid(seat.Selected) || !seat.Selected.IsVisibleInTree() || IsDisabled(seat.Selected)))
+                {
+                    var old = seat.Selected;
+                    seat.Selected = null;
+                    // Nach einem Neuaufbau: nächstgelegenen Button wählen
+                    SelectNearest(seat, IsInstanceValid(old) ? old.GetGlobalRect().GetCenter() : (Vector2?)null);
+                }
+                if (seat.Selected == null) SelectFirst(seat.Player);
+                seat.Marker.QueueRedraw();
+            }
+        }
+
+        // ─── Auswahl ──────────────────────────────────────────────────────
+
+        private static bool IsDisabled(Control c) => c is BaseButton b && b.Disabled;
+
+        private static void Collect(Node node, List<Control> into)
+        {
+            foreach (Node child in node.GetChildren())
+            {
+                if (child is not Control c || !c.Visible) continue;
+                if (c is BaseButton b)
+                {
+                    b.FocusMode = FocusModeEnum.None;   // Godot-Fokus spielt hier keine Rolle
+                    if (!b.Disabled) into.Add(b);
+                    continue;                           // Inhalte eines Buttons sind nicht einzeln wählbar
+                }
+                Collect(c, into);
+            }
+        }
+
+        private List<Control> Candidates(Seat seat)
+        {
+            var list = new List<Control>();
+            if (IsInstanceValid(seat.Content)) Collect(seat.Content, list);
+            list.RemoveAll(c => !c.IsVisibleInTree());
+            return list;
+        }
+
+        public void SelectFirst(int player)
+        {
+            if (!_seats.TryGetValue(player, out var seat)) return;
+            var list = Candidates(seat);
+            if (list.Count > 0) Select(seat, list[0]);
+        }
+
+        private void SelectNearest(Seat seat, Vector2? around)
+        {
+            var list = Candidates(seat);
+            if (list.Count == 0) return;
+            if (around is not Vector2 p) { Select(seat, list[0]); return; }
+            Control best = null; float bd = float.MaxValue;
+            foreach (var c in list)
+            {
+                float d = c.GetGlobalRect().GetCenter().DistanceSquaredTo(p);
+                if (d < bd) { bd = d; best = c; }
+            }
+            Select(seat, best);
+        }
+
+        /// <summary>Button für einen Spieler markieren (z. B. nach einem Neuaufbau das gleiche Element).</summary>
+        public void Select(int player, Control control)
+        {
+            if (_seats.TryGetValue(player, out var seat) && control != null) Select(seat, control);
+        }
+
+        private void Select(Seat seat, Control control)
+        {
+            if (control == null || !IsInstanceValid(control)) return;
+            bool changed = seat.Selected != control;
+            seat.Selected = control;
+            // Im ScrollContainer sichtbar machen
+            for (Node n = control.GetParent(); n != null && n != seat.Content; n = n.GetParent())
+                if (n is ScrollContainer sc) { sc.EnsureControlVisible(control); break; }
+            if (changed) control.EmitSignal(Control.SignalName.FocusEntered);
+            seat.Marker.QueueRedraw();
+        }
+
+        private void Move(Seat seat, Vector2 dir)
+        {
+            var list = Candidates(seat);
+            if (list.Count == 0) return;
+            if (seat.Selected == null || !list.Contains(seat.Selected)) { Select(seat, list[0]); return; }
+            Rect2 from = seat.Selected.GetGlobalRect();
+            Vector2 c0 = from.GetCenter();
+            Control best = null; float bestScore = float.MaxValue;
+            foreach (var c in list)
+            {
+                if (c == seat.Selected) continue;
+                Rect2 r = c.GetGlobalRect();
+                Vector2 d = r.GetCenter() - c0;
+                float along = d.Dot(dir);
+                // Muss wirklich in der Richtung liegen (Kanten berücksichtigen, damit Nachbarn in einer Zeile zählen)
+                float edge = dir.X != 0 ? (dir.X > 0 ? r.Position.X - from.End.X : from.Position.X - r.End.X)
+                                        : (dir.Y > 0 ? r.Position.Y - from.End.Y : from.Position.Y - r.End.Y);
+                if (along <= 1f || edge < -Mathf.Min(from.Size.Length(), r.Size.Length()) * 0.5f) continue;
+                float side = Mathf.Abs(d.Dot(new Vector2(dir.Y, dir.X)));
+                // Überlappen sich die Spannen quer zur Richtung, ist der Seitenabstand egal
+                bool overlap = dir.X != 0 ? (r.Position.Y < from.End.Y && r.End.Y > from.Position.Y)
+                                          : (r.Position.X < from.End.X && r.End.X > from.Position.X);
+                float score = Mathf.Max(0f, edge) + (overlap ? 0f : side * 2f) + along * 0.1f;
+                if (score < bestScore) { bestScore = score; best = c; }
+            }
+            if (best != null) Select(seat, best);
+        }
+
+        private static void Press(Control c)
+        {
+            if (c is not BaseButton b || b.Disabled) return;
+            if (b is CheckBox or CheckButton)
+            {
+                b.ButtonPressed = !b.ButtonPressed;   // löst toggled aus
+                return;
+            }
+            if (b is OptionButton ob) { ob.ShowPopup(); return; }
+            b.EmitSignal(BaseButton.SignalName.Pressed);
+        }
+
+        // ─── Eingabe ──────────────────────────────────────────────────────
+
+        private bool MouseMayControl(int owner)
+        {
+            var input = PlayerInputManager.Instance;
+            if (input == null || !IsCoop || input.MasterControl) return true;
+            int slot = input.GetSlotForEvent(new InputEventMouseMotion());
+            return slot < 0 || slot == owner || input.IsWaitingForPad(owner);
+        }
+
+        private Seat SeatUnderMouse(Vector2 m)
+        {
+            foreach (var s in _seats.Values)
+                if (IsInstanceValid(s.Cell) && s.Cell.GetGlobalRect().HasPoint(m)) return s;
+            return null;
+        }
+
+        public override void _Input(InputEvent e)
+        {
+            if (_seats.Count == 0 || !IsVisibleInTree() || (Blocked?.Invoke() ?? false)) return;
+            var input = PlayerInputManager.Instance;
+
+            if (e is InputEventMouse mouse)
+            {
+                var seat = SeatUnderMouse(mouse.GlobalPosition);
+                if (seat == null) return;
+                if (!MouseMayControl(seat.Player)) { GetViewport().SetInputAsHandled(); return; }
+                if (e is InputEventMouseMotion)
+                    foreach (var c in Candidates(seat))
+                        if (c.GetGlobalRect().HasPoint(mouse.GlobalPosition)) { if (seat.Selected != c) Select(seat, c); break; }
+                return; // Klicks gehen normal an die Buttons
+            }
+            if (e is not (InputEventKey or InputEventJoypadButton or InputEventJoypadMotion)) return;
+
+            // Pause (Start / Esc) bleibt dem Pausenmenü überlassen
+            if (e is InputEventJoypadButton { ButtonIndex: JoyButton.Start } ||
+                e is InputEventKey { Keycode: Key.Escape } || e is InputEventKey { PhysicalKeycode: Key.Escape })
+                return;
+
+            GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation
+            if (input == null) return;
+
+            int slot = input.GetSlotForEvent(e);
+            if (!IsCoop && _seats.Count > 0) foreach (var k in _seats.Keys) { slot = k; break; } // solo: jedes Gerät
+            if (!_seats.TryGetValue(slot, out var s))
+            {
+                // Kein eigener Bereich: einem Spieler mit getrenntem Controller helfen
+                s = null;
+                foreach (var other in _seats.Values) if (input.IsWaitingForPad(other.Player)) { s = other; break; }
+                if (s == null) return;
+            }
+
+            // Schultertasten / Q,E: an den Inhalt weiterreichen (z. B. Tabs)
+            if (e is InputEventJoypadButton { Pressed: true } jb && (jb.ButtonIndex == JoyButton.LeftShoulder || jb.ButtonIndex == JoyButton.RightShoulder))
+            {
+                (s.Content as ISeatContent)?.OnShoulder(jb.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1);
+                return;
+            }
+            // Y / Tab: Umschalter des Inhalts (z. B. Vergleich mit Angelegtem beim Händler)
+            if ((e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Y }) ||
+                (e is InputEventKey { Pressed: true, Echo: false } tabKey && (tabKey.Keycode == Key.Tab || tabKey.PhysicalKeycode == Key.Tab)))
+            {
+                (s.Content as ISeatContent)?.OnToggle();
+                return;
+            }
+
+            switch (input.ReadMenuAction(e))
+            {
+                case PlayerInputManager.MenuAction.Up:      Move(s, Vector2.Up); break;
+                case PlayerInputManager.MenuAction.Down:    Move(s, Vector2.Down); break;
+                case PlayerInputManager.MenuAction.Left:    Move(s, Vector2.Left); break;
+                case PlayerInputManager.MenuAction.Right:   Move(s, Vector2.Right); break;
+                case PlayerInputManager.MenuAction.Confirm: if (s.Selected != null) Press(s.Selected); break;
+                case PlayerInputManager.MenuAction.Cancel:  s.OnCancel?.Invoke(); break;
+            }
+        }
+    }
+
+    /// <summary>Optional: Inhalt eines Bereichs reagiert auf Schultertasten (LB/RB).</summary>
+    public interface ISeatContent
+    {
+        void OnShoulder(int direction);
+        /// <summary>Y / Tab.</summary>
+        void OnToggle() { }
+    }
+
+    /// <summary>Markierung des gewählten Buttons in Spielerfarbe (über dem Inhalt).</summary>
+    public partial class SeatMarker : Control
+    {
+        public SeatHost      Host;
+        public SeatHost.Seat SeatRef;
+
+        public override void _Ready()
+        {
+            MouseFilter = MouseFilterEnum.Ignore;
+            SetAnchorsPreset(LayoutPreset.FullRect);
+            ZIndex = 10;
+        }
+
+        public override void _Draw()
+        {
+            var c = SeatRef?.Selected;
+            if (c == null || !IsInstanceValid(c) || !c.IsVisibleInTree()) return;
+            Rect2 g = c.GetGlobalRect();
+            // Nur zeichnen, wenn im sichtbaren Teil eines ScrollContainers
+            for (Node n = c.GetParent(); n != null && n != SeatRef.Content; n = n.GetParent())
+                if (n is ScrollContainer sc) { g = g.Intersection(sc.GetGlobalRect()); break; }
+            if (g.Size.X <= 1 || g.Size.Y <= 1) return;
+            Transform2D inv = GetGlobalTransform().AffineInverse();
+            Rect2 r = new(inv * g.Position, inv.BasisXform(g.Size));
+            Color col = Host.IsCoop ? CoopCamera.GetPlayerColor(SeatRef.Player) : MenuStyle.Accent;
+            DrawRect(r.Grow(2f), col, false, 2f);
+            DrawRect(r, new Color(col, 0.10f));
+        }
+    }
+}

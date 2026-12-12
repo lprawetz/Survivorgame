@@ -6,8 +6,10 @@ using SurvivorGame.Equipment;
 namespace SurvivorGame.Combat
 {
     /// <summary>
-    /// Verwaltet getragene Ausrüstungsteile eines Spielers und schaltet bei vollständigem
-    /// Set die aktive Fähigkeit frei. Als Kind-Node des Spielers einfügen.
+    /// Verwaltet die Ausrüstung eines Spielers: 8 Plätze (Kopf, Amulett, Brust, Gürtel, Hände,
+    /// Füße, 2 Ringe) und den Rucksack. Jeder getragene Gegenstand gibt seine Werte (inkl.
+    /// Aufwertung beim Schmied und Verzauberung). Sind alle 4 Set-Plätze mit demselben Set belegt,
+    /// wird die Set-Fähigkeit frei. Als Kind-Node des Spielers einfügen.
     ///
     /// Die aktive Fähigkeit wird über die Aktiv-Taste des Spielers ausgelöst
     /// (außer ein Händler ist in Reichweite – dann öffnet die Taste den Laden).
@@ -16,8 +18,9 @@ namespace SurvivorGame.Combat
     /// </summary>
     public partial class SetManager : Node
     {
-        // Getragene Teile je Slot (pro Slot genau ein Teil)
-        private readonly Dictionary<EquipmentSlot, string> _worn = new();
+        // Getragene Gegenstände je Platz (8 Plätze, Diablo-Stil) und Rucksack
+        private readonly Dictionary<EquipSlot, ItemInstance> _worn = new();
+        private readonly List<ItemInstance> _bag = new();
 
         private EquipmentSetData _activeSet;   // Vollständig getragenes Set (falls vorhanden)
         private float            _cooldownLeft;
@@ -27,7 +30,22 @@ namespace SurvivorGame.Combat
         public float  CooldownLeft  => Mathf.Max(0f, _cooldownLeft);
         public string ActiveSetName => _activeSet?.DisplayName ?? "–";
         public EquipmentSetData ActiveSet => _activeSet;
-        public IReadOnlyDictionary<EquipmentSlot, string> WornPieces => _worn;
+
+        public IReadOnlyDictionary<EquipSlot, ItemInstance> Worn => _worn;
+        public IReadOnlyList<ItemInstance> Bag => _bag;
+
+        /// <summary>Getragene Set-Teile (nur die 4 Set-Plätze) als SetId je Platz – für HUD und Set-Anzeige.</summary>
+        public Dictionary<EquipmentSlot, string> WornPieces
+        {
+            get
+            {
+                var d = new Dictionary<EquipmentSlot, string>();
+                for (int i = 0; i < EquipmentSetData.SlotCount; i++)
+                    if (_worn.TryGetValue((EquipSlot)i, out var it) && it.Def?.SetId is string set)
+                        d[(EquipmentSlot)i] = set;
+                return d;
+            }
+        }
 
         [Signal] public delegate void SetAbilityReadyEventHandler();
         [Signal] public delegate void SetAbilityUsedEventHandler(string abilityName);
@@ -50,7 +68,7 @@ namespace SurvivorGame.Combat
             }
 
             if (_activeSet == null || _cooldownLeft > 0f || _player == null || _player.IsDead) return;
-            if (_player.HasInteractionNearby) return; // Aktiv-Taste gehört Händler/Grab
+            if (_player.HasInteractionNearby) return; // Aktiv-Taste gehört Händler/Grab/Dorf
 
             var input = PlayerInputManager.Instance;
             if (input != null && input.IsActiveAbilityJustPressed(_player.PlayerIndex))
@@ -58,55 +76,79 @@ namespace SurvivorGame.Combat
         }
 
         // ─── Inventar ─────────────────────────────────────────────────────
-        // Gekaufte Teile landen im Inventar und werden nur angelegt, wenn der Slot frei ist.
-        // Getragene Teile werden nie überschrieben: Wechseln tauscht das alte Teil ins Inventar.
+        // Neue Gegenstände werden angelegt, wenn ein passender Platz frei ist, sonst wandern sie in
+        // den Rucksack. Getragenes wird nie überschrieben: Anlegen tauscht das alte Teil in den Rucksack.
 
-        public readonly struct Piece
+        /// <summary>Neuer Gegenstand (Kauf, Fund, Glücksspiel). True = direkt angelegt.</summary>
+        public bool AddItem(ItemInstance item)
         {
-            public string        SetId { get; }
-            public EquipmentSlot Slot  { get; }
-            public Piece(string setId, EquipmentSlot slot) { SetId = setId; Slot = slot; }
-
-            public string SetName => EquipmentSetDatabase.All.TryGetValue(SetId, out var d) ? d.DisplayName : SetId;
-            public string Describe() => $"{EquipmentSetData.SlotName(Slot)} – {SetName}";
-        }
-
-        private readonly List<Piece> _bag = new();
-        public IReadOnlyList<Piece> Bag => _bag;
-
-        /// <summary>Besitzt der Spieler dieses Teil schon (getragen oder im Inventar)?</summary>
-        public bool Owns(string setId, EquipmentSlot slot) =>
-            IsWearing(setId, slot) || _bag.Exists(p => p.SetId == setId && p.Slot == slot);
-
-        /// <summary>Neues Teil (Kauf): bei freiem Slot direkt anlegen, sonst ins Inventar. True = angelegt.</summary>
-        public bool AddPiece(string setId, EquipmentSlot slot)
-        {
-            if (!_worn.ContainsKey(slot))
-            {
-                EquipPiece(setId, slot);
-                return true;
-            }
-            _bag.Add(new Piece(setId, slot));
-            EmitSignal(SignalName.EquipmentChanged);
+            if (item == null || !item.IsValid) return false;
+            foreach (var slot in EquipSlots.For(item.Def.Slot))
+                if (!_worn.ContainsKey(slot))
+                {
+                    _worn[slot] = item;
+                    Changed();
+                    return true;
+                }
+            _bag.Add(item);
+            Changed();
             return false;
         }
 
-        /// <summary>Legt ein Teil aus dem Inventar an; ein getragenes Teil im Slot wandert ins Inventar.</summary>
-        public void EquipFromBag(int bagIndex)
+        /// <summary>Set-Teil (Händler). True = angelegt.</summary>
+        public bool AddPiece(string setId, EquipmentSlot slot) => AddItem(new ItemInstance($"{setId}_{slot}"));
+
+        /// <summary>Besitzt der Spieler dieses Set-Teil schon (getragen oder im Rucksack)?</summary>
+        public bool Owns(string setId, EquipmentSlot slot) => OwnsDef($"{setId}_{slot}");
+
+        public bool OwnsDef(string defId)
         {
-            if (bagIndex < 0 || bagIndex >= _bag.Count) return;
-            var piece = _bag[bagIndex];
-            _bag.RemoveAt(bagIndex);
-            if (_worn.TryGetValue(piece.Slot, out var old))
-                _bag.Insert(bagIndex, new Piece(old, piece.Slot));
-            EquipPiece(piece.SetId, piece.Slot);
+            foreach (var it in _worn.Values) if (it.DefId == defId) return true;
+            return _bag.Exists(it => it.DefId == defId);
         }
 
-        /// <summary>Index eines Teils im Inventar, -1 wenn nicht vorhanden.</summary>
-        public int BagIndexOf(string setId, EquipmentSlot slot) =>
-            _bag.FindIndex(p => p.SetId == setId && p.Slot == slot);
+        /// <summary>
+        /// Legt einen Gegenstand aus dem Rucksack an. target = gewünschter Platz (bei Ringen),
+        /// sonst ein freier passender Platz bzw. der erste. Das bisherige Teil kommt an dieselbe Stelle im Rucksack.
+        /// </summary>
+        public void EquipFromBag(int bagIndex, EquipSlot? target = null)
+        {
+            if (bagIndex < 0 || bagIndex >= _bag.Count) return;
+            var item  = _bag[bagIndex];
+            var slots = EquipSlots.For(item.Def.Slot);
+            EquipSlot slot = slots[0];
+            if (target is EquipSlot t && System.Array.IndexOf(slots, t) >= 0) slot = t;
+            else foreach (var s in slots) if (!_worn.ContainsKey(s)) { slot = s; break; }
 
-        /// <summary>Wie viele verschiedene Teile eines Sets besitzt der Spieler (getragen + Inventar)?</summary>
+            _bag.RemoveAt(bagIndex);
+            if (_worn.TryGetValue(slot, out var old)) _bag.Insert(bagIndex, old);
+            _worn[slot] = item;
+            Changed();
+        }
+
+        /// <summary>Legt ein getragenes Teil ab (in den Rucksack).</summary>
+        public void UnequipToBag(EquipSlot slot)
+        {
+            if (!_worn.Remove(slot, out var item)) return;
+            _bag.Add(item);
+            Changed();
+        }
+
+        public void UnequipToBag(EquipmentSlot slot) => UnequipToBag((EquipSlot)(int)slot);
+
+        public bool IsWearing(string setId, EquipmentSlot slot) =>
+            _worn.TryGetValue((EquipSlot)(int)slot, out var it) && it.Def?.SetId == setId;
+
+        /// <summary>Wie viele Teile eines Sets werden gerade getragen?</summary>
+        public int WornCountOf(string setId)
+        {
+            int n = 0;
+            for (int i = 0; i < EquipmentSetData.SlotCount; i++)
+                if (IsWearing(setId, (EquipmentSlot)i)) n++;
+            return n;
+        }
+
+        /// <summary>Wie viele verschiedene Teile eines Sets besitzt der Spieler (getragen + Rucksack)?</summary>
         public int OwnedCountOf(string setId)
         {
             int n = 0;
@@ -119,7 +161,7 @@ namespace SurvivorGame.Combat
         public bool CanEquipFullSet(string setId) =>
             OwnedCountOf(setId) == EquipmentSetData.SlotCount && WornCountOf(setId) < EquipmentSetData.SlotCount;
 
-        /// <summary>Legt alle Teile eines vollständig besessenen Sets an; bisher getragene Teile wandern ins Inventar.</summary>
+        /// <summary>Legt alle Teile eines Sets an (je Platz das am höchsten aufgewertete); bisher Getragenes wandert in den Rucksack.</summary>
         public void EquipFullSet(string setId)
         {
             if (!CanEquipFullSet(setId)) return;
@@ -127,62 +169,129 @@ namespace SurvivorGame.Combat
             {
                 var slot = (EquipmentSlot)i;
                 if (IsWearing(setId, slot)) continue;
-                int index = BagIndexOf(setId, slot);
-                if (index >= 0) EquipFromBag(index);
+                string defId = $"{setId}_{slot}";
+                int best = -1;
+                for (int b = 0; b < _bag.Count; b++)
+                    if (_bag[b].DefId == defId && (best < 0 || _bag[b].Upgrade > _bag[best].Upgrade)) best = b;
+                if (best >= 0) EquipFromBag(best, (EquipSlot)i);
             }
         }
 
-        /// <summary>Legt ein getragenes Teil ab (ins Inventar).</summary>
-        public void UnequipToBag(EquipmentSlot slot)
+        /// <summary>Entfernt einen Gegenstand aus dem Rucksack (z. B. Verkauf).</summary>
+        public bool RemoveFromBag(ItemInstance item)
         {
-            if (!_worn.TryGetValue(slot, out var id)) return;
-            _bag.Add(new Piece(id, slot));
-            UnequipPiece(slot);
+            bool removed = _bag.Remove(item);
+            if (removed) Changed();
+            return removed;
         }
 
-        /// <summary>Legt ein Ausrüstungsteil an (ersetzt das Teil im selben Slot).</summary>
-        private void EquipPiece(string setId, EquipmentSlot slot)
+        /// <summary>Alle Gegenstände (getragen zuerst) – für Schmied und Verzauberer.</summary>
+        public IEnumerable<ItemInstance> AllItems()
         {
-            _worn[slot] = setId;
+            for (int i = 0; i < EquipSlots.Count; i++)
+                if (_worn.TryGetValue((EquipSlot)i, out var it)) yield return it;
+            foreach (var it in _bag) yield return it;
+        }
+
+        public bool IsWorn(ItemInstance item) => _worn.ContainsValue(item);
+
+        /// <summary>Werte eines Gegenstands haben sich geändert (Schmied, Verzauberer).</summary>
+        public void NotifyItemChanged() => Changed();
+
+        private void Changed()
+        {
             RecalculateActiveSet();
             EmitSignal(SignalName.EquipmentChanged);
         }
 
-        private void UnequipPiece(EquipmentSlot slot)
+        // ─── Spielstand ───────────────────────────────────────────────────
+
+        public Godot.Collections.Dictionary CaptureState()
         {
-            _worn.Remove(slot);
-            RecalculateActiveSet();
-            EmitSignal(SignalName.EquipmentChanged);
+            var worn = new Godot.Collections.Dictionary();
+            foreach (var (slot, it) in _worn) worn[((int)slot).ToString()] = it.Capture();
+            var bag = new Godot.Collections.Array();
+            foreach (var it in _bag) bag.Add(it.Capture());
+            return new Godot.Collections.Dictionary { ["worn"] = worn, ["bag"] = bag };
         }
 
-        public bool IsWearing(string setId, EquipmentSlot slot) =>
-            _worn.TryGetValue(slot, out var id) && id == setId;
-
-        /// <summary>Wie viele Teile eines Sets werden gerade getragen?</summary>
-        public int WornCountOf(string setId)
+        public void RestoreState(Godot.Collections.Dictionary d)
         {
-            int n = 0;
-            foreach (var id in _worn.Values) if (id == setId) n++;
-            return n;
+            _worn.Clear();
+            _bag.Clear();
+            foreach (var (key, value) in SessionSave.Dict(d, "worn"))
+                if (int.TryParse(key.AsString(), out int slot) && slot >= 0 && slot < EquipSlots.Count &&
+                    ItemInstance.FromDict(value.AsGodotDictionary()) is { } it)
+                    _worn[(EquipSlot)slot] = it;
+            foreach (var v in SessionSave.Arr(d, "bag"))
+                if (ItemInstance.FromDict(v.AsGodotDictionary()) is { } it) _bag.Add(it);
+            Changed();
+        }
+
+        /// <summary>Älterer Spielstand: nur Set-Teile als (Platz, SetId).</summary>
+        public void RestoreLegacy(IEnumerable<(EquipmentSlot Slot, string SetId)> worn,
+                                  IEnumerable<(EquipmentSlot Slot, string SetId)> bag)
+        {
+            _worn.Clear();
+            _bag.Clear();
+            foreach (var (slot, id) in worn)
+                if (EquipmentSetDatabase.All.ContainsKey(id)) _worn[(EquipSlot)(int)slot] = new ItemInstance($"{id}_{slot}");
+            foreach (var (slot, id) in bag)
+                if (EquipmentSetDatabase.All.ContainsKey(id)) _bag.Add(new ItemInstance($"{id}_{slot}"));
+            Changed();
+        }
+
+        // ─── Werte ────────────────────────────────────────────────────────
+
+        // Aktuell auf den Spieler angewandte Gegenstandswerte (für den Abgleich beim Wechseln)
+        private readonly Dictionary<Characters.StatAttribute, int> _appliedBonuses = new();
+
+        /// <summary>Summe der Werte aller getragenen Gegenstände (inkl. Aufwertung und Verzauberung).</summary>
+        public Dictionary<Characters.StatAttribute, int> WornBonuses()
+        {
+            var sum = new Dictionary<Characters.StatAttribute, int>();
+            foreach (var it in _worn.Values)
+                foreach (var b in it.Bonuses())
+                {
+                    sum.TryGetValue(b.Attribute, out int n);
+                    sum[b.Attribute] = n + b.Amount;
+                }
+            return sum;
+        }
+
+        /// <summary>Gleicht die Attributboni des Spielers an die getragenen Teile an.</summary>
+        private void ApplyItemBonuses()
+        {
+            if (_player == null) return;
+            var target = WornBonuses();
+            foreach (Characters.StatAttribute a in System.Enum.GetValues(typeof(Characters.StatAttribute)))
+            {
+                target.TryGetValue(a, out int want);
+                _appliedBonuses.TryGetValue(a, out int have);
+                if (want == have) continue;
+                _player.ApplyItemBonus(a, want - have);
+                _appliedBonuses[a] = want;
+            }
         }
 
         private void RecalculateActiveSet()
         {
+            ApplyItemBonuses();
             var previous = _activeSet;
             _activeSet = null;
 
-            if (_worn.Count == EquipmentSetData.SlotCount)
+            // Aktives Set: alle 4 Set-Plätze mit Teilen desselben Sets
+            string first = null;
+            bool   same  = true;
+            for (int i = 0; i < EquipmentSetData.SlotCount && same; i++)
             {
-                string first = null;
-                bool   same  = true;
-                foreach (var id in _worn.Values)
-                {
-                    first ??= id;
-                    if (id != first) { same = false; break; }
-                }
-                if (same && first != null && EquipmentSetDatabase.All.TryGetValue(first, out var data))
-                    _activeSet = data;
+                string id = _worn.TryGetValue((EquipSlot)i, out var it) ? it.Def?.SetId : null;
+                if (id == null) same = false;
+                else if (first == null) first = id;
+                else if (id != first) same = false;
             }
+            if (same && first != null && EquipmentSetDatabase.All.TryGetValue(first, out var data))
+                _activeSet = data;
 
             if (_activeSet != null && _activeSet != previous)
             {

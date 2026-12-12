@@ -75,7 +75,7 @@ Farbhinweise für Charaktere:
 - Rusk: basaltgrau, erdiges Braun, dunkles Schwarz und warme Gold-Glut in den Rissen
 - Thalira: silberblau, seetanggrün, helles Türkis und kühle Weißlichter
 - Vehyr: silberweiß, hellgrau, sturmblau und tiefes Anthrazit
-- Morvane: tiefes Violett, schwarz, Knochen-Ivory und kalte Blauviolett-Glut
+- Morvaine: tiefes Violett, schwarz, Knochen-Ivory und kalte Blauviolett-Glut
 
 --- Esmeralda (Feuer-Magierin) ---
 
@@ -166,7 +166,7 @@ blur motion effect, 5 frame animation, top-down view, transparent background,
 bright white-blue burst against dark slate and silver tones"
 
 
---- Morvane (Tod-Totensprecher) ---
+--- Morvaine (Tod-Totensprecher) ---
 
 Portrait:
 "pixel art portrait, 128x128, ancient death whisperer in tattered dark robes

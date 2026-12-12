@@ -28,6 +28,9 @@ namespace SurvivorGame.Abilities
         public virtual Color  MeterColor          => Colors.White;
 
         public void Attach(Player owner, AbilityManager manager) { Owner = owner; Manager = manager; }
+
+        /// <summary>Skilltree-Boni des Besitzers.</summary>
+        protected Progression.SkillTreeBonuses Tree => Owner?.Tree ?? Progression.SkillTreeBonuses.Empty;
         public virtual void Update(float dt) { }
         public virtual void OnEnemyKilled(EnemyBase enemy) { }
         public virtual void OnAbilityHit(EnemyBase enemy) { }
@@ -38,7 +41,7 @@ namespace SurvivorGame.Abilities
             "Rusk"      => new StoneSkinTrait(),
             "Thalira"   => new TidesTrait(),
             "Vehyr"     => new TailwindTrait(),
-            "Morvane"   => new SoulsTrait(),
+            "Morvaine"   => new SoulsTrait(),
             _           => null,
         };
     }
@@ -51,18 +54,29 @@ namespace SurvivorGame.Abilities
 
         public float ExplosionRadius = 90f;
 
+        /// <summary>Stapel, ab denen ein Gegner explodiert (Feuersbrunst: 4).</summary>
+        public int Threshold => Tree.Has("ks:feuersbrunst") ? 4 : EnemyBase.MaxBurnStacks;
+
         public void Ignite(EnemyBase enemy)
         {
             if (Owner == null || !GodotObject.IsInstanceValid(Owner)) return;
-            Vector2 pos    = enemy.GlobalPosition;
-            float   damage = 18f * Owner.Stats.MagicScale * Manager.DamageMultiplier;
-            float   radius = ExplosionRadius * Owner.Stats.AbilityArea;
+            Explode(enemy.GlobalPosition, 1f, enemy);
+        }
+
+        /// <summary>Große Glut-Explosion um einen Punkt (Phönixglut).</summary>
+        public void Eruption(Vector2 at, float scale) => Explode(at, scale, null);
+
+        private void Explode(Vector2 pos, float scale, EnemyBase source)
+        {
+            float damage = 18f * scale * (1f + Tree.Get("t:glut_dmg")) * Owner.Stats.MagicScale * Manager.DamageMultiplier;
+            float radius = ExplosionRadius * scale * (1f + Tree.Get("t:glut_rad")) * Owner.Stats.AbilityArea;
+            int   spread = 1 + Mathf.RoundToInt(Tree.Get("t:glut_spread"));
 
             GameWorld.AddToWorld(Owner, AbilityEffect.Ring(pos, radius, new Color(1f, 0.5f, 0.15f), 0.3f));
             foreach (var e in Targeting.EnemiesInRadius(pos, radius))
             {
                 e.TakeHit(damage, DamageElement.Fire, Owner);
-                if (e != enemy) e.AddBurnStacks(1, 2.5f * Owner.Stats.MagicScale, 4f, Owner);
+                if (e != source) e.AddBurnStacks(spread, 2.5f * Owner.Stats.MagicScale, 4f, Owner);
             }
         }
     }
@@ -74,15 +88,37 @@ namespace SurvivorGame.Abilities
         public override string Description => "Steht Rusk still, baut er bis zu 40 % Schadensreduktion auf. Bewegung baut sie langsam ab.";
 
         public float Amount { get; private set; } // 0–1
+        private float _quakeTimer;
 
-        public override float DamageReductionBonus => 0.4f * Amount;
-        public override string StatusText => $"Steinhaut {Mathf.RoundToInt(40f * Amount)} %";
+        private float MaxReduction => 0.4f + Tree.Get("t:stone_max");
+
+        public override float DamageReductionBonus => MaxReduction * Amount;
+        public override string StatusText => $"Steinhaut {Mathf.RoundToInt(100f * MaxReduction * Amount)} %";
 
         public override void Update(float dt)
         {
+            bool berg = Tree.Has("ks:berg");
+            float build = 1f + Tree.Get("t:stone_build");
             Amount = Owner.IsMoving
-                ? Mathf.Max(0f, Amount - dt / 4f)
-                : Mathf.Min(1f, Amount + dt / 2.5f);
+                ? Mathf.Max(0f, Amount - dt / (berg ? 2f : 4f))
+                : Mathf.Min(1f, Amount + dt * build / 2.5f);
+
+            // Berg: bei voller Steinhaut bebt alle 4 s die Erde
+            if (!berg || Owner.IsDead) return;
+            if (Amount < 1f) { _quakeTimer = Mathf.Min(_quakeTimer, 1f); return; }
+            _quakeTimer -= dt;
+            if (_quakeTimer > 0f) return;
+            _quakeTimer = 4f;
+            Vector2 at = Owner.GlobalPosition;
+            float radius = 150f * Owner.Stats.AbilityArea;
+            float damage = 30f * Owner.Stats.PhysicalScale * Manager.DamageMultiplier;
+            GameWorld.AddToWorld(Owner, AbilityEffect.Ring(at, radius, new Color(0.75f, 0.55f, 0.3f), 0.35f));
+            foreach (var e in Targeting.EnemiesInRadius(at, radius))
+            {
+                Vector2 dir = e.GlobalPosition - at;
+                e.ApplyKnockback((dir == Vector2.Zero ? Vector2.Right : dir.Normalized()) * 180f);
+                e.TakeHit(damage, DamageElement.Earth, Owner);
+            }
         }
     }
 
@@ -96,11 +132,12 @@ namespace SurvivorGame.Abilities
         private float _time;
         private float _healTick;
 
-        public bool  IsFlood   => _time % (Phase * 2f) < Phase;
+        private bool  Eternal  => Tree.Has("ks:ewigeflut");
+        public bool  IsFlood   => Eternal || _time % (Phase * 2f) < Phase;
         public float PhaseLeft => Phase - _time % Phase;
 
-        public override float  DamageMultiplier => IsFlood ? 1.25f : 1f;
-        public override string StatusText => $"{(IsFlood ? "Flut" : "Ebbe")} {Mathf.CeilToInt(PhaseLeft)} s";
+        public override float  DamageMultiplier => IsFlood ? 1.25f + Tree.Get("t:flood_dmg") : 1f;
+        public override string StatusText => Eternal ? "Ewige Flut" : $"{(IsFlood ? "Flut" : "Ebbe")} {Mathf.CeilToInt(PhaseLeft)} s";
 
         public override void Update(float dt)
         {
@@ -109,14 +146,20 @@ namespace SurvivorGame.Abilities
             _healTick -= dt;
             if (_healTick > 0f) return;
             _healTick = 1f;
+            float heal = 0.015f * (1f + Tree.Get("t:ebb_heal"));
             foreach (Node node in Owner.GetTree().GetNodesInGroup("player"))
                 if (node is Player p && !p.IsDead && p.GlobalPosition.DistanceTo(Owner.GlobalPosition) <= 260f)
-                    p.Heal(p.MaxHp * 0.015f);
+                    p.Heal(p.MaxHp * heal);
         }
 
         public override void OnAbilityHit(EnemyBase enemy)
         {
-            if (!IsFlood) enemy.ApplySlow(0.8f, 1.5f);
+            if (IsFlood) return;
+            if (!Tree.Has("ks:sog")) { enemy.ApplySlow(0.8f, 1.5f); return; }
+            // Sog: stärker verlangsamen und zu Thalira ziehen
+            enemy.ApplySlow(0.6f, 1.5f);
+            Vector2 dir = Owner.GlobalPosition - enemy.GlobalPosition;
+            if (dir.LengthSquared() > 60f * 60f) enemy.ApplyKnockback(dir.Normalized() * 160f);
         }
     }
 
@@ -127,21 +170,24 @@ namespace SurvivorGame.Abilities
         public override string Description => "Ständige Bewegung baut bis zu +25 % Tempo und +15 % Krit-Chance auf. Stillstand verliert den Rückenwind schnell.";
 
         public float Momentum { get; private set; }
+        private float _still; // Sekunden ohne Bewegung (Ewiger Wind)
 
-        public override float  MoveSpeedMultiplier => 1f + 0.25f * Momentum;
+        public override float  MoveSpeedMultiplier => 1f + (0.25f + Tree.Get("t:wind_speed")) * Momentum;
         public override float  CritBonus           => 0.15f * Momentum;
         public override string StatusText          => $"Rückenwind {Mathf.RoundToInt(100f * Momentum)} %";
 
         public override void Update(float dt)
         {
-            Momentum = Owner.IsMoving
-                ? Mathf.Min(1f, Momentum + dt / 3f)
-                : Mathf.Max(0f, Momentum - dt * 2f);
+            bool eternal = Tree.Has("ks:ewigerwind");
+            float build = (1f + Tree.Get("t:wind_build")) * (eternal ? 0.7f : 1f);
+            _still = Owner.IsMoving ? 0f : _still + dt;
+            if (Owner.IsMoving)               Momentum = Mathf.Min(1f, Momentum + dt * build / 3f);
+            else if (!eternal || _still > 2f) Momentum = Mathf.Max(0f, Momentum - dt * 2f);
         }
     }
 
     /// <summary>
-    /// Morvane – Seelen: Seelen sammeln sich bis zu einer Schwelle und entladen sich dann
+    /// Morvaine – Seelen: Seelen sammeln sich bis zu einer Schwelle und entladen sich dann
     /// automatisch als Seelensturm (Todesnova + Verdammnis + kurzer Seelenrausch).
     /// Danach beginnt das Sammeln von vorn; jede Entladung erhöht Schwelle und Stärke.
     /// </summary>
@@ -149,7 +195,7 @@ namespace SurvivorGame.Abilities
     {
         public override string Name        => "Seelen";
         public override string Description =>
-            "Sterbende Gegner in Morvanes Nähe geben Seelen (Champions und Bosse viele). Jede Seele stärkt Diener und Flüche um 2 %. " +
+            "Sterbende Gegner in Morvaines Nähe geben Seelen (Champions und Bosse viele). Jede Seele stärkt Diener und Flüche um 2 %. " +
             "Ist der Vorrat voll, entlädt er sich als Seelensturm: eine Todesnova, die Gegner verdammt, und 6 s Seelenrausch. " +
             "Jeder Sturm braucht mehr Seelen und wird stärker.";
 
@@ -163,7 +209,13 @@ namespace SurvivorGame.Abilities
 
         public float Souls      { get; private set; }
         public int   StormCount { get; private set; }
-        public int   Threshold  => Mathf.Min(MaxThreshold, BaseThreshold + StormCount * ThresholdStep);
+        private bool HalfHarvest => Tree.Has("ks:ewigeernte");
+        public int   Threshold  => Mathf.Max(5, Mathf.RoundToInt(
+            Mathf.Min(MaxThreshold, BaseThreshold + StormCount * ThresholdStep)
+            * (1f - Tree.Get("t:soul_thr")) * (HalfHarvest ? 0.5f : 1f)));
+
+        /// <summary>Löst sofort einen Seelensturm aus (Untot).</summary>
+        public void ForceStorm() { if (!_storming && Owner != null && !Owner.IsDead) Storm(); }
         public bool  InRush     => _rush > 0f;
 
         private float _sinceGain;
@@ -208,10 +260,10 @@ namespace SurvivorGame.Abilities
             if (enemy.IsBoss)          AddSouls(15f);
             else if (enemy.IsElite)    AddSouls(5f);
             else if (enemy.IsDoomed)   AddSouls(2f);
-            else if (GD.Randf() < NormalChance) AddSouls(1f);
+            else if (GD.Randf() < NormalChance + Tree.Get("t:soul_chance")) AddSouls(1f);
         }
 
-        /// <summary>Entladung: Todesnova um Morvane, Verdammnis, Seelenrausch. Danach von vorn.</summary>
+        /// <summary>Entladung: Todesnova um Morvaine, Verdammnis, Seelenrausch. Danach von vorn.</summary>
         private void Storm()
         {
             // Erst zurücksetzen: Gegner, die durch den Sturm sterben, zählen schon für den nächsten
@@ -222,7 +274,8 @@ namespace SurvivorGame.Abilities
             _storming = true;
 
             float radius = (260f + 20f * n) * Owner.Stats.AbilityArea;
-            float damage = (40f + 15f * n) * Owner.Stats.MagicScale * Manager.DamageMultiplier;
+            float damage = (40f + 15f * n) * Owner.Stats.MagicScale * Manager.DamageMultiplier
+                         * Mathf.Max(0.1f, 1f + Tree.Get("t:soul_storm")) * (HalfHarvest ? 0.5f : 1f);
             Vector2 at   = Owner.GlobalPosition;
 
             foreach (var e in Targeting.EnemiesInRadius(at, radius))

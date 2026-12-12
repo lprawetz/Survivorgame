@@ -1,167 +1,481 @@
 using Godot;
+using System.Collections.Generic;
 using SurvivorGame.Combat;
 using SurvivorGame.Core;
+using SurvivorGame.Characters;
+using SurvivorGame.Equipment;
 
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Ladenfenster eines Händlers. Wird geöffnet, wenn ein Spieler in Reichweite die
-    /// Aktiv-Taste drückt; das Spiel pausiert solange. Gekauft wird mit dem Gold dieses
-    /// Spielers. Die Oberfläche wird im Code aufgebaut (MerchantUI.tscn ist nur die Hülle).
+    /// Ladenfenster eines Händlers. Öffnet ein Spieler den Laden (Aktiv-Taste), bekommt JEDER Spieler
+    /// sein eigenes Fenster und kauft gleichzeitig mit seinem eigenen Gold – wie beim Level-Up
+    /// (SeatHost: eigener Bereich, eigene Markierung, eigenes Gerät). Wer fertig ist, schließt sein
+    /// Fenster (B / „Schließen“); sind alle zu, läuft das Spiel weiter.
+    /// Die Oberfläche wird im Code aufgebaut (MerchantUI.tscn ist nur die Hülle).
     /// </summary>
     public partial class MerchantUI : CanvasLayer
     {
-        private PanelContainer _panel;
-        private Label          _title;
-        private Label          _goldLabel;
-        private Label          _status;
-        private VBoxContainer  _offers;
+        private static readonly Vector2 DesignSize = new(760, 470);
 
-        private static readonly Color GoldColor = new("#FFCC44");
-
+        private Panel    _backdrop;
+        private SeatHost _host;
         private Merchant _merchant;
-        private Player   _buyer;
         private ulong    _closedFrame;
 
         public override void _Ready()
         {
             ProcessMode = ProcessModeEnum.Always;
             Layer       = 9;
-
-            _panel = new PanelContainer
-            {
-                AnchorLeft = 0.5f, AnchorRight = 0.5f, AnchorTop = 0.5f, AnchorBottom = 0.5f,
-                OffsetLeft = -300f, OffsetRight = 300f, OffsetTop = -230f, OffsetBottom = 230f,
-                GrowHorizontal = Control.GrowDirection.Both, GrowVertical = Control.GrowDirection.Both,
-                Visible    = false,
-                Theme      = MenuStyle.Theme,
-            };
-            _panel.AddThemeStyleboxOverride("panel", MenuStyle.WindowBox(GoldColor));
-            AddChild(_panel);
-            _panel.AddToGroup("ui_focus_fallback"); // Pausenmenü gibt den Fokus hierher zurück
-
-            var box = new VBoxContainer();
-            box.AddThemeConstantOverride("separation", 10);
-            _panel.AddChild(box);
-
-            _title = new Label { HorizontalAlignment = HorizontalAlignment.Center };
-            MenuStyle.StyleTitle(_title, 26);
-            box.AddChild(_title);
-            box.AddChild(MenuStyle.Divider(200f));
-
-            _goldLabel = new Label { HorizontalAlignment = HorizontalAlignment.Center };
-            _goldLabel.AddThemeColorOverride("font_color", GoldColor);
-            _goldLabel.AddThemeFontSizeOverride("font_size", 16);
-            box.AddChild(_goldLabel);
-
-            _offers = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
-            _offers.AddThemeConstantOverride("separation", 6);
-            box.AddChild(_offers);
-
-            _status = new Label { HorizontalAlignment = HorizontalAlignment.Center };
-            box.AddChild(_status);
-
-            var close = new Button { Text = "Schließen", CustomMinimumSize = new Vector2(220, 0), SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
-            close.MouseEntered += () => close.GrabFocus();
-            close.Pressed += Close;
-            box.AddChild(close);
+            _backdrop = new Panel { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+            _backdrop.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            MenuStyle.StyleOverlay(_backdrop, 0.5f);
+            AddChild(_backdrop);
+            _host = new SeatHost { Name = "Seats", Theme = MenuStyle.Theme };
+            _host.Blocked = () => PauseController.IsPausedFor(PauseController.Menu);
+            _host.AllClosed += OnAllClosed;
+            AddChild(_host);
         }
 
         public void Open(Merchant merchant, int playerIndex)
         {
-            if (_panel.Visible || merchant == null || !IsInstanceValid(merchant)) return;
-            // Dieselbe Taste (z. B. Leertaste) kann „Schließen" drücken und im selben Frame
-            // als Aktiv-Taste gelten – dann nicht sofort wieder öffnen.
+            if (_host.Count > 0 || merchant == null || !IsInstanceValid(merchant)) return;
+            // Dieselbe Taste kann „Schließen" drücken und im selben Frame als Aktiv-Taste gelten
             if (Engine.GetProcessFrames() <= _closedFrame + 1) return;
 
-            _buyer = null;
+            _merchant = merchant;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
-                if (node is Player p && p.PlayerIndex == playerIndex) _buyer = p;
-            if (_buyer == null) return;
-
-            _merchant      = merchant;
-            _status.Text   = "";
-            _title.Text    = $"Händler ({merchant.CultureName}) – P{playerIndex + 1}";
-            _title.AddThemeColorOverride("font_color", _buyer.PlayerColor);
-            _panel.Visible = true;
+                if (node is Player p && IsInstanceValid(p))
+                {
+                    var panel = new MerchantPanel { Ui = this, Merchant = merchant, Buyer = p, Coop = _host.IsCoop };
+                    int index = p.PlayerIndex;
+                    _host.Open(index, panel, DesignSize, () => CloseSeat(index));
+                }
+            if (_host.Count == 0) return;
+            _backdrop.Visible = true;
             PauseController.Request(this, PauseController.Shop);
+        }
+
+        internal SeatHost Host => _host;
+
+        internal void CloseSeat(int playerIndex) => _host.Close(playerIndex);
+
+        /// <summary>Nach einem Kauf: Fenster der anderen aktualisieren (Bestand hat sich geändert).</summary>
+        internal void RefreshAll()
+        {
+            foreach (var c in GetTree().GetNodesInGroup("merchant_panel"))
+                if (c is MerchantPanel mp && IsInstanceValid(mp)) mp.Refresh();
+        }
+
+        private void OnAllClosed()
+        {
+            _backdrop.Visible = false;
+            _closedFrame = Engine.GetProcessFrames();
+            _merchant = null;
+            PauseController.Release(this, PauseController.Shop);
+        }
+    }
+
+    /// <summary>
+    /// Ladenfenster eines Spielers, drei Spalten:
+    ///   Angebote (Icon, Name, Preis) │ Details des gewählten Angebots + (umschaltbar) die angelegten
+    ///   Teile desselben Platzes │ eigene Attribute mit ▲/▼-Vorschau „wenn ich es anlege“.
+    /// Vergleich umschalten: Schalter im Fenster oder Y / Tab (gilt pro Spieler, bleibt gemerkt).
+    /// Zu teure Angebote bleiben wählbar (zum Ansehen), der Kauf wird dann abgelehnt.
+    /// </summary>
+    public partial class MerchantPanel : PanelContainer, ISeatContent
+    {
+        public MerchantUI Ui;
+        public Merchant   Merchant;
+        public Player     Buyer;
+        public bool       Coop;
+
+        private const float OfferWidth  = 290f;
+        private const float DetailWidth = 236f;
+        private const float StatsWidth  = 168f;
+
+        private static readonly Dictionary<int, bool> CompareOn = new(); // pro Spieler gemerkt
+        private static readonly Color GoldColor = new("#FFCC44");
+
+        private Label         _goldLabel;
+        private Label         _status;
+        private VBoxContainer _offers;
+        private CheckButton   _compareToggle;
+        private int           _lastIndex = -1;
+        private int           _shownIndex = -1;
+
+        // Details
+        private Label         _dName, _dType, _dFlavor;
+        private RichTextLabel _dStats;
+        private VBoxContainer _wornBox;
+        // Attribute
+        private readonly Dictionary<StatAttribute, (Label Value, Label Delta)> _attrRows = new();
+        private Label _hpLabel, _deltaHint;
+
+        private bool Compare => !CompareOn.TryGetValue(Buyer.PlayerIndex, out bool on) || on;
+
+        public override void _Ready()
+        {
+            AddToGroup("merchant_panel");
+            Theme = MenuStyle.Theme;
+            AddThemeStyleboxOverride("panel", MenuStyle.WindowBox(Coop ? Buyer.PlayerColor : GoldColor));
+
+            var root = new VBoxContainer();
+            root.AddThemeConstantOverride("separation", 8);
+            AddChild(root);
+
+            // Kopf: Titel links, Gold rechts
+            var head = new HBoxContainer();
+            root.AddChild(head);
+            var title = new Label { Text = $"Händler · {Merchant.CultureName}" + (Coop ? $"  –  P{Buyer.PlayerIndex + 1}" : ""), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            MenuStyle.StyleTitle(title, 24);
+            if (Coop) title.AddThemeColorOverride("font_color", Buyer.PlayerColor);
+            head.AddChild(title);
+            _goldLabel = new Label { VerticalAlignment = VerticalAlignment.Center };
+            _goldLabel.AddThemeColorOverride("font_color", GoldColor);
+            _goldLabel.AddThemeFontSizeOverride("font_size", 18);
+            head.AddChild(_goldLabel);
+
+            var columns = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+            columns.AddThemeConstantOverride("separation", 14);
+            root.AddChild(columns);
+
+            // ── Angebote
+            var left = new VBoxContainer { CustomMinimumSize = new Vector2(OfferWidth, 0) };
+            left.AddThemeConstantOverride("separation", 6);
+            columns.AddChild(left);
+            left.AddChild(MenuStyle.Header("Angebote"));
+            var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+            left.AddChild(scroll);
+            _offers = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _offers.AddThemeConstantOverride("separation", 5);
+            scroll.AddChild(_offers);
+
+            // ── Details + Vergleich
+            var mid = new VBoxContainer { CustomMinimumSize = new Vector2(DetailWidth, 0) };
+            mid.AddThemeConstantOverride("separation", 6);
+            columns.AddChild(mid);
+            mid.AddChild(MenuStyle.Header("Details"));
+            var card = new PanelContainer();
+            card.AddThemeStyleboxOverride("panel", InventoryPanel.InfoCardBox());
+            mid.AddChild(card);
+            var info = new VBoxContainer();
+            info.AddThemeConstantOverride("separation", 2);
+            card.AddChild(info);
+            _dName = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _dName.AddThemeFontSizeOverride("font_size", 15);
+            info.AddChild(_dName);
+            _dType = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _dType.AddThemeFontSizeOverride("font_size", 11);
+            _dType.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.55f));
+            info.AddChild(_dType);
+            _dStats = NewRich(13);
+            info.AddChild(_dStats);
+            _dFlavor = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _dFlavor.AddThemeFontSizeOverride("font_size", 11);
+            _dFlavor.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.6f));
+            info.AddChild(_dFlavor);
+
+            _compareToggle = new CheckButton { Text = "Angelegtes zeigen  (Y / Tab)", ButtonPressed = Compare };
+            _compareToggle.AddThemeFontSizeOverride("font_size", 12);
+            _compareToggle.Toggled += on => { CompareOn[Buyer.PlayerIndex] = on; ShowDetail(_shownIndex); };
+            _compareToggle.FocusEntered += () => ShowDetail(_shownIndex); // Details bleiben stehen
+            mid.AddChild(_compareToggle);
+            var wornScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+            mid.AddChild(wornScroll);
+            _wornBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _wornBox.AddThemeConstantOverride("separation", 4);
+            wornScroll.AddChild(_wornBox);
+
+            // ── Attribute
+            var right = new VBoxContainer { CustomMinimumSize = new Vector2(StatsWidth, 0) };
+            right.AddThemeConstantOverride("separation", 3);
+            columns.AddChild(right);
+            right.AddChild(MenuStyle.Header("Attribute"));
+            foreach (StatAttribute a in System.Enum.GetValues(typeof(StatAttribute)))
+            {
+                var row = new HBoxContainer();
+                row.AddThemeConstantOverride("separation", 4);
+                var name = new Label { Text = a.ToGerman(), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                name.AddThemeFontSizeOverride("font_size", 13);
+                name.AddThemeColorOverride("font_color", ItemInfo.AttributeColor(a));
+                row.AddChild(name);
+                var value = new Label { HorizontalAlignment = HorizontalAlignment.Right };
+                value.AddThemeFontSizeOverride("font_size", 13);
+                value.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
+                row.AddChild(value);
+                var delta = new Label { HorizontalAlignment = HorizontalAlignment.Right, CustomMinimumSize = new Vector2(30, 0) };
+                delta.AddThemeFontSizeOverride("font_size", 13);
+                row.AddChild(delta);
+                right.AddChild(row);
+                _attrRows[a] = (value, delta);
+            }
+            _deltaHint = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _deltaHint.AddThemeFontSizeOverride("font_size", 10);
+            _deltaHint.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.5f));
+            right.AddChild(_deltaHint);
+            right.AddChild(MenuStyle.Divider(StatsWidth));
+            _hpLabel = new Label();
+            _hpLabel.AddThemeFontSizeOverride("font_size", 13);
+            _hpLabel.AddThemeColorOverride("font_color", new Color("FF9FA2"));
+            right.AddChild(_hpLabel);
+
+            // ── Fuß
+            _status = new Label { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _status.AddThemeFontSizeOverride("font_size", 13);
+            root.AddChild(_status);
+            var close = new Button { Text = "Schließen", CustomMinimumSize = new Vector2(200, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+            close.Pressed += () => Ui.CloseSeat(Buyer.PlayerIndex);
+            close.FocusEntered += () => ShowDetail(_shownIndex);
+            root.AddChild(close);
+
             Refresh();
         }
 
-        public override void _UnhandledInput(InputEvent @event)
+        private static RichTextLabel NewRich(int size)
         {
-            if (_panel.Visible && @event.IsActionPressed("ui_cancel") &&
-                !PauseController.IsPausedFor(PauseController.Menu))
-            {
-                Close();
-                GetViewport().SetInputAsHandled();
-            }
+            var r = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            r.AddThemeFontSizeOverride("normal_font_size", size);
+            r.AddThemeColorOverride("default_color", MenuStyle.TextNormal);
+            return r;
         }
 
-        private void Refresh()
+        public void OnShoulder(int direction) { }
+
+        public void OnToggle() => _compareToggle.ButtonPressed = !_compareToggle.ButtonPressed;
+
+        // ─── Angebote ─────────────────────────────────────────────────────
+
+        private static ItemInstance AsItem(Merchant.Offer o) => o.Kind switch
         {
-            foreach (Node child in _offers.GetChildren())
-            {
-                _offers.RemoveChild(child);
-                child.QueueFree();
-            }
+            Merchant.OfferKind.SetPiece => new ItemInstance($"{o.SetId}_{o.Slot}"),
+            Merchant.OfferKind.Item     => new ItemInstance(o.ItemId),
+            _                           => null,
+        };
 
-            var economy = GameWorld.Instance?.Experience;
-            int gold    = economy?.GetGold(_buyer.PlayerIndex) ?? 0;
-            _goldLabel.Text = $"Dein Gold: {gold}";
+        private static string ShortName(Merchant.Offer o, ItemInstance item) => o.Kind switch
+        {
+            Merchant.OfferKind.HealthPotion => "Heiltrank",
+            _ when item?.Def != null        => item.Name,
+            _                               => o.Describe(),
+        };
 
-            Button first = null;
-            for (int i = 0; i < _merchant.Inventory.Count; i++)
+        private int Gold => GameWorld.Instance?.Experience?.GetGold(Buyer.PlayerIndex) ?? 0;
+
+        public void Refresh()
+        {
+            if (Merchant == null || !IsInstanceValid(Merchant) || Buyer == null || !IsInstanceValid(Buyer)) { Ui.CloseSeat(Buyer?.PlayerIndex ?? -1); return; }
+            foreach (Node child in _offers.GetChildren()) { _offers.RemoveChild(child); child.QueueFree(); }
+
+            int gold = Gold;
+            _goldLabel.Text = $"{gold} Gold";
+
+            var buttons = new List<Button>();
+            for (int i = 0; i < Merchant.Inventory.Count; i++)
             {
                 int index = i;
-                var offer = _merchant.Inventory[i];
-                bool owned = offer.Kind == Merchant.OfferKind.SetPiece &&
-                             _buyer.SetManager != null && _buyer.SetManager.Owns(offer.SetId, offer.Slot);
+                var offer = Merchant.Inventory[i];
+                var item  = AsItem(offer);
+                bool owned = offer.Kind == Merchant.OfferKind.SetPiece && Buyer.SetManager != null && Buyer.SetManager.Owns(offer.SetId, offer.Slot);
+                bool cheap = gold >= offer.Price;
 
-                var btn = new Button
+                var btn = new Button { CustomMinimumSize = new Vector2(OfferWidth - 12, 40), ClipText = true };
+                ItemIcons.Attach(btn, offer.Kind switch
                 {
-                    Text      = $"{offer.Describe()}  ·  {offer.Price} Gold{(owned ? "  (im Besitz)" : "")}",
-                    Disabled  = owned || gold < offer.Price,
-                    Alignment = HorizontalAlignment.Left,
-                };
-                btn.AddThemeFontSizeOverride("font_size", 15);
-                ItemIcons.Attach(btn, offer.Kind == Merchant.OfferKind.SetPiece
-                    ? ItemIcons.ForPiece(offer.SetId, offer.Slot) : ItemIcons.Potion);
-                btn.Pressed += () => Buy(index);
-                btn.MouseEntered += () => { if (!btn.Disabled) btn.GrabFocus(); };
-                _offers.AddChild(btn);
-                if (!btn.Disabled) first ??= btn;
-            }
+                    Merchant.OfferKind.SetPiece => ItemIcons.ForPiece(offer.SetId, offer.Slot),
+                    Merchant.OfferKind.Item when item?.Def != null => ItemIcons.ForItem(item.Def),
+                    _ => ItemIcons.Potion,
+                });
+                var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                row.SetAnchorsPreset(LayoutPreset.FullRect);
+                row.OffsetLeft = 44; row.OffsetRight = -8;
+                btn.AddChild(row);
+                var name = new Label { Text = ShortName(offer, item), SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center, ClipText = true, MouseFilter = MouseFilterEnum.Ignore };
+                name.AddThemeFontSizeOverride("font_size", 14);
+                if (item != null) name.AddThemeColorOverride("font_color", item.RarityColor);
+                row.AddChild(name);
+                var price = new Label { Text = owned ? "im Besitz" : $"{offer.Price} G", VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+                price.AddThemeFontSizeOverride("font_size", 13);
+                price.AddThemeColorOverride("font_color", owned ? new Color(MenuStyle.TextNormal, 0.5f) : cheap ? GoldColor : ItemInfo.Worse);
+                row.AddChild(price);
+                if (owned || !cheap) btn.Modulate = new Color(1f, 1f, 1f, 0.6f);
 
-            if (_merchant.Inventory.Count == 0)
+                btn.Pressed      += () => Buy(index);
+                btn.FocusEntered += () => ShowDetail(index);
+                _offers.AddChild(btn);
+                buttons.Add(btn);
+            }
+            if (Merchant.Inventory.Count == 0)
                 _offers.AddChild(new Label { Text = "Ausverkauft." });
 
-            first?.CallDeferred(Control.MethodName.GrabFocus);
+            if (_lastIndex >= 0 && buttons.Count > 0)
+                Ui.Host.Select(Buyer.PlayerIndex, buttons[Mathf.Min(_lastIndex, buttons.Count - 1)]);
+            else
+                ShowDetail(Mathf.Clamp(_shownIndex, 0, Merchant.Inventory.Count - 1));
         }
+
+        // ─── Details und Vergleich ────────────────────────────────────────
+
+        private void ShowDetail(int index)
+        {
+            if (Merchant == null || !IsInstanceValid(Merchant)) return;
+            Clear(_wornBox);
+            var sm = Buyer.SetManager;
+            _hpLabel.Text = $"Leben {(int)Buyer.CurrentHp} / {(int)Buyer.MaxHp}";
+
+            if (index < 0 || index >= Merchant.Inventory.Count)
+            {
+                _shownIndex = -1;
+                _dName.Text = ""; _dType.Text = ""; _dStats.Text = ""; _dFlavor.Text = "Angebot wählen, um Details zu sehen.";
+                _compareToggle.Visible = false;
+                RefreshAttributes(null);
+                return;
+            }
+            _shownIndex = index;
+            var offer = Merchant.Inventory[index];
+            var item  = AsItem(offer);
+
+            if (item?.Def == null)
+            {
+                // Heiltrank
+                _dName.Text = "Heiltrank";
+                _dName.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
+                _dType.Text = $"Verbrauchsgut · {offer.Price} Gold";
+                float heal = Mathf.Min(Buyer.MaxHp * 0.5f, Buyer.MaxHp - Buyer.CurrentHp);
+                _dStats.Text = $"Heilt sofort 50 % deines Lebens.\n[color=#FF9FA2]+{(int)heal} Leben[/color] jetzt";
+                _dFlavor.Text = Buyer.CurrentHp >= Buyer.MaxHp ? "Du bist schon bei vollem Leben." : "";
+                _compareToggle.Visible = false;
+                RefreshAttributes(null);
+                return;
+            }
+
+            _dName.Text = item.Name;
+            _dName.AddThemeColorOverride("font_color", item.RarityColor);
+            _dType.Text  = $"{ItemInfo.TypeLine(item)} · {offer.Price} Gold";
+            _dStats.Text = ItemInfo.BonusesBBCode(item, "\n");
+            _dFlavor.Text = SetLine(item.Def, sm) ?? item.Def.Flavor ?? "";
+            _compareToggle.Visible = true;
+            RefreshAttributes(item);
+
+            if (!Compare) return;
+            var worn = ItemInfo.WornFor(sm, item.Def);
+            var head = new Label { Text = "Angelegt" };
+            head.AddThemeFontSizeOverride("font_size", 12);
+            head.AddThemeColorOverride("font_color", MenuStyle.Accent);
+            _wornBox.AddChild(head);
+            if (worn.Count == 0)
+            {
+                var free = new Label { Text = "Platz frei – wird beim Kauf direkt angelegt.", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+                free.AddThemeFontSizeOverride("font_size", 12);
+                free.AddThemeColorOverride("font_color", ItemInfo.Better);
+                _wornBox.AddChild(free);
+                return;
+            }
+            foreach (var w in worn) _wornBox.AddChild(WornCard(w, item));
+        }
+
+        /// <summary>Karte eines getragenen Teils; Werte, die das Angebot übertrifft, grün/rot daneben.</summary>
+        private static Control WornCard(ItemInstance worn, ItemInstance offer)
+        {
+            var card = new PanelContainer();
+            var box = InventoryPanel.InfoCardBox();
+            box.BorderColor = new Color(worn.RarityColor, 0.6f);
+            box.ContentMarginTop = box.ContentMarginBottom = 5;
+            card.AddThemeStyleboxOverride("panel", box);
+            var v = new VBoxContainer();
+            v.AddThemeConstantOverride("separation", 1);
+            card.AddChild(v);
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            row.AddChild(ItemIcons.Rect(ItemIcons.ForItem(worn.Def), 24f));
+            var name = new Label { Text = worn.Name, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, VerticalAlignment = VerticalAlignment.Center };
+            name.AddThemeFontSizeOverride("font_size", 13);
+            name.AddThemeColorOverride("font_color", worn.RarityColor);
+            row.AddChild(name);
+            v.AddChild(row);
+
+            // Je Attribut: getragen → Angebot
+            var have = new Dictionary<StatAttribute, int>();
+            var want = new Dictionary<StatAttribute, int>();
+            foreach (var b in worn.Bonuses())  have[b.Attribute] = (have.TryGetValue(b.Attribute, out int n) ? n : 0) + b.Amount;
+            foreach (var b in offer.Bonuses()) want[b.Attribute] = (want.TryGetValue(b.Attribute, out int n) ? n : 0) + b.Amount;
+            var lines = new List<string>();
+            foreach (StatAttribute a in System.Enum.GetValues(typeof(StatAttribute)))
+            {
+                have.TryGetValue(a, out int h);
+                want.TryGetValue(a, out int w);
+                if (h == 0 && w == 0) continue;
+                int d = w - h;
+                string diff = d == 0 ? "" : d > 0 ? $"  [color=#{ItemInfo.Better.ToHtml(false)}]▲{d}[/color]" : $"  [color=#{ItemInfo.Worse.ToHtml(false)}]▼{-d}[/color]";
+                lines.Add($"[color=#{ItemInfo.AttributeColor(a).ToHtml(false)}]{a.ToGerman()}[/color] {(h > 0 ? "+" + h : "–")}{diff}");
+            }
+            var stats = NewRich(12);
+            stats.Text = string.Join("\n", lines);
+            v.AddChild(stats);
+            return card;
+        }
+
+        private static string SetLine(ItemDef def, SetManager sm)
+        {
+            if (def.SetId == null || !EquipmentSetDatabase.All.TryGetValue(def.SetId, out var set)) return null;
+            int wornCount  = sm?.WornCountOf(def.SetId) ?? 0;
+            int ownedCount = sm?.OwnedCountOf(def.SetId) ?? 0;
+            return $"Set {set.DisplayName}: {wornCount}/4 getragen, {ownedCount}/4 im Besitz.\n4 Teile: {set.AbilityDesc}";
+        }
+
+        private void RefreshAttributes(ItemInstance preview)
+        {
+            var sm    = Buyer.SetManager;
+            var delta = ItemInfo.EquipDelta(sm, preview);
+            bool any  = false;
+            foreach (var (a, (value, deltaLabel)) in _attrRows)
+            {
+                value.Text = Buyer.Stats.Get(a).ToString();
+                delta.TryGetValue(a, out int d);
+                any |= d != 0;
+                deltaLabel.Text = d == 0 ? "" : d > 0 ? $"▲{d}" : $"▼{-d}";
+                deltaLabel.AddThemeColorOverride("font_color", d > 0 ? ItemInfo.Better : ItemInfo.Worse);
+            }
+            _deltaHint.Text = any ? "▲▼ = Änderung beim Anlegen" : "";
+        }
+
+        private static void Clear(Node container)
+        {
+            foreach (Node c in container.GetChildren()) { container.RemoveChild(c); c.QueueFree(); }
+        }
+
+        // ─── Kauf ─────────────────────────────────────────────────────────
 
         private void Buy(int offerIndex)
         {
             var economy = GameWorld.Instance?.Experience;
-            if (economy == null || _merchant == null || !IsInstanceValid(_merchant)) { Close(); return; }
+            if (economy == null || Merchant == null || !IsInstanceValid(Merchant)) { Ui.CloseSeat(Buyer.PlayerIndex); return; }
+            if (offerIndex < 0 || offerIndex >= Merchant.Inventory.Count) return;
 
-            var offer = _merchant.Inventory[offerIndex];
-            string what = offer.Describe();
-            if (!_merchant.TryBuy(offerIndex, economy, _buyer))
+            var offer = Merchant.Inventory[offerIndex];
+            string what = ShortName(offer, AsItem(offer));
+            _lastIndex = offerIndex;
+            bool owned = offer.Kind == Merchant.OfferKind.SetPiece && Buyer.SetManager != null && Buyer.SetManager.Owns(offer.SetId, offer.Slot);
+            if (owned)                        { _status.Text = "Dieses Teil besitzt du schon."; return; }
+            if (economy.GetGold(Buyer.PlayerIndex) < offer.Price) { _status.Text = $"Zu wenig Gold – dir fehlen {offer.Price - economy.GetGold(Buyer.PlayerIndex)}."; return; }
+            if (offer.Kind == Merchant.OfferKind.HealthPotion && Buyer.CurrentHp >= Buyer.MaxHp) { _status.Text = "Du bist schon bei vollem Leben."; return; }
+
+            if (!Merchant.TryBuy(offerIndex, economy, Buyer))
                 _status.Text = "Kauf nicht möglich.";
-            else if (offer.Kind == Merchant.OfferKind.SetPiece && !_buyer.SetManager.IsWearing(offer.SetId, offer.Slot))
-                _status.Text = $"Gekauft: {what}\nLiegt im Inventar – im Pausenmenü anlegen.";
+            else if (offer.Kind == Merchant.OfferKind.HealthPotion)
+                _status.Text = "Geheilt.";
+            else if (Buyer.SetManager != null && ItemWorn(offer))
+                _status.Text = $"Gekauft und angelegt: {what}";
             else
-                _status.Text = $"Gekauft: {what}";
-            Refresh();
+                _status.Text = $"Gekauft: {what} – liegt im Inventar (im Pausenmenü anlegen).";
+            Ui.RefreshAll(); // Bestand ist für alle gleich
         }
 
-        private void Close()
+        private bool ItemWorn(Merchant.Offer offer)
         {
-            _panel.Visible = false;
-            _closedFrame   = Engine.GetProcessFrames();
-            _merchant      = null;
-            _buyer         = null;
-            PauseController.Release(this, PauseController.Shop);
+            string id = offer.Kind == Merchant.OfferKind.SetPiece ? $"{offer.SetId}_{offer.Slot}" : offer.ItemId;
+            foreach (var w in Buyer.SetManager.Worn.Values) if (w?.DefId == id) return true;
+            return false;
         }
     }
 }

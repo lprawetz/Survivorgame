@@ -94,7 +94,7 @@ offset_right = 250.0
 offset_bottom = -20.0
 grow_vertical = 0
 disabled = true
-text = "Bestätigen"
+text = "Starten"
 
 [node name="BackButton" type="Button" parent="."]
 layout_mode = 1
@@ -119,7 +119,7 @@ offset_right = 300.0
 offset_bottom = 50.0
 grow_horizontal = 2
 theme_override_font_sizes/font_size = 18
-text = "Spieler 1 wählt einen Charakter ..."
+text = "Drückt A, Leertaste oder Enter, um beizutreten"
 horizontal_alignment = 1
 
 [node name="JoinHint" type="Label" parent="."]
@@ -127,13 +127,13 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -300.0
+offset_left = -440.0
 offset_top = 52.0
-offset_right = 300.0
+offset_right = 440.0
 offset_bottom = 74.0
 grow_horizontal = 2
 theme_override_font_sizes/font_size = 13
-text = "Beitreten: Enter (Pfeiltasten) oder Start am Gamepad · Abmelden: Rücktaste bzw. Back/Select"
+text = "Beitreten / Bereit: A am Gamepad · Leertaste (WASD) · Enter (Pfeile)"
 horizontal_alignment = 1
 
 [node name="SeedBar" type="HBoxContainer" parent="."]

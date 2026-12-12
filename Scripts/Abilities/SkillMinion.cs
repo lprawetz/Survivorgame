@@ -7,7 +7,7 @@ namespace SurvivorGame.Abilities
     public enum MinionLook { Skeleton, Spirit }
 
     /// <summary>
-    /// Beschworener Helfer (z. B. Morvanes Skelett-Diener): jagt den nächsten Gegner und
+    /// Beschworener Helfer (z. B. Morvaines Skelett-Diener): jagt den nächsten Gegner und
     /// schlägt im Nahkampf zu. Ohne Gegner folgt er dem Besitzer. Verschwindet nach Lifetime.
     /// </summary>
     public partial class SkillMinion : Node2D

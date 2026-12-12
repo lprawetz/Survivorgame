@@ -10,6 +10,7 @@ namespace SurvivorGame.Abilities
     public class Feuerball : Ability
     {
         public override string Id          => "esm_feuerball";
+        public override bool       FiresProjectiles => true;
         public override string Name        => "Feuerball";
         public override string Description => "Zielsuchender Feuerball auf den nächsten Gegner. Kleiner Einschlag, setzt einen Brand-Stapel.";
         public override bool   IsStarter   => true;
@@ -49,10 +50,28 @@ namespace SurvivorGame.Abilities
                         Burn(e, Mastery == 1 ? 3 : 1);
                         foreach (var o in Targeting.EnemiesInRadius(e.GlobalPosition, Area(s.Radius)))
                             if (o != e) Hit(o, s.Damage * 0.5f);
+                        if (e.IsDead && Owner.Tree.Has("ks:funkenspalter")) SplitSparks(e.GlobalPosition, s.Damage * 0.5f);
                     },
                 });
             }
             return true;
+        }
+
+        /// <summary>Skilltree „Funkenspalter“: 2 zielsuchende Funken vom getöteten Gegner aus.</summary>
+        private void SplitSparks(Vector2 from, float damage)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                var target = Targeting.Random(from, 260f);
+                if (target == null) return;
+                Spawn(new SkillProjectile
+                {
+                    Owner = Owner, GlobalPosition = from, Direction = (target.GlobalPosition - from).Normalized(),
+                    Speed = 420f, Range = 320f, Radius = 5f, Color = Col, Shape = ProjectileShape.Flame,
+                    HomingTarget = target, HomingTurn = 10f,
+                    OnHit = (p, e) => { Hit(e, damage); Burn(e, 1); },
+                });
+            }
         }
     }
 
@@ -114,6 +133,7 @@ namespace SurvivorGame.Abilities
     public class Kronenflammen : Ability
     {
         public override string Id          => "esm_kronenflammen";
+        public override bool   FiresProjectiles => true; // Ausdauer: zusätzliche Flammen auf der Bahn
         public override string Name        => "Kronenflammen";
         public override string Description => "Flammenkugeln kreisen um Esmeralda, verbrennen Gegner bei Berührung und setzen Brand-Stapel.";
         public override string ExtraLabel  => "Drehtempo";
@@ -122,6 +142,7 @@ namespace SurvivorGame.Abilities
 
         private readonly List<SkillProjectile> _orbs = new();
         private float _angle;
+        private int   _builtCount = -1;
 
         public override AbilityStats GetStats(int l, int m)
         {
@@ -136,12 +157,19 @@ namespace SurvivorGame.Abilities
 
         protected override bool Trigger() => true;
 
-        public override void Update(float dt) => _angle += S.Extra * dt;
+        public override void Update(float dt)
+        {
+            var s = S;
+            _angle += s.Extra * dt;
+            // Neue Zusatzgeschosse (Ausdauer) oder Skilltree-Boni: Bahn mit neuer Anzahl aufbauen
+            if (_builtCount >= 0 && N(s.Count) != _builtCount) Rebuild();
+        }
 
         public override void Rebuild()
         {
             Detach();
             int n = N(S.Count);
+            _builtCount = n;
             for (int i = 0; i < n; i++)
             {
                 int index = i;
@@ -170,6 +198,7 @@ namespace SurvivorGame.Abilities
         {
             foreach (var o in _orbs) if (GodotObject.IsInstanceValid(o)) o.QueueFree();
             _orbs.Clear();
+            _builtCount = -1;
         }
     }
 
@@ -177,6 +206,7 @@ namespace SurvivorGame.Abilities
     public class Phoenixfeder : Ability
     {
         public override string Id          => "esm_phoenixfeder";
+        public override bool       FiresProjectiles => true;
         public override string Name        => "Phönixfeder";
         public override string Description => "Eine brennende Feder durchschlägt alle Gegner und kehrt wie ein Bumerang zurück.";
         public override (string Name, string Description) MasteryA => ("Phönix", "Doppelt so große Feder. Bei der Rückkehr heilt sie 1 % max. Leben je getroffenem Gegner (max. 6 %).");
@@ -221,12 +251,12 @@ namespace SurvivorGame.Abilities
         }
     }
 
-    /// <summary>Feuerkegel in Laufrichtung.</summary>
+    /// <summary>Feuerkegel in Zielrichtung (rechter Stick, sonst Laufrichtung).</summary>
     public class Flammenatem : Ability
     {
         public override string Id          => "esm_flammenatem";
         public override string Name        => "Flammenatem";
-        public override string Description => "Ein Feuerkegel in Laufrichtung trifft mehrmals und setzt Brand-Stapel.";
+        public override string Description => "Ein Feuerkegel in Blickrichtung (rechter Stick zielt) trifft mehrmals und setzt Brand-Stapel.";
         public override (string Name, string Description) MasteryA => ("Drachenatem", "Schmaler, 60 % längerer Kegel mit 60 % mehr Schaden.");
         public override (string Name, string Description) MasteryB => ("Feuerwirbel", "Die Flammen umhüllen Esmeralda in alle Richtungen.");
 
@@ -247,9 +277,9 @@ namespace SurvivorGame.Abilities
                 Owner = Owner, Follow = Owner, Duration = s.Duration, TickInterval = 0.2f, Color = Col, AboveEntities = true,
                 Shape = Mastery == 2 ? ZoneShape.Circle : ZoneShape.Cone,
                 Radius = Mastery == 2 ? length * 0.8f : length,
-                HalfAngle = Mastery == 1 ? 0.26f : 0.45f, Direction = MoveDir,
+                HalfAngle = Mastery == 1 ? 0.26f : 0.45f, Direction = AimDir,
             };
-            zone.OnUpdate = (z, dt) => z.Direction = MoveDir;
+            zone.OnUpdate = (z, dt) => z.Direction = AimDir;
             zone.OnTick   = (z, list) => { foreach (var e in list) { Hit(e, s.Damage); Burn(e, 1); } };
             Spawn(zone);
             return true;

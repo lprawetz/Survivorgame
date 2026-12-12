@@ -131,10 +131,73 @@ namespace SurvivorGame.Core
             SaveGame();
         }
 
+        // ─── Erinnerungen & Skilltree ─────────────────────────────────────
+
+        /// <summary>Nicht ausgegebene Erinnerungen je Charakter.</summary>
+        public Dictionary<string, int> Memories { get; private set; } = new();
+
+        /// <summary>Gelernte Punkte im Skilltree-Netz je Charakter (Punkt-IDs aus <see cref="Progression.SkillGraph"/>).</summary>
+        public Dictionary<string, HashSet<string>> TreeLearned { get; private set; } = new();
+
+        public int GetMemories(string characterId) => Memories.TryGetValue(characterId, out int v) ? v : 0;
+
+        public void AddMemories(string characterId, int amount)
+        {
+            if (amount <= 0 || string.IsNullOrEmpty(characterId)) return;
+            Memories[characterId] = GetMemories(characterId) + amount;
+            SaveGame();
+        }
+
+        /// <summary>Gelernte Punkte eines Charakters (leer, wenn noch nichts gelernt).</summary>
+        public HashSet<string> GetLearned(string characterId) =>
+            TreeLearned.TryGetValue(characterId, out var s) ? s : new HashSet<string>();
+
+        /// <summary>Ränge je Katalog-Knoten (= gelernte Punkte seiner Kette) – für die Boni im Spiel.</summary>
+        public IReadOnlyDictionary<string, int> GetTreeRanks(string characterId) =>
+            Progression.SkillGraph.For(characterId)?.RanksFrom(GetLearned(characterId)) ?? new Dictionary<string, int>();
+
+        /// <summary>Lernt einen Punkt im Netz, wenn Regeln und Erinnerungen es erlauben.</summary>
+        public bool TryLearnNode(string characterId, string pointId, out string reason)
+        {
+            var graph = Progression.SkillGraph.For(characterId);
+            var node  = graph?.Find(pointId);
+            var learned = GetLearned(characterId);
+            reason = graph == null ? "Kein Skilltree" : graph.CanLearn(node, learned, GetMemories(characterId));
+            if (reason != null) return false;
+            int cost = graph.CostOf(node, learned);
+            if (!TreeLearned.TryGetValue(characterId, out var set)) TreeLearned[characterId] = set = new();
+            set.Add(pointId);
+            Memories[characterId] = GetMemories(characterId) - cost;
+            SaveGame();
+            return true;
+        }
+
+        /// <summary>Kostenloses Umverteilen: alle Punkte zurück, Erinnerungen erstattet.</summary>
+        public int ResetTree(string characterId)
+        {
+            var graph = Progression.SkillGraph.For(characterId);
+            if (graph == null || !TreeLearned.TryGetValue(characterId, out var set)) return 0;
+            int refund = graph.Spent(set);
+            TreeLearned.Remove(characterId);
+            Memories[characterId] = GetMemories(characterId) + refund;
+            SaveGame();
+            return refund;
+        }
+
         // ─── Speichern / Laden ────────────────────────────────────────────
 
         public void SaveGame()
         {
+            var memoriesRaw = new Godot.Collections.Dictionary();
+            foreach (var kv in Memories) memoriesRaw[kv.Key] = kv.Value;
+            var treesRaw = new Godot.Collections.Dictionary();
+            foreach (var (character, set) in TreeLearned)
+            {
+                var arr = new Godot.Collections.Array();
+                foreach (var id in set) arr.Add(id);
+                treesRaw[character] = arr;
+            }
+
             var extraLivesRaw = new Godot.Collections.Dictionary();
             foreach (var kv in ExtraLives)
                 extraLivesRaw[kv.Key] = kv.Value;
@@ -146,6 +209,9 @@ namespace SurvivorGame.Core
                 ["extraLives"]         = extraLivesRaw,
                 ["ritualProgress"]     = RitualQuestProgress,
                 ["worldSeed"]          = WorldSeed,
+                ["memories"]           = memoriesRaw,
+                ["skillTrees"]         = treesRaw,
+                ["treeVersion"]        = TreeVersion,
             };
 
             using var file = FileAccess.Open(SAVE_PATH, FileAccess.ModeFlags.Write);
@@ -173,7 +239,7 @@ namespace SurvivorGame.Core
                 if (file != null)
                 {
                     var json = new Json();
-                    if (json.Parse(file.GetAsText()) == Error.Ok &&
+                    if (json.Parse(MigrateLegacyIds(file.GetAsText())) == Error.Ok &&
                         json.Data.VariantType == Variant.Type.Dictionary)
                         root = json.Data.AsGodotDictionary();
                 }
@@ -199,7 +265,49 @@ namespace SurvivorGame.Core
 
             RitualQuestProgress = GetInt(root, "ritualProgress");
             WorldSeed           = GetInt(root, "worldSeed");
+
+            foreach (var kv in GetDict(root, "memories"))
+                if (kv.Value.VariantType is Variant.Type.Int or Variant.Type.Float)
+                    Memories[kv.Key.AsString()] = kv.Value.AsInt32();
+            int treeVersion = GetInt(root, "treeVersion");
+            if (treeVersion >= TreeVersion)
+            {
+                foreach (var kv in GetDict(root, "skillTrees"))
+                {
+                    if (kv.Value.VariantType != Variant.Type.Array) continue;
+                    var set = new HashSet<string>();
+                    foreach (var id in kv.Value.AsGodotArray()) set.Add(id.AsString());
+                    TreeLearned[kv.Key.AsString()] = set;
+                }
+            }
+            else
+            {
+                // Alte Bäume mit Rängen (v1/v2) → Netz (v3): alles zum damaligen Preis erstatten,
+                // die Erinnerungen können im neuen Netz frei verteilt werden.
+                bool any = false;
+                foreach (var kv in GetDict(root, "skillTrees"))
+                {
+                    if (kv.Value.VariantType != Variant.Type.Dictionary) continue;
+                    string character = kv.Key.AsString();
+                    var tree = Progression.SkillTreeCatalog.For(character);
+                    int refund = 0;
+                    foreach (var r in kv.Value.AsGodotDictionary())
+                    {
+                        if (r.Value.VariantType is not (Variant.Type.Int or Variant.Type.Float)) continue;
+                        if (tree?.Find(r.Key.AsString()) is not { } node) continue;
+                        int rank = Mathf.Min(r.Value.AsInt32(), node.MaxRank);
+                        refund += treeVersion < 2
+                            ? rank * (node.Tier switch { 2 => 2, 3 => 3, 4 => 5, _ => 1 })   // v1: feste Kosten
+                            : node.CostUpTo(rank);                                           // v2: steigende Kosten
+                    }
+                    if (refund > 0) { Memories[character] = GetMemories(character) + refund; any = true; }
+                }
+                if (any) SaveGame();
+            }
         }
+
+        /// <summary>Version des Skilltrees im Spielstand (3 = Netz aus einzelnen Punkten).</summary>
+        private const int TreeVersion = 3;
 
         private void ResetToDefaults()
         {
@@ -208,9 +316,18 @@ namespace SurvivorGame.Core
             ExtraLives            = new();
             RitualQuestProgress   = 0;
             WorldSeed             = 0;
+            Memories              = new();
+            TreeLearned           = new();
         }
 
         // ─── Hilfsmethoden ────────────────────────────────────────────────
+
+        /// <summary>
+        /// Alte Charakter-IDs in Spielständen auf die aktuelle Schreibweise bringen
+        /// (2026-12: Der Totensprecher heißt jetzt „Morvaine“, früher ohne i).
+        /// </summary>
+        public static string MigrateLegacyIds(string json) =>
+            json.Replace("\"" + "Morv" + "ane\"", "\"Morvaine\"");
 
         private static Godot.Collections.Dictionary GetDict(Godot.Collections.Dictionary root, string key) =>
             root.ContainsKey(key) && root[key].VariantType == Variant.Type.Dictionary

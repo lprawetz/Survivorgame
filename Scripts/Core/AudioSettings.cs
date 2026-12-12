@@ -31,6 +31,7 @@ namespace SurvivorGame.Core
         public static void Save()
         {
             var cfg = new ConfigFile();
+            cfg.Load(SettingsPath); // andere Abschnitte (Anzeige) erhalten
             cfg.SetValue("audio", "master", Master);
             cfg.SetValue("audio", "music",  Music);
             cfg.SetValue("audio", "sfx",    Sfx);

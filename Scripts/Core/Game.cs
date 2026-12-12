@@ -14,6 +14,8 @@ namespace SurvivorGame.Core
                 // Gespeicherte Lautstärken direkt beim Spielstart anwenden,
                 // nicht erst wenn das Optionsmenü geöffnet wird.
                 AudioSettings.LoadAndApply();
+                DisplaySettings.LoadAndApply(GetTree().Root);
+                GameplaySettings.Load();
             }
             else
             {

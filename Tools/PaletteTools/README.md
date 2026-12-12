@@ -21,11 +21,30 @@ Verpixeln/Schärfen (für gemalte Vorlagen): `-Pixelate 256` (4-px-Blöcke bei 1
 
 Presets: `Thalira` (Tiefblau, goldene Haut), `Esmeralda` (Kühlgrau_1 + Gras_1 gesperrt, warmer Hintergrund),
 `Rusk` (dunkle Farbstiche gesperrt, Lava → Bernstein, 4 px, geschärft), `Vehyr` (Türkis + Gras_1/2 gesperrt),
-`Morvane` (Grün/Türkis gesperrt, Robe kräftig violett).
+`Morvaine` (Grün/Türkis gesperrt, Robe kräftig violett).
 Die Ausgabe listet, welche Palettenfarben wie oft verwendet werden.
 
 Neue Charakter-Anpassungen (Umfärben, Haut) als weiteres `-Preset` in `Convert-Portrait.ps1` ergänzen;
 die Bausteine (`RecolorTarget`, `Skin…`-Parameter) liegen in `PortraitQuant.cs`.
+
+## Sprites umrechnen
+
+Für Sprites mit transparentem Hintergrund. Die Umrechnung arbeitet ohne Dithering, lässt nur erlaubte Farben zu,
+bereinigt Einzelpixel mild (OKLab-Abstand ≤ 0,12) und setzt den Umriss in Neutral_1 **außen** um die Figur.
+
+```powershell
+.\Tools\PaletteTools\Convert-Sprite.ps1 -Source Assets/Characters/Boss/Skarnyx_draft.png -Output Assets/Characters/Boss/Skarnyx_sprite.png -Preset Skarnyx
+```
+
+Optionen:
+- `-Allow "Kuehlgrau_1-3,Wind,Neutral_1"`: erlaubte Reihen oder Stufen
+- `-LWeight`
+- `-CleanDist`
+- `-Outline ""`: keinen Umriss setzen
+- `-OutlineSkipL`: vorhandene dunkle Ränder nicht doppelt umranden
+- `-Map "EBDF9E=Tuerkis_4"`: Quellfarbe fest auf eine Palettenfarbe setzen, auch auf eine sonst gesperrte (z. B. zum Umfärben von Rissen)
+
+Presets: `Skarnyx`.
 
 ## Palette neu erzeugen
 
@@ -45,4 +64,5 @@ mit Testszene (Farbe, Graustufen, Deuteranopie) und umgerechneten Gras-/Wald-Til
 | `PaletteGenerator.cs` | Farbreihen der Palette, OKLab/OKLCH-Umrechnung, Prüfungen, Vorschau |
 | `PortraitQuant.cs` | Umrechnen (mit/ohne Dithering), Umfärben auf Zielfarbton, Hautanpassung |
 | `Convert-Portrait.ps1` | Aufruf für einzelne Bilder inkl. Presets |
+| `SpriteQuant.cs` / `Convert-Sprite.ps1` | Sprites mit Transparenz: erlaubte Farben, Einzelpixel bereinigen, Umriss außen |
 | `New-Palette.ps1` | Aufruf für die Palette |

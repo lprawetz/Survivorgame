@@ -56,6 +56,12 @@ namespace SurvivorGame
         public Color          PlayerColor => CoopCamera.GetPlayerColor(PlayerIndex);
         public Vector2        LastMoveDirection { get; private set; } = Vector2.Right;
 
+        private Vector2 _aim;
+        /// <summary>Wird gerade mit dem rechten Stick gezielt?</summary>
+        public bool    IsAiming      => _aim != Vector2.Zero;
+        /// <summary>Richtung für gerichtete Attacken: rechter Stick, sonst Laufrichtung.</summary>
+        public Vector2 AimDirection  => _aim != Vector2.Zero ? _aim : LastMoveDirection;
+
         /// <summary>Zusätzliche Bewegung von außen (Gummiband der Coop-Kamera), in px/s.</summary>
         public Vector2 ExternalPull { get; set; }
 
@@ -65,9 +71,21 @@ namespace SurvivorGame
         /// <summary>Grab der Helden in Interaktionsreichweite (gesetzt von der TombSite).</summary>
         public Tombs.TombSite NearbyTomb { get; set; }
 
-        /// <summary>True, wenn die Aktiv-Taste gerade einem Objekt (Händler, Grab) gehört.</summary>
+        /// <summary>Dorfgebäude in Interaktionsreichweite (gesetzt vom VillageBuilding).</summary>
+        public Villages.VillageBuilding NearbyBuilding { get; set; }
+
+        /// <summary>Cache oder Turm in Reichweite (gesetzt vom WorldInteractable).</summary>
+        public Poi.WorldInteractable NearbyInteractable { get; set; }
+
+        /// <summary>Gegenstand am Boden unter den Füßen (gesetzt vom ItemDropManager). Hat Vorrang vor allem anderen.</summary>
+        public ItemDrop NearbyItem { get; set; }
+
+        /// <summary>True, wenn die Aktiv-Taste gerade einem Objekt (Händler, Grab, Dorfgebäude) gehört.</summary>
         public bool HasInteractionNearby =>
+            (NearbyItem != null && IsInstanceValid(NearbyItem)) ||
             (NearbyMerchant != null && IsInstanceValid(NearbyMerchant)) ||
+            (NearbyBuilding != null && IsInstanceValid(NearbyBuilding)) ||
+            (NearbyInteractable != null && IsInstanceValid(NearbyInteractable)) ||
             (NearbyTomb != null && IsInstanceValid(NearbyTomb) && NearbyTomb.WantsActiveKey);
 
         public AbilityManager Abilities { get; private set; }
@@ -75,7 +93,47 @@ namespace SurvivorGame
 
         /// <summary>Bewegt sich die Figur gerade aktiv (Eingabe vorhanden)?</summary>
         public bool      IsMoving      { get; private set; }
-        public Texture2D SpriteTexture => _sprite?.Texture;
+        /// <summary>Einzelbild der Figur (für Inventar/HUD) – auch wenn im Spiel das Animations-Sheet läuft.</summary>
+        public Texture2D SpriteTexture => _baseTexture ?? _sprite?.Texture;
+
+        // ─── Animation (Sheet aus Tools/WorldArt/New-SpriteAnim.ps1: Stand 0–3, Laufen 4–9, Treffer 10–11) ───
+        private const int AnimFrames = 12, WalkStart = 4, WalkCount = 6, HitStart = 10;
+        private Texture2D _baseTexture;
+        private bool      _animated;
+        private float     _animTime, _hitAnim;
+
+        /// <summary>Lädt &lt;Sprite&gt;_anim.png, falls vorhanden (importiert oder direkt aus der PNG).</summary>
+        private void SetupAnimation()
+        {
+            if (_sprite?.Texture == null || _data == null) return;
+            string path = _data.SpritePath.Replace(".png", "_anim.png");
+            Texture2D sheet = null;
+            if (ResourceLoader.Exists(path)) sheet = GD.Load<Texture2D>(path);
+            else if (FileAccess.FileExists(path))
+            {
+                var img = Image.LoadFromFile(ProjectSettings.GlobalizePath(path));
+                if (img != null && !img.IsEmpty()) sheet = ImageTexture.CreateFromImage(img);
+            }
+            if (sheet == null || sheet.GetWidth() != _sprite.Texture.GetWidth() * AnimFrames) return;
+            _baseTexture    = _sprite.Texture;
+            _sprite.Texture = sheet;
+            _sprite.Hframes = AnimFrames;
+            _sprite.Frame   = 0;
+            _animated       = true;
+        }
+
+        private void UpdateAnimation(float dt)
+        {
+            if (!_animated || _sprite == null) return;
+            _animTime += dt;
+            if (_hitAnim > 0f) _hitAnim -= dt;
+            int frame;
+            if (IsDead)            frame = 0;
+            else if (_hitAnim > 0f) frame = HitStart + (_hitAnim > 0.1f ? 0 : 1);
+            else if (IsMoving)     frame = WalkStart + (int)(_animTime * 10f) % WalkCount;   // 10 Bilder/s
+            else                   frame = (int)(_animTime * 2.5f) % 4;                     // Atmen, ~1,6 s
+            _sprite.Frame = frame;
+        }
         /// <summary>Schild, der Schaden vor den LP abfängt.</summary>
         public float     Shield        { get; private set; }
 
@@ -84,8 +142,16 @@ namespace SurvivorGame
             AddToGroup("player");
             _sprite    = GetNodeOrNull<Sprite2D>("Sprite2D");
             SetManager = GetNodeOrNull<SetManager>("SetManager");
+            // Set-Fähigkeit wieder bereit → kurzes Aufblitzen in der Set-Farbe direkt am Charakter
+            if (SetManager != null)
+                SetManager.SetAbilityReady += () =>
+                {
+                    if (IsDead || SetManager.ActiveSet == null) return;
+                    SetReadyFlash.Play(this, _sprite, SetManager.ActiveSet.Color);
+                };
 
             LoadCharacterData();
+            LoadSkillTree();
             CreatePlayerLabel();
 
             // Fähigkeiten erst nach dem Laden der Charakterdaten anlegen (Pool hängt vom Charakter ab)
@@ -101,6 +167,7 @@ namespace SurvivorGame
                 _stats = _data.BaseStats.Clone();
                 if (_sprite != null && ResourceLoader.Exists(_data.SpritePath))
                     _sprite.Texture = GD.Load<Texture2D>(_data.SpritePath);
+                SetupAnimation();
                 Name = $"P{PlayerIndex + 1}_{_data.GetVariantName(VariantIndex)}";
             }
             else
@@ -114,6 +181,50 @@ namespace SurvivorGame
             _currentHp     = _maxHp;
             ApplyAliveTint();
             EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
+        }
+
+        // ─── Skilltree ────────────────────────────────────────────────────
+
+        /// <summary>Boni aus dem Skilltree dieses Charakters (fest für die ganze Runde).</summary>
+        public Progression.SkillTreeBonuses Tree { get; private set; } = Progression.SkillTreeBonuses.Empty;
+
+        private bool  _phoenixUsed;   // Phönixglut: einmal pro Runde
+        private float _undeadCooldown; // Untot: alle 90 s
+
+        private void LoadSkillTree()
+        {
+            var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            if (save == null) return;
+            Tree = Progression.SkillTreeBonuses.Build(CharacterId, save.GetTreeRanks(CharacterId));
+            // Startattribute: wie Ausrüstung nicht als Level-Punkte speichern (kommen beim Laden neu)
+            foreach (var (attr, amount) in Tree.Attributes()) ChangeAttribute(attr, amount);
+            _currentHp = _maxHp;
+        }
+
+        /// <summary>Schlusssteine, die einen tödlichen Treffer abfangen. true = überlebt.</summary>
+        private bool TryCheatDeath()
+        {
+            if (Tree.Has("ks:phoenixglut") && !_phoenixUsed)
+            {
+                _phoenixUsed      = true;
+                _currentHp        = _maxHp * 0.4f;
+                _invulnerableTime = 2f;
+                (Abilities?.Trait as Abilities.GlutTrait)?.Eruption(GlobalPosition, 2.5f);
+                FloatingText.Spawn(this, GlobalPosition + new Vector2(0, -60), "Phönixglut!", new Color(1f, 0.6f, 0.2f));
+                EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
+                return true;
+            }
+            if (Tree.Has("ks:untot") && _undeadCooldown <= 0f)
+            {
+                _undeadCooldown   = 90f;
+                _currentHp        = 1f;
+                _invulnerableTime = 1f;
+                (Abilities?.Trait as Abilities.SoulsTrait)?.ForceStorm();
+                FloatingText.Spawn(this, GlobalPosition + new Vector2(0, -60), "Untot!", new Color(0.75f, 0.55f, 1f));
+                EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
+                return true;
+            }
+            return false;
         }
 
         /// <summary>Kleines „P1/P2/…"-Label über dem Kopf (Coop-Unterscheidung).</summary>
@@ -163,7 +274,9 @@ namespace SurvivorGame
                 return;
             }
 
+            UpdateAnimation(dt);
             if (_invulnerableTime > 0f) _invulnerableTime -= dt;
+            if (_undeadCooldown > 0f) _undeadCooldown -= dt;
 
             Vector2 direction = PlayerInputManager.Instance?.GetMovement(PlayerIndex)
                                 ?? Input.GetVector("left_p1", "right_p1", "up_p1", "down_p1");
@@ -172,10 +285,15 @@ namespace SurvivorGame
             if (IsMoving)
                 LastMoveDirection = direction.Normalized();
 
+            // Rechter Stick zielt; losgelassen gilt wieder die Laufrichtung
+            _aim = PlayerInputManager.Instance?.GetAim(PlayerIndex) ?? Vector2.Zero;
+
             if (_sprite != null)
             {
-                if (direction.X > 0)      _sprite.FlipH = false;
-                else if (direction.X < 0) _sprite.FlipH = true;
+                // Beim Zielen schaut die Figur in Zielrichtung, sonst in Laufrichtung
+                float faceX = _aim != Vector2.Zero ? _aim.X : direction.X;
+                if (faceX > 0)      _sprite.FlipH = false;
+                else if (faceX < 0) _sprite.FlipH = true;
             }
 
             if (_dashTimeLeft > 0f)
@@ -222,12 +340,20 @@ namespace SurvivorGame
         public void TakeDamage(float damage, EnemyBase attacker)
         {
             if (IsDead || _invulnerableTime > 0f) return;
+            if (Villages.Village.IsInside(GlobalPosition)) return; // Ruhezone: im Dorf kein Schaden
+
+            // Ausdauer: Chance, dem Treffer ganz auszuweichen (zusätzlich zu Fähigkeiten wie dem Böenschild)
+            if (_stats.DodgeChance > 0f && GD.Randf() < _stats.DodgeChance)
+            {
+                FloatingText.Spawn(this, GlobalPosition, "Ausgewichen", new Color("D6EDEE"));
+                return;
+            }
 
             bool dodged = false;
             Abilities?.ModifyIncomingDamage(ref damage, attacker, out dodged);
             if (dodged || damage <= 0f) return;
 
-            float reduction = Mathf.Min(0.75f, _stats.DamageReduction + (Abilities?.DamageReductionBonus ?? 0f));
+            float reduction = Mathf.Min(0.75f, _stats.DamageReduction + (Abilities?.DamageReductionBonus ?? 0f) + Tree.Get("g:dr"));
             damage *= 1f - reduction;
 
             if (Shield > 0f)
@@ -246,6 +372,12 @@ namespace SurvivorGame
             _currentHp = Mathf.Max(0f, _currentHp - damage);
             EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
             FlashSprite(new Color(1f, 0.4f, 0.4f));
+            _hitAnim = 0.2f;
+
+            // Nur das eigene Gamepad vibriert – stärker bei großem Treffer, kräftig beim Tod
+            float k = Mathf.Clamp(damage / Mathf.Max(1f, _maxHp) * 5f, 0.25f, 1f);
+            if (_currentHp <= 0f) PlayerInputManager.Instance?.Rumble(PlayerIndex, 1f, 1f, 0.5f);
+            else                  PlayerInputManager.Instance?.Rumble(PlayerIndex, 0.5f * k, 0.6f * k, 0.1f + 0.12f * k);
             if (_currentHp <= 0f)
                 HandleDeath();
         }
@@ -278,7 +410,26 @@ namespace SurvivorGame
         }
 
         /// <summary>Steigert ein Attribut und berechnet abgeleitete Werte (LP, Tempo, Regeneration) neu.</summary>
+        // Durch Level-Ups vergebene Attributpunkte (für den Spielstand)
+        private readonly System.Collections.Generic.Dictionary<StatAttribute, int> _attributePoints = new();
+
         public void AddAttribute(StatAttribute attribute, int amount)
+        {
+            _attributePoints.TryGetValue(attribute, out int had);
+            _attributePoints[attribute] = had + amount;
+            ChangeAttribute(attribute, amount);
+        }
+
+        /// <summary>
+        /// Attributbonus von Ausrüstung (negativ beim Ablegen). Wird nicht als Level-Up-Punkt
+        /// gespeichert – die Ausrüstung bringt ihn beim Laden selbst wieder mit.
+        /// </summary>
+        public void ApplyItemBonus(StatAttribute attribute, int amount)
+        {
+            if (amount != 0) ChangeAttribute(attribute, amount);
+        }
+
+        private void ChangeAttribute(StatAttribute attribute, int amount)
         {
             float oldMax = _stats.MaxHp, oldSpeed = _stats.MoveSpeed, oldRegen = _stats.HpRegen;
             _stats.Add(attribute, amount);
@@ -293,6 +444,8 @@ namespace SurvivorGame
 
         private void HandleDeath()
         {
+            if (TryCheatDeath()) return;
+
             // Nebencharaktere verbrauchen zuerst ein Extraleben (Lore). Die Hauptfigur hat keine.
             var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
             if (save != null && save.ConsumeExtraLife(CharacterId))
@@ -303,6 +456,11 @@ namespace SurvivorGame
                 return;
             }
 
+            EnterDeadState();
+        }
+
+        private void EnterDeadState()
+        {
             IsDead          = true;
             Velocity        = Vector2.Zero;
             _dashTimeLeft   = 0f;
@@ -311,6 +469,89 @@ namespace SurvivorGame
                 _sprite.Modulate = new Color(0.8f, 0.9f, 1f, 0.35f); // geisterhaft
             QueueRedraw();
             EmitSignal(SignalName.PlayerDied);
+        }
+
+        // ─── Spielstand ───────────────────────────────────────────────────
+
+        /// <summary>Zustand dieses Spielers für den Spielstand (SessionSave).</summary>
+        public Godot.Collections.Dictionary CaptureState()
+        {
+            var attributes = new Godot.Collections.Dictionary();
+            foreach (var (attr, points) in _attributePoints) attributes[((int)attr).ToString()] = points;
+
+            var abilities = new Godot.Collections.Array();
+            if (Abilities != null)
+                for (int i = 0; i < AbilityManager.SlotCount; i++)
+                    if (Abilities.Slots[i] is { } a)
+                        abilities.Add(new Godot.Collections.Dictionary
+                        {
+                            ["slot"] = i, ["id"] = a.Id, ["level"] = a.Level, ["mastery"] = a.Mastery,
+                        });
+
+            return new Godot.Collections.Dictionary
+            {
+                ["index"]      = PlayerIndex,
+                ["character"]  = CharacterId,
+                ["variant"]    = VariantIndex,
+                ["x"]          = GlobalPosition.X,
+                ["y"]          = GlobalPosition.Y,
+                ["hp"]         = _currentHp,
+                ["dead"]       = IsDead,
+                ["attributes"] = attributes,
+                ["abilities"]  = abilities,
+                ["equipment"]  = SetManager?.CaptureState() ?? new Godot.Collections.Dictionary(),
+                ["phoenixUsed"] = _phoenixUsed,
+            };
+        }
+
+        /// <summary>Gespeicherten Zustand anwenden (nach _Ready, Position setzt GameWorld).</summary>
+        public void RestoreState(Godot.Collections.Dictionary d)
+        {
+            // Attribute über den normalen Weg (Werte, LP-Maximum, Tempo, Regeneration)
+            foreach (var (key, value) in SessionSave.Dict(d, "attributes"))
+                if (int.TryParse(key.AsString(), out int attr) && System.Enum.IsDefined(typeof(StatAttribute), attr))
+                    AddAttribute((StatAttribute)attr, (int)value.AsDouble());
+
+            var slots = new System.Collections.Generic.List<(int Slot, string Id, int Level, int Mastery)>();
+            foreach (var v in SessionSave.Arr(d, "abilities"))
+            {
+                var a = v.AsGodotDictionary();
+                slots.Add((SessionSave.Int(a, "slot"), SessionSave.Str(a, "id"),
+                           SessionSave.Int(a, "level", 1), SessionSave.Int(a, "mastery")));
+            }
+            if (slots.Count > 0) Abilities?.RestoreSlots(slots);
+
+            if (SetManager != null && d.ContainsKey("equipment"))
+                SetManager.RestoreState(SessionSave.Dict(d, "equipment"));
+            else if (SetManager != null)
+            {
+                // Spielstand von vor dem 8-Platz-Inventar: nur Set-Teile
+                var worn = new System.Collections.Generic.List<(Equipment.EquipmentSlot, string)>();
+                foreach (var (key, value) in SessionSave.Dict(d, "worn"))
+                    if (int.TryParse(key.AsString(), out int slot))
+                        worn.Add(((Equipment.EquipmentSlot)slot, value.AsString()));
+                var bag = new System.Collections.Generic.List<(Equipment.EquipmentSlot, string)>();
+                foreach (var v in SessionSave.Arr(d, "bag"))
+                {
+                    var b = v.AsGodotDictionary();
+                    bag.Add(((Equipment.EquipmentSlot)SessionSave.Int(b, "slot"), SessionSave.Str(b, "set")));
+                }
+                SetManager.RestoreLegacy(worn, bag);
+            }
+
+            _phoenixUsed = SessionSave.Bool(d, "phoenixUsed");
+
+            // LP zuletzt (Attribute haben das Maximum verändert)
+            if (SessionSave.Bool(d, "dead"))
+            {
+                _currentHp = 0f;
+                EnterDeadState();
+            }
+            else
+            {
+                _currentHp = Mathf.Clamp(SessionSave.Float(d, "hp", _maxHp), 1f, _maxHp);
+            }
+            EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
         }
 
         // Von lebenden Mitspielern aufgerufen; belebt bei Erreichen der Dauer wieder.
@@ -340,6 +581,9 @@ namespace SurvivorGame
         public void Heal(float amount)
         {
             if (IsDead) return;
+            // Quellherz: Überheilung wird zu Schild
+            float overflow = _currentHp + amount - _maxHp;
+            if (overflow > 0f && Tree.Has("ks:quellherz")) AddShield(overflow, _maxHp * 0.3f);
             _currentHp = Mathf.Min(_maxHp, _currentHp + amount);
             EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
         }
