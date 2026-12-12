@@ -351,7 +351,16 @@ namespace SurvivorGame.UI.Menus
                 ("Verwerfen",  () => { RevertAudio(); LeaveMenu(); }));
         }
 
-        private void LeaveMenu() => GetTree().ChangeSceneToFile("res://Scenes/UI/MainMenu.tscn");
+        /// <summary>Gesetzt, wenn das Menü als Overlay geöffnet ist (z. B. aus dem Pausenmenü):
+        /// „Zurück“ schließt dann nur das Overlay, statt ins Hauptmenü zu wechseln.</summary>
+        public Action Closed;
+
+        private void LeaveMenu()
+        {
+            if (Closed == null) { GetTree().ChangeSceneToFile("res://Scenes/UI/MainMenu.tscn"); return; }
+            Closed.Invoke();
+            QueueFree();
+        }
 
         // ───────────────────────── Dialog ─────────────────────────
 

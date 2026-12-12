@@ -21,7 +21,7 @@ namespace SurvivorGame.Characters
             CharacterElement.Earth => "Erde",
             CharacterElement.Water => "Wasser",
             CharacterElement.Wind  => "Wind",
-            CharacterElement.Death => "Tod",
+            CharacterElement.Death => "Seelen",
             _                      => element.ToString()
         };
     }
@@ -338,7 +338,7 @@ namespace SurvivorGame.Characters
                         Endurance    = 8
                     },
                     portraitPath: "res://Assets/Characters/Wind/Vehyr_portrait_pixel.png",
-                    spritePath:   "res://Assets/Characters/Wind/Vehyr_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Wind/Vehyr_sprite.png",
                     variantNames: new[] { "Vehyr", "Caelan", "Aeron", "Ilyr" },
                     attributeWeights: new[]
                     {
@@ -365,7 +365,7 @@ namespace SurvivorGame.Characters
                         Endurance    = 3
                     },
                     portraitPath: "res://Assets/Characters/Death/Morvaine_portrait_pixel.png",
-                    spritePath:   "res://Assets/Characters/Death/Morvaine_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Death/Morvaine_sprite.png",
                     variantNames: new[] { "Morvaine", "Varkh", "Nyxar", "Drenhal" },
                     attributeWeights: new[]
                     {

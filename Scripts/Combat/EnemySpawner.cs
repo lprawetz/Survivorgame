@@ -17,6 +17,11 @@ namespace SurvivorGame.Combat
     ///
     /// Einkesselung: ab Minute 4 alle 2 Minuten ein Gegnerring mit einer Lücke (SpawnSwarm).
     /// Material-Drops: jeder Tod meldet sich über EnemyBase.Killed; Material je nach Biom (MaterialDrop).
+    ///
+    /// Synergie-Gegner (Enemies/SynergyCatalog): ab Minute 5 kommen Trupps aus einem Unterstützer
+    /// (Heilerin, Spucker, Schildträger, Totemträger, Knochenrufer) und einer Eskorte – anfangs alle
+    /// 55 s, ab Minute 25 alle 25 s, spät auch mit zwei Unterstützern. Dazu vereinzelt Unterstützer
+    /// zwischen den normalen Gegnern, gedeckelt über MaxSupportsAlive. Testtaste F8 (nur Debug).
     /// </summary>
     public partial class EnemySpawner : Node
     {
@@ -50,6 +55,17 @@ namespace SurvivorGame.Combat
         [Export] public float SwarmInterval              { get; set; } = 120f;
         [Export] public float SwarmGapDegrees            { get; set; } = 50f;
 
+        // Synergie-Trupps (Enemies/SynergyCatalog): ein Unterstützer plus Eskorte aus dem Biom.
+        // Der erste Trupp kommt mit der ersten Freischaltung, danach immer häufiger. Ab SecondSupportTime
+        // können zwei verschiedene Unterstützer zusammen kommen (z. B. Heilerin + Schildträger).
+        [Export] public float SquadIntervalStart         { get; set; } = 55f;
+        [Export] public float SquadIntervalEnd           { get; set; } = 25f;   // ab Minute 25
+        [Export] public float SecondSupportTime          { get; set; } = 1200f;
+        [Export] public float SecondSupportChance        { get; set; } = 0.4f;
+        // Einzelne Unterstützer zwischen den normalen Gegnern (gedeckelt über MaxSupportsAlive)
+        [Export] public float SupportSingleChance        { get; set; } = 0.02f;
+        [Export] public float SupportSingleMax           { get; set; } = 0.06f;
+
         // Materialien: Chance je normalem Gegner; Champions immer, der Boss reichlich
         [Export] public float MaterialDropChance         { get; set; } = 0.04f;
         [Export] public int   MaxMaterialDrops           { get; set; } = 80;
@@ -62,7 +78,19 @@ namespace SurvivorGame.Combat
         private Timer _difficultyTimer;
         private Timer _bossTimer;
         private Timer _swarmTimer;
+        private Timer _squadTimer;
         private int   _difficultyLevel = 1;
+
+        /// <summary>Der Spawner der laufenden Runde (für Gegner, die selbst Gegner erzeugen).</summary>
+        public static EnemySpawner Instance { get; private set; }
+
+        /// <summary>Gespielte Zeit der Runde, abgeleitet aus der Schwierigkeitsstufe (wird mitgespeichert).</summary>
+        public float RunTime =>
+            (_difficultyLevel - 1) * DifficultyIncreaseInterval +
+            (_difficultyTimer != null ? DifficultyIncreaseInterval - (float)_difficultyTimer.TimeLeft : 0f);
+
+        /// <summary>Höchstzahl gleichzeitiger Unterstützer: wächst langsam mit der Schwierigkeit.</summary>
+        private int MaxSupportsAlive => Mathf.Min(10, 3 + _difficultyLevel / 8);
         private bool  _bossSpawned;
         private bool  _bossDefeated;
         private readonly RandomNumberGenerator _rng = new();
@@ -92,13 +120,114 @@ namespace SurvivorGame.Combat
             _swarmTimer.Timeout += () => { SpawnSwarm(); _swarmTimer.Start(SwarmInterval); };
             AddChild(_swarmTimer);
 
+            // Prüft alle paar Sekunden, ob ein Synergie-Trupp fällig ist (passt sich nach Laden an)
+            _squadTimer = new Timer { WaitTime = 5f, Autostart = true };
+            _squadTimer.Timeout += OnSquadTimer;
+            AddChild(_squadTimer);
+
+            Instance = this;
             EnemyBase.Killed += OnAnyEnemyKilled;
 
             // Spieler werden erst nach diesem _Ready gespawnt → Intervall danach berechnen
             CallDeferred(MethodName.UpdateSpawnInterval);
         }
 
-        public override void _ExitTree() => EnemyBase.Killed -= OnAnyEnemyKilled;
+        public override void _ExitTree()
+        {
+            EnemyBase.Killed -= OnAnyEnemyKilled;
+            if (Instance == this) Instance = null;
+        }
+
+        // ─── Synergie-Trupps ──────────────────────────────────────────────
+
+        private float _nextSquadAt = -1f;
+
+        private void OnSquadTimer()
+        {
+            float t = RunTime;
+            if (t < Enemies.SynergyCatalog.FirstUnlock) return;
+            if (_nextSquadAt < 0f) _nextSquadAt = t; // erster Trupp direkt mit der Freischaltung
+            if (t < _nextSquadAt) return;
+            float late = Mathf.Clamp((t - Enemies.SynergyCatalog.FirstUnlock) / (1500f - Enemies.SynergyCatalog.FirstUnlock), 0f, 1f);
+            _nextSquadAt = t + Mathf.Lerp(SquadIntervalStart, SquadIntervalEnd, late);
+            SpawnSquad();
+        }
+
+        // Testhilfe (nur in Debug-Builds, also beim Start aus dem Editor): F8 ruft sofort einen Trupp,
+        // reihum mit jedem Unterstützer-Typ – unabhängig von Freischaltung und Obergrenze
+        private int _debugSquadIndex;
+
+        public override void _UnhandledInput(InputEvent e)
+        {
+            if (!OS.IsDebugBuild() || e is not InputEventKey k || !k.Pressed || k.Echo || k.PhysicalKeycode != Key.F8) return;
+            var all = Enemies.SynergyCatalog.Supports;
+            var entry = all[_debugSquadIndex++ % all.Length];
+            SpawnSquad(new System.Collections.Generic.List<Enemies.SynergyCatalog.Entry> { entry }, ignoreLimit: true);
+            FloatingText.Spawn(this, PickLivingPlayer()?.GlobalPosition ?? Vector2.Zero, "Trupp: " + entry.Name, new Color("FDCA3A"));
+            GetViewport().SetInputAsHandled();
+        }
+
+        private void SpawnSquad() => SpawnSquad(Enemies.SynergyCatalog.Unlocked(RunTime), ignoreLimit: false);
+
+        /// <summary>
+        /// Ein Unterstützer (manchmal zwei verschiedene) mit einer Eskorte normaler Gegner, eng
+        /// beieinander knapp außerhalb des Bildes. Im Bosskampf keine Trupps.
+        /// </summary>
+        private void SpawnSquad(System.Collections.Generic.List<Enemies.SynergyCatalog.Entry> unlocked, bool ignoreLimit)
+        {
+            if (BossFightActive && !ignoreLimit) return;
+            if (unlocked.Count == 0) return;
+            if (!ignoreLimit && Enemies.SynergyCatalog.CountAlive() >= MaxSupportsAlive + 2) return;
+            var anchor = PickLivingPlayer();
+            if (anchor == null) return;
+            int escorts = 4 + _difficultyLevel / 4;
+            if (MaxEnemies - GetTree().GetNodesInGroup("enemy").Count < escorts + 2) return;
+
+            Vector2 center = RandomOffscreenPosition(anchor.GlobalPosition);
+            int first = _rng.RandiRange(0, unlocked.Count - 1);
+            SpawnEnemyAt(center, Enemies.SynergyCatalog.Load(unlocked[first].ScenePath), allowElite: true);
+            if (RunTime >= SecondSupportTime && unlocked.Count > 1 && _rng.Randf() < SecondSupportChance)
+            {
+                int second = (first + _rng.RandiRange(1, unlocked.Count - 1)) % unlocked.Count;
+                SpawnEnemyAt(center + Vector2.FromAngle(_rng.RandfRange(0f, Mathf.Tau)) * 40f,
+                             Enemies.SynergyCatalog.Load(unlocked[second].ScenePath), allowElite: true);
+            }
+            var escortScene = PickScene(center); // einheitliche Eskorte
+            for (int i = 0; i < escorts; i++)
+            {
+                Vector2 offset = Vector2.FromAngle(_rng.RandfRange(0f, Mathf.Tau)) * _rng.RandfRange(30f, 80f);
+                SpawnEnemyAt(center + offset, escortScene, allowElite: true);
+            }
+        }
+
+        /// <summary>Gelegentlich ein einzelner Unterstützer statt eines normalen Gegners (gedeckelt).</summary>
+        private PackedScene MaybeSupportScene()
+        {
+            float t = RunTime;
+            if (t < Enemies.SynergyCatalog.FirstUnlock) return null;
+            float chance = Mathf.Min(SupportSingleMax, SupportSingleChance + 0.001f * _difficultyLevel);
+            if (_rng.Randf() >= chance) return null;
+            if (Enemies.SynergyCatalog.CountAlive() >= MaxSupportsAlive) return null;
+            var unlocked = Enemies.SynergyCatalog.Unlocked(t);
+            return Enemies.SynergyCatalog.Load(unlocked[_rng.RandiRange(0, unlocked.Count - 1)].ScenePath);
+        }
+
+        /// <summary>
+        /// Gegner aus einer bestimmten Szene mit aktueller Skalierung (Totems, erweckte Knechte …).
+        /// configure läuft vor der Skalierung (z. B. MakeElite).
+        /// </summary>
+        public EnemyBase SpawnSupport(PackedScene scene, Vector2 position, System.Action<EnemyBase> configure = null)
+        {
+            if (scene == null) return null;
+            if (GetTree().GetNodesInGroup("enemy").Count >= MaxEnemies) return null;
+            var enemy = scene.Instantiate<EnemyBase>();
+            enemy.GlobalPosition = position;
+            configure?.Invoke(enemy);
+            enemy.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
+            enemy.EnemyDied += OnEnemyDied;
+            GameWorld.AddToWorld(this, enemy);
+            return enemy;
+        }
 
         // ─── Einkesselung ─────────────────────────────────────────────────
 
@@ -134,7 +263,7 @@ namespace SurvivorGame.Combat
 
         private void OnAnyEnemyKilled(EnemyBase e)
         {
-            if (!IsInstanceValid(e)) return;
+            if (!IsInstanceValid(e) || e.Summoned) return; // Beschworene tragen keine Beute
             if (e.LastHitBy != null && IsInstanceValid(e.LastHitBy)
                 && Villages.Village.IsInside(e.LastHitBy.GlobalPosition)) return; // kein Farmen aus dem Dorf
             // Skilltree „Sammler“: der beste Wert der Gruppe zählt (Material geht an alle)
@@ -153,7 +282,7 @@ namespace SurvivorGame.Combat
             for (int i = 0; i < drops; i++)
             {
                 // Der Boss lässt alle Sorten fallen, Champions das Material ihres Bioms
-                var type = e.IsBoss ? (Equipment.MaterialType)(i % 6) : material;
+                var type = e.IsBoss ? Equipment.MaterialCatalog.Base[i % Equipment.MaterialCatalog.BaseCount] : material;
                 var drop = new MaterialDrop { Kind = type, Amount = e.IsBoss ? 2 : 1, GlobalPosition = e.GlobalPosition };
                 CallDeferred(MethodName.AddDrop, drop);
             }
@@ -166,9 +295,19 @@ namespace SurvivorGame.Combat
 
         [Export] public float ItemDropChance      { get; set; } = 0.002f; // normale Gegner
         [Export] public float EliteItemDropChance { get; set; } = 0.12f;  // Champions
+        // Set-Teile fallen nur ganz selten (sonst gibt es sie nur beim Schmied)
+        [Export] public float BossSetDropChance   { get; set; } = 0.08f;  // je Boss
+        [Export] public float EliteSetDropChance  { get; set; } = 0.003f; // je Champion
+        [Export] public float HuntSetDropChance   { get; set; } = 0.02f;  // Ziel eines Jagdauftrags
 
         private void DropItems(EnemyBase e)
         {
+            float setChance = e.IsBoss ? BossSetDropChance
+                            : e.IsInGroup("hunt_target") ? HuntSetDropChance
+                            : e.IsElite ? EliteSetDropChance : 0f;
+            if (setChance > 0f && _rng.Randf() < setChance && Villages.VillageServices.RollSetPiece() is { } piece)
+                ItemDrop.Drop(this, e.GlobalPosition, piece, e.IsBoss ? 1.6f : 1f);
+
             int count = e.IsBoss ? 3 : e.IsElite ? (_rng.Randf() < EliteItemDropChance ? 1 : 0) : (_rng.Randf() < ItemDropChance ? 1 : 0);
             var minRarity = e.IsBoss ? Equipment.ItemRarity.Magic : Equipment.ItemRarity.Normal;
             var kinds = (Villages.VillageServices.GambleKind[])System.Enum.GetValues(typeof(Villages.VillageServices.GambleKind));
@@ -199,7 +338,7 @@ namespace SurvivorGame.Combat
         private void SpawnEnemy(Player anchor)
         {
             Vector2 pos = RandomOffscreenPosition(anchor.GlobalPosition);
-            SpawnEnemyAt(pos, PickScene(pos), allowElite: true);
+            SpawnEnemyAt(pos, MaybeSupportScene() ?? PickScene(pos), allowElite: true);
         }
 
         private void SpawnEnemyAt(Vector2 pos, PackedScene scene, bool allowElite)

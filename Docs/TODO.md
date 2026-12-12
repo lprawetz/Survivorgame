@@ -87,10 +87,47 @@ einzelne Baum-/Busch-/Felssprites aus `Tools/WorldArt`, Schlagschatten in die n�
 - [ ] **Maßstab & Lesbarkeit**: Umrisse der Figuren, gedämpfter Boden um Figuren/Gegner, Geschosse gut sichtbar
 - [ ] Danach: alte Kachelgrafik entfernen, neue Welt als Standard
 
+## Gegner-Synergien
+
+Vorschau: `Docs/Gegner/Gegner_Vorschau.png` · Code: `Scripts/Combat/Enemies/` · Sprites: `Tools/EnemyArt/Export-Enemies.ps1`
+
+- [x] Moosmutter (Heilerin, ab 5 min), Stachelspucker (Fernkampf, ab 7), Borkenwächter (Schild, ab 10),
+      Pfahlträger + Blutpfahl (Antreiben, ab 13), Knochenrufer + Knochenknecht (Erwecken, ab 16)
+- [x] Trupps: Unterstützer + Eskorte, 55 s → 25 s, ab Minute 20 auch zwei Unterstützer zusammen
+- [x] Einzelne Unterstützer zwischen normalen Gegnern, Obergrenze wächst mit der Schwierigkeit
+- [x] Testtaste F8 (nur aus dem Editor): Trupp mit dem nächsten Unterstützer-Typ
+- [ ] Im Spiel testen: Balance (Heilmenge, Schildstärke, Antreiben), Lesbarkeit der Wellen und Ringe
+- [ ] Endgültige Sprites (z. B. Retro Diffusion, dann `Convert-Sprite.ps1`) + Lauf-/Angriffsanimationen
+- [ ] Biom-Varianten der Unterstützer (z. B. Frost-Moosmutter, Wüsten-Spucker als Standard nur in der Wüste)
+- [ ] Weitere Ideen: Rudelführer (Gegner folgen ihm, fliehen bei seinem Tod), Seelenband (Schaden teilen),
+      Sprengkäfer, die neben Totems explodieren
+
+## Gegenstände und Schmied
+
+- [x] Normale Rüstung (Kopf, Brust, Hände, Füße) beim Händler, im Glücksspiel und als Fund; Icons: Tools/gen_item_icons_armor.js
+- [x] Set-Teile nicht mehr beim Händler: Schmied fertigt sie aus veredeltem Material (Brust 4, sonst 3 + Gold)
+- [x] Seltener Set-Drop: Boss 8 %, Jagdziel 2 %, Champion 0,3 % (EnemySpawner, Export-Werte)
+- [ ] Im Spiel testen und Kosten/Dropchancen balancieren
+
 ## Skilltree
 
 - [ ] **Unterschiedliche Layouts pro Charakter** (eigene Netzform, Äste und Keystones je Element)
 - [ ] **Tier-2-Materialien für große Knoten**: Notables/Keystones brauchen zum Freischalten zusätzlich
   spezielle Tier-2-Materialien, die man beim Schmied aus niedrigleveligen Materialien herstellt
-  - [ ] Rezepte beim Schmied (z. B. 5× Grundmaterial → 1× Tier-2)
+  - [x] Rezepte beim Schmied: 5× Grundmaterial + 40 Gold → 1× veredelt (Reiter „Veredeln“, ItemCatalog/MaterialCatalog)
+  - [ ] Skilltree-Knoten mit Kosten in veredeltem Material verknüpfen
   - [ ] Anzeige der Materialkosten im Skilltree-Infofenster
+
+## Fähigkeiten als Elementarbending
+
+Entschieden: Alle Charaktere kämpfen mit Elementarbending, die Elemente nehmen feste Formen an (Luftpfeil, Feuerball …).
+Morvaines Element sind Seelen. Formen-Vokabular und Durchsicht aller Fähigkeiten: `Docs/Elementarbending.md`.
+
+- [x] **Entscheiden**, ob alle fünf Charaktere so konzipiert werden → ja
+- [x] Formen-Vokabular je Element
+- [x] Bestehende Fähigkeiten durchgegangen
+- [x] **Grund-Animation für alle Fähigkeiten**: Element sammelt sich, nimmt Form an, zieht eine Spur, löst sich auf (`ElementFx`)
+- [ ] Offene Punkte aus der Durchsicht entscheiden: Scherenschnitt (Papier → Wind?), Knochenspeer, Blutpakt (→ Seelenpakt?)
+- [ ] Darstellungen anpassen: Steinwurf (Stein bricht aus dem Boden), Ruf der Tiefe (Boden trägt Gegner heran),
+      Spiegelbild (Gestalt aus Wasser), Grabeskälte (Kreis aus Seelen), Seelenernte (Seele fährt in Knochen), Totenglocke (Glocke aus Seelenlicht)
+- [ ] Im Spiel prüfen: Lesbarkeit und Leistung der Partikel mit 4 Spielern und vielen Geschossen

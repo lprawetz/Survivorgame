@@ -204,21 +204,21 @@ namespace SurvivorGame.Abilities
             var parts = new List<string>();
             Pct(parts, "Schaden", a.Damage, b.Damage);
             if (a.Cooldown > 0f && b.Cooldown > 0f && !Mathf.IsEqualApprox(a.Cooldown, b.Cooldown))
-                parts.Add($"Abklingzeit {(b.Cooldown / a.Cooldown - 1f) * 100f:+0;-0} %");
+                parts.Add($"Abklingzeit {(b.Cooldown / a.Cooldown - 1f) * 100f:+0;-0}\u00A0%");
             Abs(parts, "Anzahl", a.Count, b.Count);
             Pct(parts, "Fläche", a.Radius, b.Radius);
             Pct(parts, "Dauer", a.Duration, b.Duration);
             Abs(parts, "Durchschlag", a.Pierce, b.Pierce);
             if (ExtraLabel != null && !Mathf.IsEqualApprox(a.Extra, b.Extra))
                 parts.Add(ExtraIsPercent
-                    ? $"{ExtraLabel} {a.Extra * 100f:0.#} → {b.Extra * 100f:0.#} %"
+                    ? $"{ExtraLabel} {a.Extra * 100f:0.#} → {b.Extra * 100f:0.#}\u00A0%"
                     : $"{ExtraLabel} {a.Extra:0.#} → {b.Extra:0.#}");
             return parts.Count == 0 ? "Stärker" : string.Join(", ", parts);
         }
 
         private static void Pct(List<string> parts, string label, float a, float b)
         {
-            if (a > 0f && !Mathf.IsEqualApprox(a, b)) parts.Add($"{label} {(b / a - 1f) * 100f:+0;-0} %");
+            if (a > 0f && !Mathf.IsEqualApprox(a, b)) parts.Add($"{label} {(b / a - 1f) * 100f:+0;-0}\u00A0%");
         }
 
         private static void Abs(List<string> parts, string label, float a, float b)

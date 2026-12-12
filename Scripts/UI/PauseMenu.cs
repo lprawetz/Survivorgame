@@ -4,9 +4,9 @@ using SurvivorGame.Core;
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Pause-Menü. Öffnet/schließt mit ESC, Gamepad B oder Start. Nutzt den PauseController,
-    /// damit „Fortsetzen" eine offene Level-Up-Auswahl oder den Laden nicht aufhebt.
-    /// „Inventar" öffnet die Ausrüstungsansicht (InventoryPanel, im Code ergänzt).
+    /// Pause-Menü. Öffnet nur mit Start (Gamepad) bzw. Esc (Tastatur); schließt mit Start, Esc oder B.
+    /// Nutzt den PauseController, damit „Fortsetzen" eine offene Level-Up-Auswahl oder den Laden
+    /// nicht aufhebt. Das Inventar ist nicht mehr hier, sondern direkt im Spiel (InventoryUI).
     ///
     /// SZENEN-AUFBAU (PauseMenu.tscn):
     ///   CanvasLayer  [Script]
@@ -14,14 +14,14 @@ namespace SurvivorGame.UI
     ///       VBoxContainer
     ///         Label  "Title"
     ///         Button "ResumeButton"
-    ///         Button "InventoryButton"
+    ///         Button "InventoryButton"   (ausgeblendet – Inventar öffnet im Spiel)
+    ///         Button "SettingsButton"    (im Code erzeugt – öffnet das OptionsMenu als Overlay)
     ///         Button "MenuButton"
     /// </summary>
     public partial class PauseMenu : CanvasLayer
     {
         private Panel          _backdrop;
         private VBoxContainer  _mainBox;
-        private SeatHost _inventoryHost;   // ein Inventar pro Spieler gleichzeitig
         private Control        _focusBeforePause;
 
         public override void _Ready()
@@ -39,7 +39,9 @@ namespace SurvivorGame.UI
             _mainBox.AddChild(divider);
             _mainBox.MoveChild(divider, title.GetIndex() + 1);
             _mainBox.OffsetTop -= 20f; _mainBox.OffsetBottom += 20f;
-            foreach (var name in new[] { "ResumeButton", "InventoryButton", "MenuButton" })
+            // Inventar öffnet jetzt im Spiel (Steuerkreuz oben / I) – Knopf der Szene ausblenden
+            GetNode<Button>("Backdrop/VBoxContainer/InventoryButton").Visible = false;
+            foreach (var name in new[] { "ResumeButton", "MenuButton" })
             {
                 var btn = GetNode<Button>($"Backdrop/VBoxContainer/{name}");
                 btn.AddThemeFontSizeOverride("font_size", 20);
@@ -47,12 +49,15 @@ namespace SurvivorGame.UI
             }
 
             GetNode<Button>("Backdrop/VBoxContainer/ResumeButton").Pressed    += Resume;
-            GetNode<Button>("Backdrop/VBoxContainer/InventoryButton").Pressed += OpenInventory;
             GetNode<Button>("Backdrop/VBoxContainer/MenuButton").Pressed      += OnMenu;
 
-            _inventoryHost = new SeatHost { Name = "Inventories", Theme = MenuStyle.Theme };
-            _backdrop.AddChild(_inventoryHost);
-            _inventoryHost.AllClosed += CloseInventory;
+            // Einstellungen: dasselbe Menü wie im Hauptmenü, hier als Overlay über dem pausierten Spiel
+            _settingsButton = new Button { Text = "Einstellungen", Name = "SettingsButton" };
+            _settingsButton.AddThemeFontSizeOverride("font_size", 20);
+            _settingsButton.MouseEntered += () => _settingsButton.GrabFocus();
+            _settingsButton.Pressed      += OpenSettings;
+            _mainBox.AddChild(_settingsButton);
+            _mainBox.MoveChild(_settingsButton, GetNode<Button>("Backdrop/VBoxContainer/MenuButton").GetIndex());
 
             // Hinweis bei getrenntem Controller (unter der Trennlinie)
             _padNotice = new Label { HorizontalAlignment = HorizontalAlignment.Center, Visible = false };
@@ -65,6 +70,25 @@ namespace SurvivorGame.UI
                 PlayerInputManager.Instance.PadConnectionChanged += OnPadConnectionChanged;
 
             BuildExitBox();
+        }
+
+        // ─── Einstellungen ───────────────────────────────────────────────
+
+        private Button             _settingsButton;
+        private Menus.OptionsMenu  _settings;
+
+        private void OpenSettings()
+        {
+            _settings = GD.Load<PackedScene>("res://Scenes/UI/OptionsMenu.tscn").Instantiate<Menus.OptionsMenu>();
+            _settings.ProcessMode = ProcessModeEnum.Always;
+            _settings.Closed = () =>
+            {
+                _settings = null;
+                _mainBox.Visible = true;
+                _settingsButton.GrabFocus();
+            };
+            _mainBox.Visible = false;
+            AddChild(_settings);
         }
 
         // ─── Verlassen: speichern? ───────────────────────────────────────
@@ -180,36 +204,24 @@ namespace SurvivorGame.UI
                 : "";
         }
 
-        // Spieler, der zuletzt im Pausenmenü eine Taste gedrückt hat (öffnet sein eigenes Inventar)
-        private int _lastInputSlot = -1;
-
-        public override void _Input(InputEvent @event)
-        {
-            if (!_backdrop.Visible) return;
-            bool press = @event is InputEventKey { Pressed: true } or InputEventJoypadButton { Pressed: true }
-                                 or InputEventMouseButton { Pressed: true };
-            if (press && PlayerInputManager.Instance != null)
-                _lastInputSlot = PlayerInputManager.Instance.GetSlotForEvent(@event);
-        }
-
         public override void _UnhandledInput(InputEvent @event)
         {
-            // ESC, Gamepad B oder Gamepad Start
+            // Öffnen: nur Start (Gamepad) oder Esc (Tastatur). Schließen zusätzlich mit B.
             bool startButton = @event is InputEventJoypadButton jb && jb.Pressed && jb.ButtonIndex == JoyButton.Start;
-            bool cancel      = @event.IsActionPressed("ui_cancel");
+            bool escape      = @event is InputEventKey { Pressed: true, Echo: false } k &&
+                               (k.Keycode == Key.Escape || k.PhysicalKeycode == Key.Escape);
+            bool cancel      = escape || @event.IsActionPressed("ui_cancel");
             if (!cancel && !startButton) return;
             if (PauseController.IsPausedFor(PauseController.GameOver)) return;
-            // Im Laden schließt ESC den Laden (MerchantUI), nicht das Pausenmenü öffnen
-            if (!_backdrop.Visible && PauseController.IsPausedFor(PauseController.Shop)) return;
+            if (_settings != null) return; // Einstellungen offen: die behandeln B/Esc selbst
+            if (!_backdrop.Visible)
+            {
+                if (!startButton && !escape) return; // B öffnet nichts
+                // Im Laden/Inventar schließt Esc das eigene Fenster, statt das Pausenmenü zu öffnen
+                if (PauseController.IsPausedFor(PauseController.Shop) || PauseController.IsPausedFor(PauseController.Inventory)) return;
+            }
 
             if (_exitBox.Visible && cancel)   CloseExitBox();        // B/ESC: zurück ins Pausenmenü
-            else if (_inventoryHost.Count > 0 && cancel)
-            {
-                // ESC: das Inventar des Tastaturspielers schließen (B schließt im SeatHost das eigene)
-                int slot = PlayerInputManager.Instance?.GetSlotForEvent(@event) ?? -1;
-                if (_inventoryHost.IsOpen(slot)) _inventoryHost.Close(slot);
-                else _inventoryHost.CloseAll();
-            }
             else if (_backdrop.Visible)       Resume();
             else                              Pause();
             GetViewport().SetInputAsHandled();
@@ -230,7 +242,6 @@ namespace SurvivorGame.UI
 
         private void Resume()
         {
-            if (_inventoryHost.Count > 0) _inventoryHost.CloseAll();
             _exitBox.Visible   = false;
             _backdrop.Visible  = false;
             PauseController.Release(this, PauseController.Menu);
@@ -264,27 +275,6 @@ namespace SurvivorGame.UI
                 if (FindFirstFocusable(child) is Control found) return found;
             }
             return null;
-        }
-
-        private void OpenInventory()
-        {
-            _mainBox.Visible = false;
-            // Jeder Spieler bekommt sein eigenes Inventar und bedient es gleichzeitig (wie beim Level-Up)
-            foreach (Node node in GetTree().GetNodesInGroup("player"))
-                if (node is Player p && IsInstanceValid(p))
-                {
-                    var inv = new InventoryPanel { Name = $"Inventory_P{p.PlayerIndex + 1}", Host = _inventoryHost };
-                    inv.Open(p);
-                    _inventoryHost.Open(p.PlayerIndex, inv, InventoryPanel.DesignSize, inv.Close);
-                }
-            if (_inventoryHost.Count == 0) _mainBox.Visible = true;
-        }
-
-        private void CloseInventory()
-        {
-            if (!_backdrop.Visible) return;
-            _mainBox.Visible = true;
-            GetNode<Button>("Backdrop/VBoxContainer/InventoryButton").GrabFocus();
         }
 
         private void OnMenu() => OpenExitBox();

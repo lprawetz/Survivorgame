@@ -31,6 +31,15 @@ namespace SurvivorGame.Abilities
         public EnemyBase       HomingTarget;
         public float           HomingTurn    = 0f;   // rad/s
         public bool            SpinVisual;
+        /// <summary>Element der Bending-Effekte (null = Element des Besitzers).</summary>
+        public DamageElement?  FxElement;
+
+        // Elementarbending: Das Element sammelt sich (Gather), die Form wächst in FormTime heran,
+        // zieht im Flug eine Spur und löst sich am Ende wieder auf (siehe ElementFx).
+        private const float FormTime = 0.14f;
+        private DamageElement _el;
+        private float   _trailTimer;
+        private Vector2 _lastPos;
 
         /// <summary>Eigene Bewegung: (Projektil, dt) → false = entfernen.</summary>
         public Func<SkillProjectile, float, bool> Mover;
@@ -50,12 +59,19 @@ namespace SurvivorGame.Abilities
             ZIndex = 3;
             if (Direction == Vector2.Zero) Direction = Vector2.Right;
             Direction = Direction.Normalized();
+
+            _el      = ElementFx.Resolve(FxElement, Owner);
+            _lastPos = GlobalPosition;
+            ElementFx.Gather(this, GlobalPosition, _el, Mathf.Max(18f, Radius * 2.5f), Mathf.Clamp((int)(Radius * 1.5f), 8, 18));
+            SelfModulate = new Color(1f, 1f, 1f, 0f);
         }
 
         public void Finish()
         {
             if (_done) return;
             _done = true;
+            if (IsInsideTree())
+                ElementFx.Dissolve(this, GlobalPosition, _el, Radius, Mathf.Clamp((int)(Radius * 1.2f), 8, 20), 60f + Radius * 3f);
             OnExpire?.Invoke(this);
             QueueFree();
         }
@@ -78,7 +94,22 @@ namespace SurvivorGame.Abilities
             }
 
             CheckHits();
+            UpdateBending(dt);
             QueueRedraw();
+        }
+
+        private void UpdateBending(float dt)
+        {
+            if (_done) return;
+            float form = Mathf.Clamp(Age / FormTime, 0f, 1f);
+            SelfModulate = new Color(1f, 1f, 1f, form);
+
+            Vector2 moved = GlobalPosition - _lastPos;
+            _lastPos = GlobalPosition;
+            _trailTimer -= dt;
+            if (_trailTimer > 0f || moved.LengthSquared() < 0.01f) return;
+            _trailTimer = 0.03f;
+            ElementFx.Trail(this, GlobalPosition, moved, _el, Radius);
         }
 
         private void Move(float dt)
@@ -145,7 +176,9 @@ namespace SurvivorGame.Abilities
         public override void _Draw()
         {
             float rot = SpinVisual ? Age * 12f : Direction.Angle();
-            DrawSetTransform(Vector2.Zero, rot, Vector2.One);
+            float t = Mathf.Clamp(Age / FormTime, 0f, 1f);
+            float grow = 0.35f + 0.65f * (1f - (1f - t) * (1f - t)); // Form wächst aus dem gesammelten Element heran
+            DrawSetTransform(Vector2.Zero, rot, Vector2.One * grow);
             float r = Radius;
             Color light = Color.Lerp(Colors.White, 0.55f);
 

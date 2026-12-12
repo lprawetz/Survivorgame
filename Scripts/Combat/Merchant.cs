@@ -5,7 +5,9 @@ using SurvivorGame.Equipment;
 namespace SurvivorGame.Combat
 {
     /// <summary>
-    /// Händler-NPC. Bietet immer einen Heiltrank, 1–3 Set-Teile seiner Kultur und ein Einzelstück (Schmuck/Gürtel) an.
+    /// Händler-NPC. Bietet immer einen Heiltrank, 1–2 Rüstungsteile ohne Set und ein Schmuckstück oder
+    /// einen Gürtel an, manchmal noch ein weiteres Teil. Set-Teile verkauft er nicht: die schmiedet man
+    /// beim Dorfschmied (oder findet sie sehr selten bei Bossen und Champions).
     /// Steht ein Spieler im Radius, öffnet seine Aktiv-Taste den Laden (MerchantUI).
     ///
     /// SZENEN-AUFBAU (Merchant.tscn):
@@ -34,25 +36,19 @@ namespace SurvivorGame.Combat
         private static readonly string[] Cultures =
             { "Berg/Erde", "Wasser", "Wind", "Tod", "Feuer", "Überregional" };
 
-        public enum OfferKind { SetPiece, HealthPotion, Item }
+        public enum OfferKind { HealthPotion, Item }
 
         public struct Offer
         {
             public OfferKind     Kind;
-            public string        SetId;
-            public EquipmentSlot Slot;
             public int           Price;
-            public string        ItemId;   // nur OfferKind.Item (Schmuck, Gürtel)
+            public string        ItemId;   // nur OfferKind.Item
 
             public string Describe()
             {
                 if (Kind == OfferKind.HealthPotion) return "Heiltrank (heilt 50 %)";
-                if (Kind == OfferKind.Item)
-                    return ItemCatalog.All.TryGetValue(ItemId ?? "", out var item)
-                        ? $"{item.Name} – {ItemCatalog.RarityName(item.Rarity)} ({item.DescribeBonuses()})" : ItemId;
-                string setName = EquipmentSetDatabase.All.TryGetValue(SetId, out var d) ? d.DisplayName : SetId;
-                var def = ItemCatalog.SetPiece(SetId, Slot);
-                return $"{EquipmentSetData.SlotName(Slot)} – {setName}" + (def != null ? $" ({def.DescribeBonuses()})" : "");
+                return ItemCatalog.All.TryGetValue(ItemId ?? "", out var item)
+                    ? $"{item.Name} – {ItemCatalog.RarityName(item.Rarity)} ({item.DescribeBonuses()})" : ItemId;
             }
         }
 
@@ -165,36 +161,28 @@ namespace SurvivorGame.Combat
             // Heiltrank gibt es immer, damit kein Händler leer ist
             Inventory.Add(new Offer { Kind = OfferKind.HealthPotion, Price = PotionPrice });
 
-            string setId = MatchSetToCulture(CultureName);
-            var slots = new List<EquipmentSlot>
+            // 1–2 Rüstungsteile (Kopf, Brust, Hände, Füße) und ein Schmuckstück oder Gürtel
+            int armor = _rng.RandiRange(1, 2);
+            for (int i = 0; i < armor; i++) AddItemOffer(Villages.VillageServices.GambleKind.Ruestung);
+            AddItemOffer(_rng.Randf() < 0.65f ? Villages.VillageServices.GambleKind.Schmuck : Villages.VillageServices.GambleKind.Guertel);
+            // Manchmal noch ein weiteres Teil beliebiger Art
+            if (_rng.Randf() < 0.35f)
             {
-                EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Hands, EquipmentSlot.Feet
-            };
-            int count = _rng.RandiRange(1, 3);
-
-            for (int i = 0; i < count && slots.Count > 0; i++)
-            {
-                int idx = _rng.RandiRange(0, slots.Count - 1);
-                Inventory.Add(new Offer
-                {
-                    Kind  = OfferKind.SetPiece,
-                    SetId = setId,
-                    Slot  = slots[idx],
-                    Price = _rng.RandiRange(100, 200)
-                });
-                slots.RemoveAt(idx);
+                var kinds = (Villages.VillageServices.GambleKind[])System.Enum.GetValues(typeof(Villages.VillageServices.GambleKind));
+                AddItemOffer(kinds[_rng.RandiRange(0, kinds.Length - 1)]);
             }
-
-            // Immer auch ein Einzelstück (Schmuck oder Gürtel) – so hat jeder Händler etwas Neues,
-            // selbst wenn man alle Set-Teile seiner Kultur schon besitzt
-            AddItemOffer();
         }
 
-        /// <summary>Ein zufälliges Schmuckstück oder ein Gürtel (Preis nach Seltenheit).</summary>
-        private void AddItemOffer()
+        /// <summary>Ein zufälliger Gegenstand dieser Art (nie ein Set-Teil, kein Teil doppelt). Preis nach Seltenheit.</summary>
+        private void AddItemOffer(Villages.VillageServices.GambleKind kind)
         {
-            var kind = _rng.Randf() < 0.65f ? Villages.VillageServices.GambleKind.Schmuck : Villages.VillageServices.GambleKind.Guertel;
-            var item = Villages.VillageServices.RollItem(kind);
+            ItemInstance item = null;
+            for (int tries = 0; tries < 6; tries++)
+            {
+                item = Villages.VillageServices.RollItem(kind);
+                if (item?.Def != null && !Inventory.Exists(o => o.ItemId == item.DefId)) break;
+                item = null;
+            }
             if (item?.Def == null) return;
             int basePrice = item.Def.Rarity switch { ItemRarity.Rare => 300, ItemRarity.Magic => 200, _ => 120 };
             Inventory.Add(new Offer
@@ -204,19 +192,9 @@ namespace SurvivorGame.Combat
             });
         }
 
-        private static string MatchSetToCulture(string culture) => culture switch
-        {
-            "Berg/Erde" => "Kharad",
-            "Wasser"    => "Spiegelsee",
-            "Wind"      => "Wind",
-            "Tod"       => "Asche",
-            "Feuer"     => "Koenigserbe",
-            _           => "Haendler"
-        };
-
         /// <summary>
         /// Versucht ein Angebot für einen Spieler zu kaufen. Gold wird vom Konto dieses
-        /// Spielers abgezogen. Set-Teile werden bei freiem Slot angelegt, sonst ins Inventar gelegt.
+        /// Spielers abgezogen. Gegenstände werden bei freiem Platz angelegt, sonst ins Inventar gelegt.
         /// </summary>
         public bool TryBuy(int offerIndex, ExperienceSystem economy, Player buyer)
         {
@@ -231,18 +209,8 @@ namespace SurvivorGame.Combat
                 return true; // Tränke bleiben im Sortiment
             }
 
-            if (offer.Kind == OfferKind.Item)
-            {
-                if (buyer.SetManager == null || !economy.SpendGold(buyer.PlayerIndex, offer.Price)) return false;
-                buyer.SetManager.AddItem(new ItemInstance(offer.ItemId));
-                Inventory.RemoveAt(offerIndex);
-                return true;
-            }
-
-            if (buyer.SetManager == null || buyer.SetManager.Owns(offer.SetId, offer.Slot)) return false;
-            if (!economy.SpendGold(buyer.PlayerIndex, offer.Price)) return false;
-
-            buyer.SetManager.AddPiece(offer.SetId, offer.Slot); // freier Slot: anlegen, sonst ins Inventar
+            if (buyer.SetManager == null || !economy.SpendGold(buyer.PlayerIndex, offer.Price)) return false;
+            buyer.SetManager.AddItem(new ItemInstance(offer.ItemId));
             Inventory.RemoveAt(offerIndex);
             return true;
         }

@@ -8,7 +8,7 @@ using SurvivorGame.Characters;
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Inventar im Pausenmenü, Diablo-Stil, in drei Spalten (passt in 1152 × 648):
+    /// Inventar (InventoryUI: Steuerkreuz oben / I), Diablo-Stil, in drei Spalten (passt in 1152 × 648):
     ///   - Links die Figur mit 8 Plätzen; belegten Platz wählen = ablegen. Darunter nur das aktive Set.
     ///   - Mitte der Rucksack (wählen = anlegen) und die Sets als kompakte Zeilen (wählen = ganzes Set anlegen).
     ///   - Rechts Attribute (mit ▲▼-Vorschau), Materialien und eine Detailkarte zum gewählten Element.
@@ -522,8 +522,19 @@ namespace SurvivorGame.UI
             };
             if (item == null)
             {
-                btn.Text = emptyText ?? "";
-                btn.AddThemeFontSizeOverride("font_size", 11);
+                // Eigenes Label statt Button-Text: die Innenränder des Buttons schnitten „Brust“/„Füße“ ab
+                var label = new Label
+                {
+                    Text                = emptyText ?? "",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment   = VerticalAlignment.Center,
+                    AutowrapMode        = TextServer.AutowrapMode.WordSmart, // „Ring rechts“ → zwei Zeilen
+                    MouseFilter         = Control.MouseFilterEnum.Ignore,
+                };
+                label.AddThemeFontSizeOverride("font_size", 11);
+                btn.AddChild(label);
+                label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+                label.OffsetLeft = 4; label.OffsetRight = -4;
                 btn.Modulate = new Color(1f, 1f, 1f, 0.55f);
                 return btn;
             }

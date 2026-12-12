@@ -4,24 +4,25 @@ using System.Collections.Generic;
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Kurze Einblendung beim Entdecken eines Ortes (Dorf, Legendäre Schmiede):
-    /// kleine Überschrift, großer Name, zwei Zierlinien, die von der Mitte aus wachsen.
+    /// Kurze Einblendung beim Entdecken eines Ortes (Dorf, Schmiede, Turm, Schatz) in der Bildschirmmitte:
+    /// kleine Überschrift, großer Name, zwei Zierlinien – dahinter eine kleine Effektanimation
+    /// (Lichtblitz, Druckwelle, sich drehende Strahlen, Funken) in der Farbe der Entdeckung.
     /// Mehrere Funde hintereinander werden nacheinander gezeigt.
-    /// Liegt im oberen Drittel, damit das Spielfeld um die Figuren frei bleibt.
     /// </summary>
     public partial class DiscoveryBanner : CanvasLayer
     {
-        private const float FadeIn = 0.45f, Hold = 2.6f, FadeOut = 0.9f;
+        private const float FadeIn = 0.35f, Hold = 2.3f, FadeOut = 0.8f;
 
         private static DiscoveryBanner _instance;
 
         private readonly Queue<(string Kicker, string Name, Color Color)> _queue = new();
-        private Control _root;
-        private Label   _kicker;
-        private Label   _name;
-        private Control _lines;
-        private float   _t = -1f;
-        private Color   _color = Colors.White;
+        private Control   _root;
+        private BannerFx  _fx;
+        private Label     _kicker;
+        private Label     _name;
+        private BannerLines _lines;
+        private float     _t = -1f;
+        private Color     _color = Colors.White;
 
         /// <summary>Einblendung anfordern (ohne Banner in der Szene passiert nichts).</summary>
         public static void Show(string kicker, string name, Color color)
@@ -38,10 +39,15 @@ namespace SurvivorGame.UI
             Layer = 40;
             ProcessMode = ProcessModeEnum.Always;
 
+            // Effekt füllt den ganzen Bildschirm (zeichnet um die Mitte), Text liegt darüber
+            _fx = new BannerFx { MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+            AddChild(_fx);
+            _fx.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+
             _root = new Control
             {
-                AnchorLeft = 0f, AnchorRight = 1f, AnchorTop = 0.16f, AnchorBottom = 0.16f,
-                OffsetTop = -10f, OffsetBottom = 80f,
+                AnchorLeft = 0f, AnchorRight = 1f, AnchorTop = 0.5f, AnchorBottom = 0.5f,
+                OffsetTop = -50f, OffsetBottom = 50f,
                 MouseFilter = Control.MouseFilterEnum.Ignore,
                 Modulate = new Color(1, 1, 1, 0),
             };
@@ -78,6 +84,7 @@ namespace SurvivorGame.UI
                 _name.Text   = name;
                 _color       = color;
                 _name.AddThemeColorOverride("font_color", color.Lerp(Colors.White, 0.35f));
+                _fx.Start(color);
                 _t = 0f;
             }
 
@@ -86,18 +93,138 @@ namespace SurvivorGame.UI
             float alpha = _t < FadeIn ? _t / FadeIn
                         : _t < FadeIn + Hold ? 1f
                         : 1f - (_t - FadeIn - Hold) / FadeOut;
-            _root.Modulate = new Color(1, 1, 1, Mathf.Clamp(alpha, 0f, 1f));
-            // Name gleitet leicht nach oben ein
-            _root.Position = new Vector2(0, 10f * (1f - Mathf.Clamp(_t / FadeIn, 0f, 1f)));
+            alpha = Mathf.Clamp(alpha, 0f, 1f);
+            _root.Modulate = new Color(1, 1, 1, alpha);
 
-            if (_lines is BannerLines bl)
+            // Kurzer „Stempel“: Text setzt etwas zu groß ein und federt auf Normalgröße zurück
+            float k = Mathf.Clamp(_t / FadeIn, 0f, 1f);
+            float s = 1f + 0.35f * Mathf.Pow(1f - k, 3f) - 0.06f * Mathf.Sin(k * Mathf.Pi);
+            _root.PivotOffset = _root.Size / 2f;
+            _root.Scale = new Vector2(s, s);
+
+            _fx.Time  = _t;
+            _fx.Alpha = alpha;
+            _fx.QueueRedraw();
+
+            _lines.Progress  = Mathf.Clamp(_t / (FadeIn + 0.6f), 0f, 1f);
+            _lines.LineColor = _color;
+            _lines.QueueRedraw();
+
+            if (_t >= total) { _t = -1f; _fx.Visible = false; }
+        }
+    }
+
+    /// <summary>
+    /// Effekt hinter dem Entdeckungs-Banner: dunkles Band für Lesbarkeit, Lichtblitz,
+    /// Druckwelle, langsam drehende Strahlen und nach außen fliegende Funken.
+    /// </summary>
+    public partial class BannerFx : Control
+    {
+        public float Time;
+        public float Alpha = 1f;
+        private Color _color = Colors.White;
+
+        private struct Spark { public float Angle, Speed, Size, Delay; }
+        private readonly List<Spark> _sparks = new();
+        private float _spin;
+        private static readonly Color Outline = new("1B051C");
+
+        private static GradientTexture2D _band;
+        private static GradientTexture2D BandTexture => _band ??= new GradientTexture2D
+        {
+            Width = 128, Height = 64,
+            Fill = GradientTexture2D.FillEnum.Radial,
+            FillFrom = new Vector2(0.5f, 0.5f),
+            FillTo = new Vector2(0.5f, 0f),
+            Gradient = new Gradient
             {
-                bl.Progress = Mathf.Clamp(_t / (FadeIn + 0.6f), 0f, 1f);
-                bl.LineColor = _color;
-                bl.QueueRedraw();
+                Offsets = new[] { 0f, 0.45f, 1f },
+                Colors  = new[] { new Color(0.02f, 0.05f, 0.07f, 0.66f), new Color(0.02f, 0.05f, 0.07f, 0.5f), new Color(0.02f, 0.05f, 0.07f, 0f) },
+            },
+        };
+
+        public void Start(Color color)
+        {
+            _color = color;
+            _sparks.Clear();
+            var rng = new RandomNumberGenerator();
+            int n = 18;
+            for (int i = 0; i < n; i++)
+                _sparks.Add(new Spark
+                {
+                    Angle = Mathf.Tau * i / n + rng.RandfRange(-0.15f, 0.15f),
+                    Speed = rng.RandfRange(120f, 260f),
+                    Size  = rng.RandfRange(2.5f, 5f),
+                    Delay = rng.RandfRange(0f, 0.15f),
+                });
+            _spin = rng.Randf() * Mathf.Tau;
+            Time = 0f;
+            Visible = true;
+        }
+
+        public override void _Draw()
+        {
+            Vector2 c = Size / 2f;
+            float t = Time;
+
+            // Dunkles Band, an den Enden ausgeblendet – Schrift bleibt über jedem Boden lesbar
+            // Weicher, elliptischer Schatten: Mitte dunkel, zu allen Rändern hin durchsichtig
+            DrawTextureRect(BandTexture, new Rect2(c.X - 420f, c.Y - 66f, 840f, 132f), false, new Color(1, 1, 1, Alpha));
+
+            // Sich langsam drehende Lichtstrahlen
+            float rayA = Mathf.Clamp(t / 0.3f, 0f, 1f) * Alpha * 0.22f;
+            if (rayA > 0.01f)
+            {
+                int rays = 10;
+                float rot = _spin + t * 0.35f;
+                float len = 150f + 30f * Mathf.Clamp(t / 0.5f, 0f, 1f);
+                for (int i = 0; i < rays; i++)
+                {
+                    float a = rot + Mathf.Tau * i / rays;
+                    float w = 0.09f;
+                    var p1 = c + Vector2.FromAngle(a - w) * len;
+                    var p2 = c + Vector2.FromAngle(a + w) * len;
+                    DrawPolygon(new[] { c, p1, p2 },
+                        new[] { new Color(_color, rayA), new Color(_color, 0f), new Color(_color, 0f) });
+                }
             }
 
-            if (_t >= total) _t = -1f;
+            // Lichtblitz am Anfang
+            float flash = 1f - Mathf.Clamp(t / 0.45f, 0f, 1f);
+            if (flash > 0f)
+            {
+                for (int i = 4; i >= 1; i--)
+                    DrawCircle(c, 26f * i * (1.2f - flash * 0.4f), new Color(_color.Lerp(Colors.White, 0.5f), 0.10f * flash));
+            }
+
+            // Druckwelle: zwei Ringe, die nach außen laufen und verblassen
+            for (int r = 0; r < 2; r++)
+            {
+                float rt = Mathf.Clamp((t - r * 0.14f) / 0.75f, 0f, 1f);
+                if (rt <= 0f || rt >= 1f) continue;
+                float ease = 1f - Mathf.Pow(1f - rt, 3f);
+                float radius = 30f + 230f * ease;
+                float a = (1f - rt) * 0.8f;
+                DrawArc(c, radius, 0f, Mathf.Tau, 64, new Color(Outline, a * 0.6f), 5f - 2f * rt);
+                DrawArc(c, radius, 0f, Mathf.Tau, 64, new Color(_color, a), 3f - 1.5f * rt);
+            }
+
+            // Funken: kleine Rauten fliegen nach außen, werden langsamer und verglimmen
+            foreach (var s in _sparks)
+            {
+                float st = t - s.Delay;
+                if (st <= 0f || st > 1.3f) continue;
+                float life = st / 1.3f;
+                float dist = 40f + s.Speed * (1f - Mathf.Exp(-st * 2.6f));
+                // Breiter als hoch verteilen, damit die Funken zum Band passen
+                var p = c + new Vector2(Mathf.Cos(s.Angle) * dist * 1.7f, Mathf.Sin(s.Angle) * dist * 0.75f);
+                float size = s.Size * (1f - life * 0.6f);
+                float a = Alpha * (1f - life);
+                var col = new Color(_color.Lerp(Colors.White, 0.4f * (1f - life)), a);
+                var d = new[] { p + new Vector2(0, -size), p + new Vector2(size, 0), p + new Vector2(0, size), p + new Vector2(-size, 0) };
+                DrawColoredPolygon(d, col);
+                DrawPolyline(new[] { d[0], d[1], d[2], d[3], d[0] }, new Color(Outline, a * 0.8f), 1f);
+            }
         }
     }
 

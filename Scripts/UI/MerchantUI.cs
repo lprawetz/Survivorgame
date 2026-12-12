@@ -246,12 +246,8 @@ namespace SurvivorGame.UI
 
         // ─── Angebote ─────────────────────────────────────────────────────
 
-        private static ItemInstance AsItem(Merchant.Offer o) => o.Kind switch
-        {
-            Merchant.OfferKind.SetPiece => new ItemInstance($"{o.SetId}_{o.Slot}"),
-            Merchant.OfferKind.Item     => new ItemInstance(o.ItemId),
-            _                           => null,
-        };
+        private static ItemInstance AsItem(Merchant.Offer o) =>
+            o.Kind == Merchant.OfferKind.Item ? new ItemInstance(o.ItemId) : null;
 
         private static string ShortName(Merchant.Offer o, ItemInstance item) => o.Kind switch
         {
@@ -276,29 +272,25 @@ namespace SurvivorGame.UI
                 int index = i;
                 var offer = Merchant.Inventory[i];
                 var item  = AsItem(offer);
-                bool owned = offer.Kind == Merchant.OfferKind.SetPiece && Buyer.SetManager != null && Buyer.SetManager.Owns(offer.SetId, offer.Slot);
                 bool cheap = gold >= offer.Price;
 
-                var btn = new Button { CustomMinimumSize = new Vector2(OfferWidth - 12, 40), ClipText = true };
-                ItemIcons.Attach(btn, offer.Kind switch
-                {
-                    Merchant.OfferKind.SetPiece => ItemIcons.ForPiece(offer.SetId, offer.Slot),
-                    Merchant.OfferKind.Item when item?.Def != null => ItemIcons.ForItem(item.Def),
-                    _ => ItemIcons.Potion,
-                });
-                var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                var btn = new Button { CustomMinimumSize = new Vector2(OfferWidth - 12, 46), ClipText = true };
+                ItemIcons.Attach(btn, item?.Def != null ? ItemIcons.ForItem(item.Def) : ItemIcons.Potion);
+                // Zwei Zeilen: Name oben, Preis darunter (lange Namen passen so ganz hinein)
+                var row = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
                 row.SetAnchorsPreset(LayoutPreset.FullRect);
                 row.OffsetLeft = 44; row.OffsetRight = -8;
+                row.AddThemeConstantOverride("separation", -2);
                 btn.AddChild(row);
-                var name = new Label { Text = ShortName(offer, item), SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center, ClipText = true, MouseFilter = MouseFilterEnum.Ignore };
+                var name = new Label { Text = ShortName(offer, item), ClipText = true, MouseFilter = MouseFilterEnum.Ignore };
                 name.AddThemeFontSizeOverride("font_size", 14);
                 if (item != null) name.AddThemeColorOverride("font_color", item.RarityColor);
                 row.AddChild(name);
-                var price = new Label { Text = owned ? "im Besitz" : $"{offer.Price} G", VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
-                price.AddThemeFontSizeOverride("font_size", 13);
-                price.AddThemeColorOverride("font_color", owned ? new Color(MenuStyle.TextNormal, 0.5f) : cheap ? GoldColor : ItemInfo.Worse);
+                var price = new Label { Text = $"{offer.Price} Gold", MouseFilter = MouseFilterEnum.Ignore };
+                price.AddThemeFontSizeOverride("font_size", 12);
+                price.AddThemeColorOverride("font_color", cheap ? GoldColor : ItemInfo.Worse);
                 row.AddChild(price);
-                if (owned || !cheap) btn.Modulate = new Color(1f, 1f, 1f, 0.6f);
+                if (!cheap) btn.Modulate = new Color(1f, 1f, 1f, 0.6f);
 
                 btn.Pressed      += () => Buy(index);
                 btn.FocusEntered += () => ShowDetail(index);
@@ -455,8 +447,6 @@ namespace SurvivorGame.UI
             var offer = Merchant.Inventory[offerIndex];
             string what = ShortName(offer, AsItem(offer));
             _lastIndex = offerIndex;
-            bool owned = offer.Kind == Merchant.OfferKind.SetPiece && Buyer.SetManager != null && Buyer.SetManager.Owns(offer.SetId, offer.Slot);
-            if (owned)                        { _status.Text = "Dieses Teil besitzt du schon."; return; }
             if (economy.GetGold(Buyer.PlayerIndex) < offer.Price) { _status.Text = $"Zu wenig Gold – dir fehlen {offer.Price - economy.GetGold(Buyer.PlayerIndex)}."; return; }
             if (offer.Kind == Merchant.OfferKind.HealthPotion && Buyer.CurrentHp >= Buyer.MaxHp) { _status.Text = "Du bist schon bei vollem Leben."; return; }
 
@@ -467,13 +457,13 @@ namespace SurvivorGame.UI
             else if (Buyer.SetManager != null && ItemWorn(offer))
                 _status.Text = $"Gekauft und angelegt: {what}";
             else
-                _status.Text = $"Gekauft: {what} – liegt im Inventar (im Pausenmenü anlegen).";
+                _status.Text = $"Gekauft: {what} – liegt im Inventar (Steuerkreuz oben / I zum Anlegen).";
             Ui.RefreshAll(); // Bestand ist für alle gleich
         }
 
         private bool ItemWorn(Merchant.Offer offer)
         {
-            string id = offer.Kind == Merchant.OfferKind.SetPiece ? $"{offer.SetId}_{offer.Slot}" : offer.ItemId;
+            string id = offer.ItemId;
             foreach (var w in Buyer.SetManager.Worn.Values) if (w?.DefId == id) return true;
             return false;
         }

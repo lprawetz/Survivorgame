@@ -16,6 +16,7 @@ namespace SurvivorGame.Core
         public const string LevelUp  = "level_up";
         public const string Menu     = "menu";
         public const string Shop     = "shop";
+        public const string Inventory = "inventory";
         public const string GameOver = "game_over";
         public const string Cutscene = "cutscene";
 
