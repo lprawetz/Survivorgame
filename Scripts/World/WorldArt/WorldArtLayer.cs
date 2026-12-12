@@ -1,0 +1,521 @@
+using Godot;
+using System.Collections.Generic;
+using SurvivorGame.Core;
+
+namespace SurvivorGame.WorldArt
+{
+    /// <summary>
+    /// Probe der neuen Weltgrafik im Stil der Stilprobe – vorerst nur für Wiese und Wald
+    /// (Option „Neue Weltgrafik“ in den Einstellungen). Läuft neben der alten Kachelwelt:
+    /// Kacheln anderer Biome bleiben unverändert sichtbar.
+    ///
+    ///   1. Boden    – ein Rechteck über dem sichtbaren Bereich mit Shader (Shaders/WorldGround.gdshader).
+    ///                 Die Biome der geladenen Chunks stehen in einer kleinen Textur um die Kamera
+    ///                 (1 Pixel je Kachel); der Shader malt daraus Rauschen, Pinselstriche, Grashalme
+    ///                 und Blumen in exakten Palettenfarben und verschiebt die Biomgrenzen weich.
+    ///   2. Objekte  – Bäume, Büsche und Felsen aus Assets/World/Objects (Tools/WorldArt/Export-WorldSprites.ps1),
+    ///                 je Chunk deterministisch aus dem Seed verteilt, y-sortiert mit den Figuren.
+    ///                 Stämme und Felsen haben Kollision (Ebene 6), Büsche nicht. Steht ein Spieler
+    ///                 hinter einem Baum, wird die Krone durchsichtig.
+    ///   3. Schatten – Schattenmasken auf einer Ebene über dem Boden; der Shader ersetzt jede Farbe
+    ///                 darunter durch ihre nächstdunklere Palettenfarbe (Shaders/PaletteShadow.gdshader).
+    /// </summary>
+    public partial class WorldArtLayer : Node2D
+    {
+        private const string ObjectDir   = "res://Assets/World/Objects/";
+        private const string GroundPath  = "res://Shaders/WorldGround.gdshader";
+        private const string ShadowPath  = "res://Shaders/PaletteShadow.gdshader";
+        private const string WindPath    = "res://Shaders/WindSway.gdshader";
+        private const int    BiomeSize   = 128;  // Kacheln je Seite der Biomtextur (128 × 64 px = 8192 px)
+        private const int    Recenter    = 16;   // ab so vielen Kacheln Abstand wird die Textur neu ausgerichtet
+        private const float  SortLift    = 40f;  // Spieler-Ursprung liegt mittig im Sprite, die Füße ~40 px tiefer
+        public  const uint   SolidLayer  = 1u << 5; // Physik-Ebene 6: Stämme und Felsen
+        private const float  PlaceCell   = 72f;
+
+        private sealed class ObjDef
+        {
+            public string Name, Kind;
+            public Texture2D Tex, Shadow;
+            public Vector2 Base, ShadowOffset, Size;
+            public float Radius;
+        }
+
+        private sealed class PlacedObj
+        {
+            public ObjDef   Def;
+            public Sprite2D Sprite;
+            public Vector2  Base;
+        }
+
+        private sealed class ChunkArt
+        {
+            public Node2D Objects, Shadows;
+            public readonly List<PlacedObj> Trees = new();
+        }
+
+        private MapGenerator _map;
+        private Node2D       _entities, _objRoot, _shadowRoot, _ground;
+        private ShaderMaterial _groundMat, _shadowMat, _windTree, _windBush;
+        private ImageTexture _biomeTex;
+        private byte[]       _biomeBuf;
+        private Vector2I     _biomeOrigin = new(int.MinValue, int.MinValue);
+        private bool         _biomeDirty = true;
+        private float        _biomeTimer;
+
+        private readonly List<ObjDef> _trees = new(), _bushes = new(), _rocks = new();
+        private readonly Dictionary<Vector2I, ChunkArt> _chunks = new();
+        private readonly Dictionary<Sprite2D, float> _faded = new();
+        private readonly HashSet<Sprite2D> _fadeNow = new();
+
+        // Lichtungen (z. B. um Händler): keine Bäume, Waldboden wird dort zur Wiese
+        public const float MerchantClearing = 150f;
+        private readonly List<Vector3> _clearings = new(); // x, y, Radius
+
+        /// <summary>Hängt die Probe an die Spielwelt, wenn sie in den Einstellungen aktiv ist.</summary>
+        public static void AttachIfEnabled(GameWorld world)
+        {
+            if (!GameplaySettings.NewWorldArt) return;
+            world.AddChild(new WorldArtLayer { Name = "WorldArt" });
+        }
+
+        public override void _Ready()
+        {
+            _map      = GameWorld.Instance?.Map;
+            _entities = GameWorld.Instance?.Entities;
+            if (_map == null || _entities == null || !LoadDefinitions())
+            {
+                GD.PushWarning("Neue Weltgrafik: Map oder Sprites fehlen – bleibe bei der alten Grafik.");
+                QueueFree();
+                return;
+            }
+
+            // 1. Boden (über der Kachelkarte, z −10)
+            _groundMat = new ShaderMaterial { Shader = GD.Load<Shader>(GroundPath) };
+            _ground = new Node2D { Name = "Ground", ZIndex = -9, ZAsRelative = false, Material = _groundMat, TextureFilter = TextureFilterEnum.Nearest };
+            _ground.Draw += DrawGround;
+            AddChild(_ground);
+            _biomeBuf = new byte[BiomeSize * BiomeSize * 4];
+            _biomeTex = ImageTexture.CreateFromImage(Image.CreateFromData(BiomeSize, BiomeSize, false, Image.Format.Rgba8, _biomeBuf));
+            _groundMat.SetShaderParameter("biome_tex", _biomeTex);
+            _groundMat.SetShaderParameter("biome_soft", _biomeTex);
+            _groundMat.SetShaderParameter("biome_size", (float)BiomeSize);
+            _groundMat.SetShaderParameter("tile_px", (float)_map.TileSizePx);
+
+            // 3. Schatten (über dem Boden, unter Dörfern und Figuren)
+            _shadowMat = new ShaderMaterial { Shader = GD.Load<Shader>(ShadowPath) };
+            PaletteShadow.Apply(_shadowMat);
+            _shadowRoot = new Node2D { Name = "Shadows", ZIndex = -8, ZAsRelative = false };
+
+            // Wind: Kronen wiegen sich (Bäume stärker, Büsche leicht), Felsen bleiben ohne
+            var wind = GD.Load<Shader>(WindPath);
+            _windTree = new ShaderMaterial { Shader = wind };
+            _windTree.SetShaderParameter("amplitude", 2.0f);
+            _windTree.SetShaderParameter("stiff", 0.40f);
+            _windBush = new ShaderMaterial { Shader = wind };
+            _windBush.SetShaderParameter("amplitude", 1.0f);
+            _windBush.SetShaderParameter("stiff", 0.15f);
+            _windBush.SetShaderParameter("speed", 1.7f);
+            AddChild(_shadowRoot);
+
+            // 2. Objekte: in den y-sortierten Entities, damit Figuren davor und dahinter laufen
+            _objRoot = new Node2D { Name = "WorldArtObjects", YSortEnabled = true };
+            _entities.AddChild(_objRoot);
+
+            _map.ChunkGenerated += OnChunkGenerated;
+            _map.ChunkUnloaded  += OnChunkUnloaded;
+            foreach (var c in new List<Vector2I>(_map.LoadedChunks)) BuildChunk(c);
+
+            // Spieler und Gegner stoßen an Stämme und Felsen (fliegende Bosse nicht)
+            _entities.ChildEnteredTree += EnableSolidCollision;
+            _entities.ChildEnteredTree += OnEntityAdded;
+            foreach (Node n in _entities.GetChildren()) { EnableSolidCollision(n); OnEntityAdded(n); }
+        }
+
+        public override void _ExitTree()
+        {
+            if (_map != null) { _map.ChunkGenerated -= OnChunkGenerated; _map.ChunkUnloaded -= OnChunkUnloaded; }
+            if (_entities != null && IsInstanceValid(_entities)) { _entities.ChildEnteredTree -= EnableSolidCollision; _entities.ChildEnteredTree -= OnEntityAdded; }
+            if (_objRoot != null && IsInstanceValid(_objRoot)) _objRoot.QueueFree();
+        }
+
+        private static void EnableSolidCollision(Node n)
+        {
+            if (n is Player p) p.CollisionMask |= SolidLayer;
+            else if (n is Combat.EnemyBase e && !e.IsBoss) e.CollisionMask |= SolidLayer;
+        }
+
+        // ─── Lichtungen ───────────────────────────────────────────────────
+
+        /// <summary>Ein Händler erscheint: um ihn herum bildet der Wald eine Lichtung.</summary>
+        private void OnEntityAdded(Node n)
+        {
+            if (n is Combat.Merchant m)
+                Callable.From(() => { if (IsInstanceValid(m)) AddClearing(m.GlobalPosition, MerchantClearing); }).CallDeferred();
+        }
+
+        private bool InClearing(Vector2 pos, float scale = 1f)
+        {
+            foreach (var c in _clearings)
+            {
+                float r = c.Z * scale;
+                if (new Vector2(c.X, c.Y).DistanceSquaredTo(pos) < r * r) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Lichtung anlegen: Betroffene Chunks werden neu aufgebaut (ohne Bäume im Kreis). Die alten
+        /// Objekte blenden kurz aus, damit vor den Augen des Spielers nichts „wegploppt“.
+        /// </summary>
+        public void AddClearing(Vector2 center, float radius)
+        {
+            foreach (var c in _clearings)
+                if (new Vector2(c.X, c.Y).DistanceSquaredTo(center) < 1f) return;
+            _clearings.Add(new Vector3(center.X, center.Y, radius));
+            _biomeDirty = true;
+            _biomeTimer = 0f;
+
+            float chunkPx = _map.ChunkSize * _map.TileSizePx;
+            float reach = radius + 80f; // Kronen ragen über den Fußpunkt hinaus
+            var c0 = new Vector2I(Mathf.FloorToInt((center.X - reach) / chunkPx), Mathf.FloorToInt((center.Y - reach) / chunkPx));
+            var c1 = new Vector2I(Mathf.FloorToInt((center.X + reach) / chunkPx), Mathf.FloorToInt((center.Y + reach) / chunkPx));
+            for (int cx = c0.X; cx <= c1.X; cx++)
+                for (int cy = c0.Y; cy <= c1.Y; cy++)
+                {
+                    var chunk = new Vector2I(cx, cy);
+                    if (!_chunks.TryGetValue(chunk, out var old)) continue;
+                    foreach (var tr in old.Trees) _faded.Remove(tr.Sprite);
+                    _chunks.Remove(chunk);
+                    old.Shadows.QueueFree();
+                    var solid = old.Objects.GetNodeOrNull("Solid");
+                    if (solid != null) solid.QueueFree();
+                    BuildChunk(chunk);
+                    // Alte Kopie ausblenden: Die neue liegt in der Sortierung darüber (Unverändertes sieht gleich aus, Entferntes verschwindet weich)
+                    var tween = old.Objects.CreateTween();
+                    tween.TweenProperty(old.Objects, "modulate:a", 0f, 0.6f);
+                    tween.TweenCallback(Callable.From(old.Objects.QueueFree));
+                }
+        }
+
+        public override void _Process(double delta)
+        {
+            UpdateBiomeTexture((float)delta);
+            _ground.QueueRedraw();
+            UpdateCanopies((float)delta);
+        }
+
+        // ─── 1. Boden ─────────────────────────────────────────────────────
+
+        private Rect2 VisibleWorldRect()
+        {
+            Transform2D inv = GetViewport().GetCanvasTransform().AffineInverse();
+            return inv * GetViewportRect();
+        }
+
+        private void DrawGround() => _ground.DrawRect(VisibleWorldRect().Grow(64f), Colors.White);
+
+        private void UpdateBiomeTexture(float dt)
+        {
+            Vector2 center = VisibleWorldRect().GetCenter();
+            var ct = new Vector2I(Mathf.FloorToInt(center.X / _map.TileSizePx), Mathf.FloorToInt(center.Y / _map.TileSizePx));
+            var wanted = ct - new Vector2I(BiomeSize / 2, BiomeSize / 2);
+            bool moved = Mathf.Abs(wanted.X - _biomeOrigin.X) > Recenter || Mathf.Abs(wanted.Y - _biomeOrigin.Y) > Recenter;
+            _biomeTimer -= dt;
+            if (!moved && !(_biomeDirty && _biomeTimer <= 0f)) return;
+            if (moved) _biomeOrigin = wanted;
+            _biomeDirty = false;
+            _biomeTimer = 0.2f;
+
+            System.Array.Clear(_biomeBuf, 0, _biomeBuf.Length);
+            int cs = _map.ChunkSize;
+            int c0x = Mathf.FloorToInt((float)_biomeOrigin.X / cs), c0y = Mathf.FloorToInt((float)_biomeOrigin.Y / cs);
+            int c1x = Mathf.FloorToInt((float)(_biomeOrigin.X + BiomeSize - 1) / cs), c1y = Mathf.FloorToInt((float)(_biomeOrigin.Y + BiomeSize - 1) / cs);
+            for (int cx = c0x; cx <= c1x; cx++)
+                for (int cy = c0y; cy <= c1y; cy++)
+                {
+                    var chunk = new Vector2I(cx, cy);
+                    if (!_map.IsChunkLoaded(chunk)) continue;
+                    byte[] data = _map.GetChunkBiomeData(chunk);
+                    if (data == null) continue;
+                    for (int ly = 0; ly < cs; ly++)
+                    {
+                        int ty = cy * cs + ly - _biomeOrigin.Y;
+                        if (ty < 0 || ty >= BiomeSize) continue;
+                        for (int lx = 0; lx < cs; lx++)
+                        {
+                            int tx = cx * cs + lx - _biomeOrigin.X;
+                            if (tx < 0 || tx >= BiomeSize) continue;
+                            var b = (BiomeType)data[ly * cs + lx];
+                            if (b == BiomeType.Forest && _clearings.Count > 0 &&
+                                InClearing(new Vector2((cx * cs + lx + 0.5f) * _map.TileSizePx, (cy * cs + ly + 0.5f) * _map.TileSizePx), 0.85f))
+                                b = BiomeType.Meadow;
+                            int i = (ty * BiomeSize + tx) * 4;
+                            if (b == BiomeType.Meadow) _biomeBuf[i] = 255;
+                            else if (b == BiomeType.Forest) _biomeBuf[i + 1] = 255;
+                            _biomeBuf[i + 3] = 255;
+                        }
+                    }
+                }
+            _biomeTex.Update(Image.CreateFromData(BiomeSize, BiomeSize, false, Image.Format.Rgba8, _biomeBuf));
+            _groundMat.SetShaderParameter("biome_origin", new Vector2(_biomeOrigin.X, _biomeOrigin.Y));
+        }
+
+        // ─── 2. Objekte ───────────────────────────────────────────────────
+
+        private bool LoadDefinitions()
+        {
+            string jsonPath = ObjectDir + "objects.json";
+            if (!FileAccess.FileExists(jsonPath)) return false;
+            var parsed = Json.ParseString(FileAccess.GetFileAsString(jsonPath));
+            if (parsed.VariantType != Variant.Type.Array) return false;
+
+            foreach (Variant v in parsed.AsGodotArray())
+            {
+                var d = v.AsGodotDictionary();
+                string name = d["name"].AsString();
+                var def = new ObjDef
+                {
+                    Name   = name,
+                    Kind   = d["kind"].AsString(),
+                    Tex    = LoadTexture(ObjectDir + name + ".png"),
+                    Shadow = d["shadow"].AsBool() ? LoadTexture(ObjectDir + name + "_shadow.png") : null,
+                    Base   = new Vector2(d["baseX"].AsSingle(), d["baseY"].AsSingle()),
+                    ShadowOffset = new Vector2(d["shX"].AsSingle(), d["shY"].AsSingle()),
+                    Size   = new Vector2(d["w"].AsSingle(), d["h"].AsSingle()),
+                    Radius = d["radius"].AsSingle(),
+                };
+                if (def.Tex == null) continue;
+                (def.Kind == "tree" ? _trees : def.Kind == "bush" ? _bushes : _rocks).Add(def);
+            }
+            return _trees.Count > 0;
+        }
+
+        /// <summary>Importierte Textur, sonst direkt aus der PNG (falls der Editor sie noch nicht importiert hat).</summary>
+        private static Texture2D LoadTexture(string path)
+        {
+            if (ResourceLoader.Exists(path)) return GD.Load<Texture2D>(path);
+            var img = Image.LoadFromFile(ProjectSettings.GlobalizePath(path));
+            return img == null || img.IsEmpty() ? null : ImageTexture.CreateFromImage(img);
+        }
+
+        private void OnChunkGenerated(Vector2I chunk)
+        {
+            _biomeDirty = true;
+            BuildChunk(chunk);
+        }
+
+        private void OnChunkUnloaded(Vector2I chunk)
+        {
+            _biomeDirty = true;
+            if (!_chunks.TryGetValue(chunk, out var art)) return;
+            foreach (var t in art.Trees) _faded.Remove(t.Sprite);
+            art.Objects.QueueFree();
+            art.Shadows.QueueFree();
+            _chunks.Remove(chunk);
+        }
+
+        private static bool IsNewArt(BiomeType b) => b is BiomeType.Meadow or BiomeType.Forest;
+
+        private void BuildChunk(Vector2I chunk)
+        {
+            if (_chunks.ContainsKey(chunk)) return;
+            byte[] data = _map.GetChunkBiomeData(chunk);
+            if (data == null) return;
+            bool any = false;
+            foreach (byte b in data) if (IsNewArt((BiomeType)b)) { any = true; break; }
+            if (!any) return;
+
+            int cs = _map.ChunkSize;
+            float tp = _map.TileSizePx, chunkPx = cs * tp;
+            var rng = new RandomNumberGenerator
+            {
+                Seed = (ulong)(uint)((chunk.X * 73856093) ^ (chunk.Y * 19349663) ^ (_map.Seed * 83492791) ^ 0x2B7E15)
+            };
+
+            var art = new ChunkArt
+            {
+                Objects = new Node2D { Name = $"C{chunk.X}_{chunk.Y}", YSortEnabled = true },
+                Shadows = new Node2D { Name = $"C{chunk.X}_{chunk.Y}" },
+            };
+            StaticBody2D body = null;
+            var taken = new List<Vector3>(); // x, y, Radius
+            var players = new List<Vector2>();
+            foreach (Node n in GetTree().GetNodesInGroup("player"))
+                if (n is Node2D p) players.Add(p.GlobalPosition);
+            if (GameState.Instance?.SpawnPosition is Vector2 sp) players.Add(sp);
+
+            var villages = Villages.VillageManager.Instance;
+            var forges   = GameWorld.Instance?.Forges;
+            var pois     = GameWorld.Instance?.Pois;
+            int cells = (int)(chunkPx / PlaceCell);
+            Vector2 origin = new Vector2(chunk.X, chunk.Y) * chunkPx;
+
+            for (int gy = 0; gy < cells; gy++)
+                for (int gx = 0; gx < cells; gx++)
+                {
+                    // Zufallszahlen immer gleich viele ziehen → gleiche Verteilung bei jedem Laden
+                    Vector2 pos = origin + new Vector2((gx + rng.Randf()) * PlaceCell, (gy + rng.Randf()) * PlaceCell);
+                    float r = rng.Randf();
+                    uint pick = rng.Randi();
+
+                    var tile = new Vector2I(Mathf.FloorToInt(pos.X / tp), Mathf.FloorToInt(pos.Y / tp));
+                    int lx = tile.X - chunk.X * cs, ly = tile.Y - chunk.Y * cs;
+                    if (lx < 0 || ly < 0 || lx >= cs || ly >= cs) continue;
+                    if (!IsNewArt((BiomeType)data[ly * cs + lx])) continue;
+
+                    // Weiche Biomgewichte aus der Umgebung: Bäume dünnen am Waldrand aus, Büsche säumen ihn
+                    int forestN = 0, meadowN = 0;
+                    for (int dy = -2; dy <= 2; dy++)
+                        for (int dx = -2; dx <= 2; dx++)
+                        {
+                            var b = _map.GetBiomeAtTile(tile + new Vector2I(dx, dy));
+                            if (b == BiomeType.Forest) forestN++;
+                            else if (b == BiomeType.Meadow) meadowN++;
+                        }
+                    float forest = forestN / 25f, meadow = meadowN / 25f, edge = 4f * forest * (1f - forest);
+                    float pTree = forest * 0.42f + meadow * 0.015f;
+                    float pBush = pTree + edge * 0.30f + meadow * 0.035f + forest * 0.08f;
+                    float pRock = pBush + 0.02f;
+
+                    List<ObjDef> pool; float rad;
+                    if (r < pTree)      { pool = _trees;  rad = 62f; }
+                    else if (r < pBush) { pool = _bushes; rad = 30f; }
+                    else if (r < pRock) { pool = _rocks;  rad = 26f; }
+                    else continue;
+                    if (pool.Count == 0) continue;
+
+                    // Frei halten: Spieler/Spawn, Dörfer, Legendäre Schmieden
+                    bool blocked = false;
+                    foreach (var p in players) if (p.DistanceSquaredTo(pos) < 200f * 200f) { blocked = true; break; }
+                    if (blocked) continue;
+                    if (villages != null && villages.IsVillageSite(pos, 140f)) continue;
+                    if (forges != null && forges.IsForgeSite(pos, 120f)) continue;
+                    if (pois != null && pois.IsPoiSite(pos, 50f)) continue;
+                    // Lichtung: innen frei, Büsche dürfen den Rand säumen
+                    if (_clearings.Count > 0 && InClearing(pos, pool == _trees ? 1f : pool == _bushes ? 0.75f : 0.6f)) continue;
+
+                    foreach (var q in taken)
+                    {
+                        float ddx = q.X - pos.X, ddy = (q.Y - pos.Y) * 1.4f, rr = rad + q.Z;
+                        if (ddx * ddx + ddy * ddy < rr * rr * 0.8f) { blocked = true; break; }
+                    }
+                    if (blocked) continue;
+                    taken.Add(new Vector3(pos.X, pos.Y, rad));
+
+                    ObjDef def = pool[(int)(pick % (uint)pool.Count)];
+                    var sprite = new Sprite2D
+                    {
+                        Texture       = def.Tex,
+                        Centered      = false,
+                        Position      = pos - new Vector2(0f, SortLift),
+                        Offset        = new Vector2(-def.Base.X, -def.Base.Y + SortLift), // nicht spiegeln: Licht kommt immer von oben links
+                        TextureFilter = TextureFilterEnum.Nearest,
+                        Material      = def.Kind == "tree" ? _windTree : def.Kind == "bush" ? _windBush : null,
+                    };
+                    art.Objects.AddChild(sprite);
+                    if (def.Kind == "tree") art.Trees.Add(new PlacedObj { Def = def, Sprite = sprite, Base = pos });
+
+                    if (def.Shadow != null)
+                        art.Shadows.AddChild(new Sprite2D
+                        {
+                            Texture       = def.Shadow,
+                            Centered      = false,
+                            Position      = pos + def.ShadowOffset,
+                            Material      = _shadowMat,
+                            TextureFilter = TextureFilterEnum.Nearest,
+                        });
+
+                    if (def.Radius > 0f)
+                    {
+                        body ??= new StaticBody2D { Name = "Solid", CollisionLayer = SolidLayer, CollisionMask = 0 };
+                        bool rock = def.Kind == "rock";
+                        body.AddChild(new CollisionShape2D
+                        {
+                            Shape    = new CircleShape2D { Radius = rock ? def.Radius * 0.75f : def.Radius },
+                            Position = pos - new Vector2(0f, rock ? def.Radius * 0.35f : 4f),
+                        });
+                    }
+                }
+
+            if (body != null) art.Objects.AddChild(body);
+            _objRoot.AddChild(art.Objects);
+            _shadowRoot.AddChild(art.Shadows);
+            _chunks[chunk] = art;
+        }
+
+        // Steht ein Spieler hinter einem Baum, wird die Krone durchsichtig (weich ein- und ausgeblendet)
+        private void UpdateCanopies(float dt)
+        {
+            _fadeNow.Clear();
+            foreach (Node n in GetTree().GetNodesInGroup("player"))
+            {
+                if (n is not Player pl) continue;
+                Vector2 p = pl.GlobalPosition;
+                Vector2I pc = _map.WorldToChunk(p);
+                for (int cx = -1; cx <= 1; cx++)
+                    for (int cy = -1; cy <= 1; cy++)
+                    {
+                        if (!_chunks.TryGetValue(pc + new Vector2I(cx, cy), out var art)) continue;
+                        foreach (var t in art.Trees)
+                        {
+                            float dx = p.X - t.Base.X, dy = p.Y - t.Base.Y;
+                            if (Mathf.Abs(dx) < t.Def.Size.X * 0.33f && dy < -SortLift && dy > -t.Def.Base.Y * 0.95f)
+                                _fadeNow.Add(t.Sprite);
+                        }
+                    }
+            }
+
+            foreach (var s in _fadeNow) if (!_faded.ContainsKey(s)) _faded[s] = 1f;
+            var done = new List<Sprite2D>();
+            foreach (var s in new List<Sprite2D>(_faded.Keys))
+            {
+                if (!IsInstanceValid(s)) { done.Add(s); continue; }
+                float target = _fadeNow.Contains(s) ? 0.45f : 1f;
+                float a = Mathf.MoveToward(_faded[s], target, dt * 3f);
+                _faded[s] = a;
+                s.Modulate = new Color(1f, 1f, 1f, a);
+                if (a >= 1f && target >= 1f) done.Add(s);
+            }
+            foreach (var s in done) _faded.Remove(s);
+        }
+    }
+
+    /// <summary>Paletten-Partner für den Schatten: jede Farbe → nächstdunklere Farbe ihrer Rampe.</summary>
+    public static class PaletteShadow
+    {
+        // Farbe, Schattenfarbe (Palette B, 65 Farben)
+        private static readonly string[] Pairs =
+        {
+            "1B051C:1B051C", "332039:1B051C", "4E415B:332039", "6A657D:4E415B", "9D8B7D:6A657D", "C9BCA7:9D8B7D", "FCF3D9:C9BCA7",
+            "023728:161F30", "03532F:023728", "116E25:03532F", "428116:116E25", "67940C:428116", "9DB033:67940C", "CFD26C:9DB033",
+            "393929:221810", "55543E:393929", "737058:55543E",
+            "161F30:1B051C", "2E3E53:161F30", "50667A:2E3E53",
+            "5F3029:221810", "814530:5F3029", "9F5F3A:814530", "BA8150:9F5F3A", "CFAB77:BA8150",
+            "A85B05:814530", "CA7F08:A85B05", "E7A203:CA7F08", "FDCA3A:E7A203", "FFEC95:FDCA3A",
+            "AD3202:8E0122", "CB5204:AD3202", "EA7105:CB5204", "FE9730:EA7105",
+            "58081B:1B051C", "8E0122:58081B", "C50520:8E0122", "F90C17:C50520", "FF9FA2:F90C17",
+            "BD776B:9F5F3A", "D79A85:BD776B", "EABCA2:D79A85", "F6DDC3:EABCA2",
+            "1C1E5D:1B051C", "1F348D:1C1E5D", "1A51BD:1F348D", "2279DC:1A51BD", "45A2EC:2279DC", "86CAF4:45A2EC",
+            "07697B:2E3E53", "03919D:07697B", "0DBBC0:03919D", "3DE2DD:0DBBC0", "A6F7EB:3DE2DD",
+            "7C97A3:50667A", "96B8C3:7C97A3", "B5D4DB:96B8C3", "D6EDEE:B5D4DB",
+            "250A3B:1B051C", "480B61:250A3B", "711883:480B61", "9B2F9D:711883", "C95BBA:9B2F9D", "EEA2D4:C95BBA",
+            "221810:1B051C",
+        };
+
+        public static void Apply(ShaderMaterial mat)
+        {
+            var src = new Vector3[Pairs.Length];
+            var dst = new Vector3[Pairs.Length];
+            for (int i = 0; i < Pairs.Length; i++)
+            {
+                string[] p = Pairs[i].Split(':');
+                Color a = new Color(p[0]), b = new Color(p[1]);
+                src[i] = new Vector3(a.R, a.G, a.B);
+                dst[i] = new Vector3(b.R, b.G, b.B);
+            }
+            mat.SetShaderParameter("pal_src", src);
+            mat.SetShaderParameter("pal_dst", dst);
+            mat.SetShaderParameter("pal_count", Pairs.Length);
+        }
+    }
+}

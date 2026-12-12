@@ -26,11 +26,6 @@ namespace SurvivorGame.UI
             public Label       TraitLabel;
             public ProgressBar TraitBar;   // z. B. Seelen bis zum nächsten Sturm
             public TextureRect[] SlotIcons; // getragene Set-Teile (Kopf, Brust, Hände, Füße)
-            public StyleBoxFlat  FrameBox;  // Glasbox des Feldes (blitzt bei „Set bereit" auf)
-            public Color         FrameBg;
-            public Color         FrameBorder;
-            public float         Flash;     // 1 → 0 während des Aufblitzens
-            public Color         FlashColor;
         }
 
         private readonly Dictionary<int, PlayerPanel> _panels = new();
@@ -84,8 +79,8 @@ namespace SurvivorGame.UI
             xp.LevelUp           += lvl => _levelLabel.Text = $"Lv. {lvl}";
             OnXpChanged(xp.CurrentXp, xp.XpRequired);
 
-            spawner.BossSpawned  += () => ShowMessage("Der Endboss ist erschienen!", 4f);
-            spawner.BossDefeated += () => ShowMessage("Endboss besiegt!", 4f);
+            spawner.BossSpawned  += () => ShowMessage("Skarnyx, die Gewitterschwinge, ist erschienen!", 4f);
+            spawner.BossDefeated += () => ShowMessage("Die Gewitterschwinge ist besiegt!", 4f);
         }
 
         public override void _Process(double delta)
@@ -105,7 +100,6 @@ namespace SurvivorGame.UI
             foreach (var panel in _panels.Values)
             {
                 UpdateSetLabel(panel);
-                UpdateFlash(panel, (float)delta);
                 var trait = panel.Player.Abilities?.Trait;
                 panel.TraitLabel.Text = trait?.StatusText ?? "";
                 UpdateTraitBar(panel.TraitBar, trait);
@@ -266,7 +260,6 @@ namespace SurvivorGame.UI
             {
                 Player = player, HpBar = bar, HpLabel = hpLabel, GoldLabel = goldLabel, SetLabel = setLabel,
                 AbilityLabel = abilityLabel, TraitLabel = traitLabel, TraitBar = traitBar, SlotIcons = slotIcons,
-                FrameBox = frameBox, FrameBg = frameBox.BgColor, FrameBorder = frameBox.BorderColor,
             };
             _panels[index] = panel;
 
@@ -277,15 +270,6 @@ namespace SurvivorGame.UI
             OnHpChanged(panel, player.CurrentHp, player.MaxHp);
             if (player.Abilities != null) player.Abilities.AbilitiesChanged += () => UpdateAbilityLabel(panel);
             UpdateAbilityLabel(panel);
-
-            // Set-Fähigkeit wieder bereit → Feld blitzt kurz in der Set-Farbe auf
-            if (player.SetManager != null)
-                player.SetManager.SetAbilityReady += () =>
-                {
-                    if (player.SetManager.ActiveSet == null) return;
-                    panel.Flash      = 1f;
-                    panel.FlashColor = player.SetManager.ActiveSet.Color;
-                };
         }
 
         // ─── Updates ──────────────────────────────────────────────────────
@@ -346,24 +330,7 @@ namespace SurvivorGame.UI
             }
             else
                 panel.SetLabel.Text = sm.WornPieces.Count > 0 ? $"Ausrüstung {sm.WornPieces.Count}/4" : "";
-            if (panel.Flash > 0f) labelColor = labelColor.Lerp(Colors.White, panel.Flash);
             panel.SetLabel.AddThemeColorOverride("font_color", labelColor);
-        }
-
-        private const float FlashDuration = 0.7f;
-
-        /// <summary>Kurzes Aufblitzen des Spielerfeldes (Hintergrund, Rand und Schein in der Set-Farbe).</summary>
-        private static void UpdateFlash(PlayerPanel panel, float delta)
-        {
-            if (panel.Flash <= 0f) return;
-            panel.Flash = Mathf.Max(0f, panel.Flash - delta / FlashDuration);
-            float f = panel.Flash * panel.Flash; // schnell hell, sanft ausklingen
-            var box = panel.FrameBox;
-            box.BgColor     = panel.FrameBg.Lerp(new Color(panel.FlashColor, 0.55f), f);
-            box.BorderColor = panel.FrameBorder.Lerp(panel.FlashColor, f);
-            box.BorderWidthTop = box.BorderWidthRight = box.BorderWidthBottom = f > 0.05f ? 1 : 0;
-            box.ShadowColor = new Color(panel.FlashColor, 0.6f * f);
-            box.ShadowSize  = Mathf.RoundToInt(16f * f);
         }
 
         private void UpdateBossBar()

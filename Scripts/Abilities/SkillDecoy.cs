@@ -43,6 +43,7 @@ namespace SurvivorGame.Abilities
         {
             Active.Add(this);
             ZIndex = 2;
+            TextureFilter = TextureFilterEnum.Nearest; // Pixel-Sprites scharf zeichnen
             _pulse = PulseInterval;
         }
 
@@ -65,9 +66,9 @@ namespace SurvivorGame.Abilities
             DrawCircle(new Vector2(0, 20), 16f, new Color(Color, 0.25f * fade));
             if (Texture != null)
             {
+                // Gleiche Größe wie die Spielfigur (Sprite2D zeichnet 1:1)
                 Vector2 size = Texture.GetSize();
-                float s = 64f / Mathf.Max(size.X, size.Y);
-                DrawTextureRect(Texture, new Rect2(-size * s / 2f, size * s), false, new Color(Color.Lerp(Colors.White, 0.4f), 0.55f * shimmer * fade));
+                DrawTextureRect(Texture, new Rect2(-size / 2f, size), false, new Color(Color.Lerp(Colors.White, 0.4f), 0.55f * shimmer * fade));
             }
             else
             {

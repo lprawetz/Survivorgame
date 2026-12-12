@@ -18,7 +18,7 @@ namespace SurvivorGame.Combat
     ///   Wasser + Wind   → Frost        fast eingefroren (90 % langsamer) für 1,5 s, Treffer +15 %
     ///   Erde + Wind     → Sandsturm    Druckwelle trifft Gegner in der Nähe und stößt sie weg
     ///   Tod + beliebig  → Verdammnis   6 s: stirbt der Gegner, gibt er 50 % mehr EP
-    ///                                  (und Morvane zusätzliche Seelen)
+    ///                                  (und Morvaine zusätzliche Seelen)
     ///
     /// Solo entstehen Reaktionen über die Set-Fähigkeiten (die ebenfalls Elemente haben),
     /// im Coop zwischen den Elementen der Mitspieler.

@@ -17,6 +17,8 @@ namespace SurvivorGame
     {
         [Export] public float ZoomDefault      { get; set; } = 1.0f;
         [Export] public float ZoomMin          { get; set; } = 0.4f;
+        /// <summary>Im Coop nie näher als dieser Zoom – auch wenn alle dicht beieinander stehen.</summary>
+        [Export] public float CoopZoomMax      { get; set; } = 0.75f;
         [Export] public float ZoomSpeed        { get; set; } = 2.0f;   // Zoom-Glättung
         [Export] public float CameraLerpSpeed  { get; set; } = 5.0f;   // Positions-Glättung
         [Export] public float ScreenMargin     { get; set; } = 160f;   // Rand um die Spieler (px)
@@ -129,7 +131,8 @@ namespace SurvivorGame
             Vector2 viewport = GetViewportRect().Size;
             float zx = viewport.X / (2f * extent.X + 2f * ScreenMargin);
             float zy = viewport.Y / (2f * extent.Y + 2f * ScreenMargin);
-            return Mathf.Clamp(Mathf.Min(zx, zy), ZoomMin, ZoomDefault);
+            float max = _players.Count > 1 ? Mathf.Min(ZoomDefault, CoopZoomMax) : ZoomDefault;
+            return Mathf.Clamp(Mathf.Min(zx, zy), ZoomMin, max);
         }
     }
 }

@@ -71,6 +71,8 @@ namespace SurvivorGame.UI.Menus
                 int  lives    = _save.GetExtraLives(id);
                 Texture2D portrait = unlocked && ResourceLoader.Exists(data.PortraitPath)
                     ? GD.Load<Texture2D>(data.PortraitPath) : null;
+                int memories = _save.GetMemories(id);
+                string heroId = id;
                 AddEntry(_heroGrid, new Vector2(156, 56),
                     unlocked ? id : "???",
                     unlocked, portrait, TombSite.ElementColor(data.Element),
@@ -80,12 +82,19 @@ namespace SurvivorGame.UI.Menus
                             ? (id == SaveSystem.MainCharacterId
                                 ? data.Role
                                 : $"{data.Role} · Extraleben: {lives}")
-                            : "Liegt in einem Grab der Helden und muss befreit werden."));
+                              + $"\nErinnerungen: {memories} · A / Klick öffnet den Skilltree"
+                            : "Liegt in einem Grab der Helden und muss befreit werden."),
+                    onPress: unlocked ? () =>
+                    {
+                        SkillTreeMenu.CharacterId = heroId;
+                        GetTree().ChangeSceneToFile("res://Scenes/UI/SkillTreeMenu.tscn");
+                    } : null);
             }
         }
 
         private void AddEntry(GridContainer grid, Vector2 size, string text, bool unlocked,
-                              Texture2D icon, Color accent, System.Action onSelect, bool pixelArt = false)
+                              Texture2D icon, Color accent, System.Action onSelect, bool pixelArt = false,
+                              System.Action onPress = null)
         {
             var btn = new Button
             {
@@ -126,7 +135,7 @@ namespace SurvivorGame.UI.Menus
                     btn.AddThemeColorOverride(state, new Color(0f, 0f, 0f, 0.7f));
             }
 
-            btn.Pressed      += onSelect;
+            btn.Pressed      += onPress ?? onSelect;
             btn.FocusEntered += onSelect;
             btn.MouseEntered += () => btn.GrabFocus();
             grid.AddChild(btn);

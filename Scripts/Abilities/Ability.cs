@@ -71,7 +71,20 @@ namespace SurvivorGame.Abilities
 
         protected Player         Owner   { get; private set; }
         protected AbilityManager Manager { get; private set; }
-        protected AbilityStats   S => GetStats(Level, Mastery);
+        /// <summary>Aktuelle Werte inkl. Skilltree-Boni des Besitzers.</summary>
+        protected AbilityStats   S
+        {
+            get
+            {
+                if (Owner == null) return GetStats(Level, Mastery);
+                var s = Owner.Tree.Apply(Id, GetStats(Level, Mastery));
+                if (FiresProjectiles && s.Count > 0f) s.Count += Owner.Stats.ExtraProjectiles; // Ausdauer: +1 je 15 Punkte
+                return s;
+            }
+        }
+
+        /// <summary>Feuert die Fähigkeit Geschosse ab, deren Anzahl in Count steht? Dann zählen die Zusatzgeschosse der Ausdauer.</summary>
+        public virtual bool FiresProjectiles => false;
 
         private float _cooldownLeft = 0.5f;
 
@@ -136,7 +149,12 @@ namespace SurvivorGame.Abilities
         {
             if (!Targeting.Valid(e) || Owner == null) return;
             float damage = Dmg(baseDamage);
-            if (GD.Randf() < Manager.CritChance + bonusCrit) damage *= 2f;
+            var tree = Owner.Tree;
+            bool crit = GD.Randf() < Manager.CritChance + bonusCrit;
+            if (crit) damage *= 2f + tree.Get("g:critdmg");
+            if (e.IsElite || e.IsBoss) damage *= 1f + tree.Get("g:elite");
+            if (!tree.IsEmpty) Progression.SkillTreeHooks.OnAbilityHit(this, Owner, e, damage, crit);
+            knockback *= Owner.Stats.KnockbackScale; // Stärke: mehr Rückstoß
             if (knockback > 0f)
             {
                 Vector2 origin = from ?? Pos;
@@ -171,7 +189,8 @@ namespace SurvivorGame.Abilities
             return zone;
         }
 
-        protected Vector2 MoveDir => Owner.LastMoveDirection == Vector2.Zero ? Vector2.Right : Owner.LastMoveDirection;
+        /// <summary>Richtung gerichteter Attacken: rechter Stick, sonst Laufrichtung.</summary>
+        protected Vector2 AimDir => Owner.AimDirection == Vector2.Zero ? Vector2.Right : Owner.AimDirection;
 
         protected static float Lv(int level, float baseValue, float perLevel) => baseValue + perLevel * (level - 1);
 

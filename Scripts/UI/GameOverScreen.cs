@@ -23,6 +23,7 @@ namespace SurvivorGame.UI
         private Label  _title;
         private Button _retryButton;
         private bool   _won;
+        private Label  _memories;
 
         public override void _Ready()
         {
@@ -40,6 +41,13 @@ namespace SurvivorGame.UI
             box.AddChild(divider);
             box.MoveChild(divider, _title.GetIndex() + 1);
             box.OffsetLeft -= 120f; box.OffsetRight += 120f; // Platz für den Sieg-Titel
+
+            // Verdiente Erinnerungen dieser Runde (Skilltree)
+            _memories = new Label { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _memories.AddThemeColorOverride("font_color", new Color(0.78f, 0.7f, 1f));
+            _memories.AddThemeFontSizeOverride("font_size", 17);
+            box.AddChild(_memories);
+            box.MoveChild(_memories, divider.GetIndex() + 1);
             foreach (var btn in new[] { _retryButton, GetNode<Button>("Backdrop/VBoxContainer/MenuButton") })
             {
                 btn.AddThemeFontSizeOverride("font_size", 20);
@@ -61,13 +69,27 @@ namespace SurvivorGame.UI
         private void ShowScreen(bool won)
         {
             _won               = won;
+            GameWorld.Instance?.EndSession(); // Spielstand verwerfen – nach einem Sieg darf man nur noch in dieser Sitzung weiterspielen
             _title.Text        = won ? "Sieg! Der Endboss ist besiegt." : "Game Over";
             _title.AddThemeColorOverride("font_shadow_color",
                 won ? new Color(MenuStyle.Accent, 0.55f) : new Color(0.85f, 0.2f, 0.2f, 0.5f));
             _retryButton.Text  = won ? "Weiterspielen" : "Neuer Versuch";
+            _memories.Text     = MemorySummary();
             _backdrop.Visible  = true;
             PauseController.Request(this, PauseController.GameOver);
             _retryButton.GrabFocus();
+        }
+
+        private string MemorySummary()
+        {
+            var tracker = Progression.MemoryTracker.Instance;
+            if (tracker == null) return "";
+            var parts = new System.Collections.Generic.List<string>();
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p)
+                    parts.Add($"{p.DisplayName}: +{tracker.EarnedBy(p.PlayerIndex)}");
+            parts.Sort();
+            return parts.Count == 0 ? "" : "Erinnerungen  ·  " + string.Join("   ", parts) + "\nIm Skilltree (Sammlung) ausgeben.";
         }
 
         private void OnRetry()
@@ -97,6 +119,8 @@ namespace SurvivorGame.UI
 
         private void OnMenu()
         {
+            // Verlassen beendet die Runde endgültig (auch nach einem Sieg) – kein Fortsetzen
+            GameWorld.Instance?.EndSession();
             PauseController.Reset(this);
             GetTree().ChangeSceneToFile("res://Scenes/UI/MainMenu.tscn");
         }

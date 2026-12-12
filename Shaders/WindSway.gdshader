@@ -1,0 +1,29 @@
+// Wind für Bäume und Büsche: Die Krone wiegt sich in ganzen Pixeln, der Stamm bleibt stehen.
+// Jede Pflanze hat ihre eigene Phase (aus der Weltposition), dazu langsame Böen.
+// Es werden nur Texturpixel verschoben – keine neuen Farben, die Palette bleibt exakt.
+shader_type canvas_item;
+
+uniform float amplitude = 2.0;     // max. Ausschlag oben in Pixeln
+uniform float stiff = 0.35;        // unterer Anteil der Höhe, der sich nicht bewegt (Stamm)
+uniform float speed = 1.3;
+uniform float margin_px = 3.0;     // so viel Rand hat die Textur links/rechts mindestens
+
+varying float phase;
+
+void vertex()
+{
+	vec2 world = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xy;
+	phase = world.x * 0.013 + world.y * 0.007;
+}
+
+void fragment()
+{
+	float h = 1.0 - UV.y;                                   // 0 unten, 1 oben
+	float k = clamp((h - stiff) / (1.0 - stiff), 0.0, 1.0);
+	k = k * k;                                              // oben stärker
+	float gust = 0.55 + 0.45 * sin(TIME * 0.31 + phase * 0.5) * sin(TIME * 0.17 + phase);
+	float sway = sin(TIME * speed + phase) * amplitude * gust * k;
+	float px = clamp(round(sway), -margin_px, margin_px);   // ganze Pixel
+	vec2 uv = UV - vec2(px * TEXTURE_PIXEL_SIZE.x, 0.0);
+	COLOR = texture(TEXTURE, uv) * COLOR;
+}

@@ -106,7 +106,7 @@ public static class PaletteGenerator
             new[] { .34, .44, .54 },
             new[] { .028, .034, .036 },
             new double[] { 110, 106, 102 }));
-        // Kühlgrau: gedämpftes Nachtblau-Grau (Schatten, Nacht, Vehyrs Umhang, Morvanes Friedhof)
+        // Kühlgrau: gedämpftes Nachtblau-Grau (Schatten, Nacht, Vehyrs Umhang, Morvaines Friedhof)
         Ramps.Add(new Ramp("Kuehlgrau",
             new[] { .24, .36, .50 },
             new[] { .035, .042, .042 },
@@ -296,7 +296,7 @@ public static class PaletteGenerator
         Hero(82, 104, e, 2, e, 1, e[3], a[3]);           // Rusk: Erde + Bernstein
         Hero(104, 82, w, 3, t, 2, h[3], w[5]);           // Thalira: Wasser
         Hero(70, 62, wi, 1, R("Kuehlgrau").Cols, 1, h[2], wi[3]);          // Vehyr: Wind (hell & blass)
-        Hero(92, 54, tod, 3, tod, 1, n[6], tod[5]);      // Morvane: Tod
+        Hero(92, 54, tod, 3, tod, 1, n[6], tod[5]);      // Morvaine: Tod
         // Rusks Bernstein-Risse
         P(81, 101, a[2]); P(82, 102, a[3]); P(83, 103, a[2]); P(82, 106, a[2]);
 

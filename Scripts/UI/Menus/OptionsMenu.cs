@@ -1,32 +1,68 @@
+using System;
+using System.Collections.Generic;
 using Godot;
 using SurvivorGame.Core;
 
 namespace SurvivorGame.UI.Menus
 {
     /// <summary>
-    /// Einstellungen (Lautstärken) im gemeinsamen Menü-Stil mit Obelisk-Hintergrund.
-    /// Die Beschriftungen zeigen den aktuellen Wert in Prozent. B/Escape = Zurück.
+    /// Einstellungen (Lautstärken, Anzeige) im gemeinsamen Menü-Stil mit Obelisk-Hintergrund.
+    /// Lautstärken sind sofort hörbar (Vorschau), Anzeige-Änderungen nur vorgemerkt.
+    /// „Übernehmen" wendet alles an und speichert; nach einer Anzeige-Änderung muss sie
+    /// binnen 10 s bestätigt werden, sonst wird zurückgesetzt. „Zurück" fragt bei
+    /// ungespeicherten Änderungen nach. B/Escape = Zurück bzw. Dialog abbrechen.
+    /// Kampf-Schalter (Gegner-Lebensbalken, Schadenszahlen) werden ebenfalls erst mit „Übernehmen" gespeichert.
+    /// Aufgeteilt in Tabs: Audio | Anzeige | Spiel (LB/RB bzw. Q/E wechseln).
     /// </summary>
     public partial class OptionsMenu : Control
     {
         private const string Box = "Panel/VBoxContainer/";
+        private const double ConfirmSeconds = 10.0;
 
-        private HSlider _masterVolumeSlider;
-        private HSlider _musicVolumeSlider;
-        private HSlider _sfxVolumeSlider;
-        private Button  _backButton;
+        private HSlider      _masterVolumeSlider;
+        private HSlider      _musicVolumeSlider;
+        private HSlider      _sfxVolumeSlider;
+        private OptionButton _modeButton;
+        private OptionButton _resButton;
+        private CheckButton  _healthBarsButton;
+        private CheckButton  _damageNumbersButton;
+        private CheckButton  _newWorldButton;
+        private Button       _backButton;
+        private Button       _applyButton;
+
+        // Gespeicherter Stand der Lautstärken (für „Verwerfen")
+        private double _savedMaster, _savedMusic, _savedSfx;
+
+        // Vorgemerkte Anzeige-Werte
+        private List<Vector2I> _sizes;
+        private bool     _pendingFullscreen;
+        private Vector2I _pendingSize;
+
+        // Offener Dialog (Bestätigung / Nachfrage)
+        private Control _dialog;
+        private Action  _dialogCancel;
+        private Label   _countdownLabel;
+        private double  _countdown;
 
         public override void _Ready()
         {
             _masterVolumeSlider = GetNode<HSlider>(Box + "MasterVolume");
             _musicVolumeSlider  = GetNode<HSlider>(Box + "MusicVolume");
             _sfxVolumeSlider    = GetNode<HSlider>(Box + "SFXVolume");
+            _modeButton         = GetNode<OptionButton>(Box + "ModeRow/WindowMode");
+            _resButton          = GetNode<OptionButton>(Box + "ResolutionRow/Resolution");
+            _healthBarsButton   = GetNode<CheckButton>(Box + "CombatRow/EnemyHealthBars");
+            _damageNumbersButton = GetNode<CheckButton>(Box + "CombatRow/DamageNumbers");
+
+            _newWorldButton = new CheckButton { Name = "NewWorldArt", Text = "Neue Weltgrafik (Probe: Wiese & Wald)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
             _backButton         = GetNode<Button>("BackButton");
+            _applyButton        = GetNode<Button>("ApplyButton");
 
             MenuStyle.Apply(this, MenuBackground.Layout.Dimmed);
             MenuStyle.StyleTitle(GetNode<Label>("Title"), 40);
 
-            // Werte setzen, bevor die Signale verbunden werden (kein unnötiges Speichern)
+            RememberAudio();
+            // Werte setzen, bevor die Signale verbunden werden
             _masterVolumeSlider.Value = AudioSettings.Master;
             _musicVolumeSlider.Value  = AudioSettings.Music;
             _sfxVolumeSlider.Value    = AudioSettings.Sfx;
@@ -35,34 +71,392 @@ namespace SurvivorGame.UI.Menus
             Bind(_musicVolumeSlider,  Box + "MusicVolumeLabel",  "Musik",            v => { AudioSettings.Music  = v; AudioSettings.Apply("Music",  v); });
             Bind(_sfxVolumeSlider,    Box + "SFXVolumeLabel",    "Effekte",          v => { AudioSettings.Sfx    = v; AudioSettings.Apply("SFX",    v); });
 
-            _backButton.Pressed      += OnBackPressed;
-            _backButton.MouseEntered += () => _backButton.GrabFocus();
-            _masterVolumeSlider.CallDeferred(Control.MethodName.GrabFocus); // Gamepad-Bedienung
+            SetupDisplay();
+            SetupCombat();
+            BuildTabs();
+
+            _backButton.Pressed       += OnBackPressed;
+            _backButton.MouseEntered  += () => _backButton.GrabFocus();
+            _applyButton.Pressed      += OnApplyPressed;
+            _applyButton.MouseEntered += () => { if (!_applyButton.Disabled) _applyButton.GrabFocus(); };
+            UpdateApplyButton();
+            _tabButtons[0].CallDeferred(Control.MethodName.GrabFocus); // Gamepad-Bedienung
+        }
+
+        // ───────────────────────── Tabs ─────────────────────────
+        // Audio | Anzeige | Spiel. Die Elemente aus der Szene werden in Seiten umgehängt.
+        // Wechsel per Klick, LB/RB (Gamepad) oder Q/E (Tastatur).
+
+        private readonly List<Button>        _tabButtons = new();
+        private readonly List<VBoxContainer> _pages      = new();
+        private int _tab;
+
+        private void BuildTabs()
+        {
+            var box   = GetNode<VBoxContainer>("Panel/VBoxContainer");
+            var panel = GetNode<PanelContainer>("Panel");
+            panel.OffsetLeft = -280f; panel.OffsetRight = 280f;
+            panel.OffsetTop  = -190f; panel.OffsetBottom = 200f;
+
+            var tabRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            tabRow.AddThemeConstantOverride("separation", 8);
+
+            VBoxContainer Page(string title)
+            {
+                var page = new VBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+                page.AddThemeConstantOverride("separation", 12);
+                int index = _pages.Count;
+                var tab = new Button { Text = title, ToggleMode = true, CustomMinimumSize = new Vector2(150, 0) };
+                tab.AddThemeFontSizeOverride("font_size", 18);
+                tab.Pressed      += () => ShowTab(index);
+                tab.MouseEntered += () => tab.GrabFocus();
+                tabRow.AddChild(tab);
+                _tabButtons.Add(tab);
+                _pages.Add(page);
+                return page;
+            }
+            void Move(Node n, Node to) { n.GetParent().RemoveChild(n); to.AddChild(n); }
+            Label Sub(string text)
+            {
+                var l = MenuStyle.Header(text, 15);
+                return l;
+            }
+
+            var audio = Page("Audio");
+            foreach (var n in new[] { "MasterVolumeLabel", "MasterVolume", "MusicVolumeLabel", "MusicVolume", "SFXVolumeLabel", "SFXVolume" })
+                Move(box.GetNode(n), audio);
+
+            var display = Page("Anzeige");
+            Move(box.GetNode("ModeRow"), display);
+            Move(box.GetNode("ResolutionRow"), display);
+
+            var game = Page("Spiel");
+            game.AddChild(Sub("Kampfanzeige"));
+            var combatRow = box.GetNode<HBoxContainer>("CombatRow");
+            Move(_healthBarsButton, game);
+            Move(_damageNumbersButton, game);
+            combatRow.QueueFree();
+            game.AddChild(Sub("Welt"));
+            game.AddChild(_newWorldButton);
+            var hint = new Label { Text = "Gilt ab der nächsten Runde.", AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            hint.AddThemeFontSizeOverride("font_size", 12);
+            hint.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.55f));
+            game.AddChild(hint);
+
+            // Alte Überschriften weg, Tabs + Seiten rein
+            foreach (var n in new[] { "AudioHeader", "DisplayHeader", "CombatHeader" })
+                box.GetNodeOrNull(n)?.QueueFree();
+            box.AddChild(tabRow);
+            box.AddChild(MenuStyle.Divider(480f));
+            foreach (var p in _pages) box.AddChild(p);
+            ShowTab(0);
+        }
+
+        private void ShowTab(int index)
+        {
+            _tab = Mathf.PosMod(index, _pages.Count);
+            for (int i = 0; i < _pages.Count; i++)
+            {
+                _pages[i].Visible = i == _tab;
+                _tabButtons[i].SetPressedNoSignal(i == _tab);
+            }
+        }
+
+        public override void _Input(InputEvent @event)
+        {
+            if (_dialog != null || _pages.Count == 0 || !@event.IsPressed() || @event.IsEcho()) return;
+            int dir = @event switch
+            {
+                InputEventJoypadButton { ButtonIndex: JoyButton.LeftShoulder }  => -1,
+                InputEventJoypadButton { ButtonIndex: JoyButton.RightShoulder } => 1,
+                InputEventKey { Keycode: Key.Q } => -1,
+                InputEventKey { Keycode: Key.E } => 1,
+                _ => 0,
+            };
+            if (dir == 0) return;
+            ShowTab(_tab + dir);
+            _tabButtons[_tab].GrabFocus();
+            GetViewport().SetInputAsHandled();
+        }
+
+        // ───────────────────────── Anzeige ─────────────────────────
+
+        private void SetupDisplay()
+        {
+            Window root = GetTree().Root;
+
+            _modeButton.AddItem("Fenster",  0);
+            _modeButton.AddItem("Vollbild", 1);
+
+            _sizes = DisplaySettings.AvailableSizes(root);
+            foreach (var s in _sizes) _resButton.AddItem($"{s.X} × {s.Y}");
+
+            ResetPendingDisplay();
+
+            _modeButton.ItemSelected += idx =>
+            {
+                _pendingFullscreen = idx == 1;
+                _resButton.Disabled = _pendingFullscreen; // im Vollbild gilt die Bildschirmauflösung
+                UpdateApplyButton();
+            };
+            _resButton.ItemSelected += idx =>
+            {
+                _pendingSize = _sizes[(int)idx];
+                UpdateApplyButton();
+            };
+
+            _modeButton.MouseEntered += () => _modeButton.GrabFocus();
+            _resButton.MouseEntered  += () => { if (!_resButton.Disabled) _resButton.GrabFocus(); };
+        }
+
+        /// <summary>Vorgemerkte Werte und Auswahllisten auf den aktuell aktiven Stand setzen.</summary>
+        private void ResetPendingDisplay()
+        {
+            _pendingFullscreen = DisplaySettings.Fullscreen;
+            _pendingSize = DisplaySettings.WindowSize.X > 0 ? DisplaySettings.WindowSize : GetTree().Root.Size;
+            if (!_sizes.Contains(_pendingSize)) _pendingSize = _sizes[^1];
+
+            _modeButton.Selected = _pendingFullscreen ? 1 : 0;
+            _resButton.Selected  = _sizes.IndexOf(_pendingSize);
+            _resButton.Disabled  = _pendingFullscreen;
+        }
+
+        private bool DisplayChanged()
+        {
+            if (_pendingFullscreen != DisplaySettings.Fullscreen) return true;
+            if (_pendingFullscreen) return false; // Fenstergröße spielt im Vollbild keine Rolle
+            Vector2I active = DisplaySettings.WindowSize.X > 0 ? DisplaySettings.WindowSize : GetTree().Root.Size;
+            return _pendingSize != active;
+        }
+
+        // ───────────────────────── Kampf ─────────────────────────
+
+        private void SetupCombat()
+        {
+            ResetCombat();
+            foreach (var b in new[] { _healthBarsButton, _damageNumbersButton, _newWorldButton })
+            {
+                b.Toggled      += _ => UpdateApplyButton();
+                b.MouseEntered += () => b.GrabFocus();
+            }
+        }
+
+        private void ResetCombat()
+        {
+            _healthBarsButton.SetPressedNoSignal(GameplaySettings.ShowEnemyHealthBars);
+            _damageNumbersButton.SetPressedNoSignal(GameplaySettings.ShowDamageNumbers);
+            _newWorldButton.SetPressedNoSignal(GameplaySettings.NewWorldArt);
+        }
+
+        private bool CombatChanged() =>
+            _healthBarsButton.ButtonPressed    != GameplaySettings.ShowEnemyHealthBars ||
+            _damageNumbersButton.ButtonPressed != GameplaySettings.ShowDamageNumbers ||
+            _newWorldButton.ButtonPressed      != GameplaySettings.NewWorldArt;
+
+        // ───────────────────────── Audio ─────────────────────────
+
+        private void RememberAudio()
+        {
+            _savedMaster = AudioSettings.Master;
+            _savedMusic  = AudioSettings.Music;
+            _savedSfx    = AudioSettings.Sfx;
+        }
+
+        private bool AudioChanged() =>
+            !Mathf.IsEqualApprox(_savedMaster, AudioSettings.Master) ||
+            !Mathf.IsEqualApprox(_savedMusic,  AudioSettings.Music)  ||
+            !Mathf.IsEqualApprox(_savedSfx,    AudioSettings.Sfx);
+
+        private void RevertAudio()
+        {
+            AudioSettings.Master = _savedMaster;
+            AudioSettings.Music  = _savedMusic;
+            AudioSettings.Sfx    = _savedSfx;
+            AudioSettings.ApplyAll();
         }
 
         /// <summary>Regler mit Beschriftung „Name  80 %" verbinden.</summary>
-        private void Bind(HSlider slider, string labelPath, string name, System.Action<double> apply)
+        private void Bind(HSlider slider, string labelPath, string name, Action<double> apply)
         {
             var label = GetNode<Label>(labelPath);
             void Show(double v) => label.Text = $"{name}  {Mathf.RoundToInt((float)v * 100f)} %";
             Show(slider.Value);
-            slider.ValueChanged += v => { apply(v); Show(v); };
+            slider.ValueChanged += v => { apply(v); Show(v); UpdateApplyButton(); };
             slider.MouseEntered += () => slider.GrabFocus();
         }
 
-        public override void _UnhandledInput(InputEvent @event)
+        // ───────────────────────── Übernehmen / Zurück ─────────────────────────
+
+        private bool HasChanges() => AudioChanged() || DisplayChanged() || CombatChanged();
+
+        private void UpdateApplyButton() => _applyButton.Disabled = !HasChanges();
+
+        private void OnApplyPressed() => ApplyChanges(null);
+
+        /// <summary>Alles übernehmen und speichern; <paramref name="then"/> läuft danach
+        /// (bei Anzeige-Änderung erst nach der Bestätigung).</summary>
+        private void ApplyChanges(Action then)
         {
-            if (@event.IsActionPressed("ui_cancel"))
+            AudioSettings.Save();
+            RememberAudio();
+
+            GameplaySettings.ShowEnemyHealthBars = _healthBarsButton.ButtonPressed;
+            GameplaySettings.ShowDamageNumbers   = _damageNumbersButton.ButtonPressed;
+            GameplaySettings.NewWorldArt         = _newWorldButton.ButtonPressed;
+            GameplaySettings.Save();
+
+            if (!DisplayChanged())
             {
-                GetViewport().SetInputAsHandled();
-                OnBackPressed();
+                UpdateApplyButton();
+                then?.Invoke();
+                return;
             }
+
+            Window root = GetTree().Root;
+            bool     oldFullscreen = DisplaySettings.Fullscreen;
+            Vector2I oldSize       = DisplaySettings.WindowSize.X > 0 ? DisplaySettings.WindowSize : root.Size;
+
+            DisplaySettings.Fullscreen = _pendingFullscreen;
+            DisplaySettings.WindowSize = _pendingSize;
+            DisplaySettings.Apply(root);
+
+            void Keep()
+            {
+                DisplaySettings.Save();
+                UpdateApplyButton();
+                then?.Invoke();
+            }
+            void Revert()
+            {
+                DisplaySettings.Fullscreen = oldFullscreen;
+                DisplaySettings.WindowSize = oldSize;
+                DisplaySettings.Apply(root);
+                ResetPendingDisplay();
+                UpdateApplyButton();
+            }
+
+            ShowDialog("Anzeige-Einstellungen beibehalten?",
+                ("Beibehalten", Keep), ("Zurücksetzen", Revert), countdown: true);
         }
 
         private void OnBackPressed()
         {
-            AudioSettings.Save();
-            GetTree().ChangeSceneToFile("res://Scenes/UI/MainMenu.tscn");
+            if (!HasChanges())
+            {
+                LeaveMenu();
+                return;
+            }
+            ShowDialog("Es gibt ungespeicherte Änderungen.",
+                ("Übernehmen", () => ApplyChanges(LeaveMenu)),
+                ("Verwerfen",  () => { RevertAudio(); LeaveMenu(); }));
+        }
+
+        private void LeaveMenu() => GetTree().ChangeSceneToFile("res://Scenes/UI/MainMenu.tscn");
+
+        // ───────────────────────── Dialog ─────────────────────────
+
+        /// <summary>Modaler Dialog mit zwei Knöpfen. Der zweite gilt auch für B/Escape
+        /// und – mit <paramref name="countdown"/> – für das Ablaufen der Zeit.</summary>
+        private void ShowDialog(string text, (string label, Action action) confirm,
+                                (string label, Action action) cancel, bool countdown = false)
+        {
+            CloseDialog();
+
+            var backdrop = new Panel { MouseFilter = MouseFilterEnum.Stop };
+            backdrop.SetAnchorsPreset(LayoutPreset.FullRect);
+            MenuStyle.StyleOverlay(backdrop, 0.6f);
+
+            var window = new PanelContainer();
+            window.AddThemeStyleboxOverride("panel", MenuStyle.WindowBox());
+            window.SetAnchorsPreset(LayoutPreset.Center);
+            window.GrowHorizontal = GrowDirection.Both;
+            window.GrowVertical   = GrowDirection.Both;
+            backdrop.AddChild(window);
+
+            var vbox = new VBoxContainer();
+            vbox.AddThemeConstantOverride("separation", 14);
+            window.AddChild(vbox);
+
+            var label = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center };
+            label.AddThemeFontSizeOverride("font_size", 20);
+            vbox.AddChild(label);
+
+            _countdownLabel = null;
+            if (countdown)
+            {
+                _countdown = ConfirmSeconds;
+                _countdownLabel = new Label { HorizontalAlignment = HorizontalAlignment.Center };
+                vbox.AddChild(_countdownLabel);
+                UpdateCountdownLabel();
+            }
+
+            var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            buttons.AddThemeConstantOverride("separation", 16);
+            vbox.AddChild(buttons);
+
+            Button MakeButton((string label, Action action) def)
+            {
+                var b = new Button { Text = def.label, CustomMinimumSize = new Vector2(160, 0) };
+                b.Pressed      += () => { CloseDialog(); def.action(); };
+                b.MouseEntered += () => b.GrabFocus();
+                buttons.AddChild(b);
+                return b;
+            }
+            var confirmButton = MakeButton(confirm);
+            MakeButton(cancel);
+
+            _dialogCancel = cancel.action;
+            _dialog = backdrop;
+            AddChild(backdrop);
+            confirmButton.CallDeferred(Control.MethodName.GrabFocus);
+        }
+
+        private void CloseDialog()
+        {
+            _dialog?.QueueFree();
+            _dialog         = null;
+            _dialogCancel   = null;
+            _countdownLabel = null;
+            // Fokus zurück ins Menü (Gamepad), sonst hängt er am gelöschten Dialog-Knopf
+            Callable.From(() =>
+            {
+                if (_dialog != null || !IsInsideTree()) return;
+                (_applyButton.Disabled ? _backButton : _applyButton).GrabFocus();
+            }).CallDeferred();
+        }
+
+        private void UpdateCountdownLabel() =>
+            _countdownLabel.Text = $"Zurücksetzen in {Mathf.CeilToInt(_countdown)} s";
+
+        public override void _Process(double delta)
+        {
+            if (_countdownLabel == null) return;
+            _countdown -= delta;
+            if (_countdown <= 0)
+            {
+                var cancel = _dialogCancel;
+                CloseDialog();
+                cancel?.Invoke();
+                return;
+            }
+            UpdateCountdownLabel();
+        }
+
+        public override void _UnhandledInput(InputEvent @event)
+        {
+            if (!@event.IsActionPressed("ui_cancel")) return;
+            GetViewport().SetInputAsHandled();
+
+            if (_dialog != null)
+            {
+                var cancel = _dialogCancel;
+                CloseDialog();
+                cancel?.Invoke();
+            }
+            else
+            {
+                OnBackPressed();
+            }
         }
     }
 }

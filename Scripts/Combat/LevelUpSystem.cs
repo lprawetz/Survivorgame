@@ -5,7 +5,7 @@ using SurvivorGame.Characters;
 
 namespace SurvivorGame.Combat
 {
-    public enum OfferKind { LearnAbility, UpgradeAbility, MasteryChoice, ReplaceSlot, Attribute, Back, AttributesInstead }
+    public enum OfferKind { LearnAbility, UpgradeAbility, MasteryChoice, ReplaceSlot, Attribute, Back, AttributesInstead, Reroll }
 
     /// <summary>Eine Karte in der Level-Up-Auswahl.</summary>
     public class LevelUpOffer
@@ -14,6 +14,7 @@ namespace SurvivorGame.Combat
         public string        Tag;          // z. B. „NEU", „Stufe 2 → 3", „Attribut"
         public string        Title;
         public string        Description;
+        public string        Summary;      // Was die Fähigkeit grundsätzlich macht (Karte zeigt es immer an)
         public Ability       Ability;
         public int           Slot    = -1;
         public int           Variant;      // Meisterschaft 1/2
@@ -23,21 +24,30 @@ namespace SurvivorGame.Combat
     /// <summary>
     /// Verwaltet die Auswahl beim Level-Up.
     ///
-    /// Jeder Spieler wählt separat (Warteschlange, reihum). Abwechselnd:
+    /// Jeder Spieler hat eine eigene Warteschlange; alle wählen gleichzeitig. Abwechselnd:
     ///   - gerade Stufe   → Fähigkeit: neue lernen (freier Platz) bzw. eine alte ersetzen,
     ///                      oder eine vorhandene aufwerten. Bei vollen Plätzen ist immer
     ///                      mindestens eine Aufwertung dabei (sofern möglich).
-    ///   - ungerade Stufe → Attribut (+2, Ausdauer +1), gewichtet nach Charakter.
+    ///   - ungerade Stufe → Attribut (+4, Ausdauer +2), gewichtet nach Charakter.
+    ///
+    /// Eine Aufwertung hebt eine Fähigkeit um UpgradeSteps (2) Stufen; erreicht sie dabei Stufe 8,
+    /// folgt direkt die Meisterschaftswahl.
     ///
     /// Ersetzen: Die neue Fähigkeit übernimmt Stufe und – falls vorhanden – den Rang der
     /// Meisterschaft der alten (die Variante wird dann neu gewählt). Stufe 7 → 8 öffnet die
     /// Meisterschaftswahl (eine von zwei Varianten).
+    ///
+    /// Checkbox „Volle Plätze: direkt Attribute" (pro Spieler, Core.GameplaySettings): Sind alle
+    /// Plätze belegt, zeigt eine Fähigkeitenwahl gleich die Attribute (wie „Stattdessen Attribut
+    /// steigern"); „Doch Fähigkeit wählen" führt zurück.
     /// </summary>
     public partial class LevelUpSystem : Node
     {
         /// <summary>Neue Optionen für einen Spieler liegen bereit (UI zeigt sie an).</summary>
         [Signal] public delegate void SkillOptionsReadyEventHandler(int playerIndex);
-        /// <summary>Warteschlange leer – Spiel kann weiterlaufen.</summary>
+        /// <summary>Dieser Spieler hat alle seine Auswahlen getroffen (andere wählen evtl. noch).</summary>
+        [Signal] public delegate void PlayerDoneEventHandler(int playerIndex);
+        /// <summary>Alle Warteschlangen leer – Spiel kann weiterlaufen.</summary>
         [Signal] public delegate void SelectionFinishedEventHandler();
 
         private enum PendingKind { AbilityPick, AttributePick, Mastery, Replace }
@@ -48,16 +58,57 @@ namespace SurvivorGame.Combat
             public PendingKind        Kind;
             public Ability            Ability;     // Meisterschaft / zu lernende Fähigkeit beim Ersetzen
             public List<LevelUpOffer> Saved;       // Angebote, zu denen „Zurück" führt
+            public List<LevelUpOffer> SavedAttr;   // einmal gewürfelte Attribut-Karten dieses Level-Ups (bleiben beim Hin- und Herwechseln)
         }
 
-        public List<LevelUpOffer> CurrentOptions { get; } = new();
-        public string Title { get; private set; } = "";
-        public int  CurrentPlayerIndex { get; private set; } = -1;
-        public bool IsSelecting => CurrentPlayerIndex >= 0;
+        /// <summary>Auswahl-Zustand eines Spielers. Alle Spieler wählen gleichzeitig.</summary>
+        private class Seat
+        {
+            public int PlayerIndex;
+            public readonly List<Pending>      Queue   = new();
+            public readonly List<LevelUpOffer> Options = new();
+            public Pending Current;
+            public string  Title = "";
+        }
 
-        private readonly List<Pending> _pending = new();
-        private Pending _current;
+        /// <summary>Stufen pro Aufwertung. 2, weil es nur noch ~30 statt ~100 Level-Ups pro Runde gibt.</summary>
+        public const int UpgradeSteps = 2;
+
+        private readonly SortedDictionary<int, Seat> _seats = new();
+        private Seat _seat; // Spieler, für den gerade Angebote gebaut bzw. angewendet werden
+
+        // Intern: Angebote/Titel des gerade bearbeiteten Spielers
+        private List<LevelUpOffer> CurrentOptions => _seat.Options;
+        private string Title { set => _seat.Title = value; }
+        private Pending _current => _seat.Current;
+
         private readonly RandomNumberGenerator _rng = new();
+
+        // ─── Öffentliche Abfragen (UI) ────────────────────────────────────
+
+        /// <summary>Wählt irgendein Spieler gerade?</summary>
+        public bool IsSelecting
+        {
+            get { foreach (var s in _seats.Values) if (s.Current != null) return true; return false; }
+        }
+
+        public bool IsSelectingFor(int playerIndex) => _seats.TryGetValue(playerIndex, out var s) && s.Current != null;
+
+        /// <summary>Spieler, die gerade eine offene Auswahl haben (aufsteigend).</summary>
+        public List<int> SelectingPlayers()
+        {
+            var list = new List<int>();
+            foreach (var s in _seats.Values) if (s.Current != null) list.Add(s.PlayerIndex);
+            return list;
+        }
+
+        public IReadOnlyList<LevelUpOffer> OptionsFor(int playerIndex) =>
+            _seats.TryGetValue(playerIndex, out var s) ? s.Options : new List<LevelUpOffer>();
+
+        public string TitleFor(int playerIndex) => _seats.TryGetValue(playerIndex, out var s) ? s.Title : "";
+
+        /// <summary>Wie viele Auswahlen nach der aktuellen noch warten.</summary>
+        public int QueuedFor(int playerIndex) => _seats.TryGetValue(playerIndex, out var s) ? s.Queue.Count : 0;
 
         public override void _Ready()
         {
@@ -65,53 +116,151 @@ namespace SurvivorGame.Combat
             AddToGroup("level_up_system");
         }
 
+        private Seat SeatFor(int playerIndex)
+        {
+            if (!_seats.TryGetValue(playerIndex, out var s)) _seats[playerIndex] = s = new Seat { PlayerIndex = playerIndex };
+            return s;
+        }
+
         /// <summary>Wird mit ExperienceSystem.LevelUp verbunden.</summary>
         public void OnPlayerLevelUp(int newLevel)
         {
-            var players = new List<Player>();
-            foreach (Node node in GetTree().GetNodesInGroup("player"))
-                if (node is Player p) players.Add(p);
-            players.Sort((a, b) => a.PlayerIndex.CompareTo(b.PlayerIndex));
-
             var kind = newLevel % 2 == 0 ? PendingKind.AbilityPick : PendingKind.AttributePick;
-            foreach (var p in players)
-                _pending.Add(new Pending { PlayerIndex = p.PlayerIndex, Kind = kind });
-
-            if (!IsSelecting)
-                ShowNext();
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p) SeatFor(p.PlayerIndex).Queue.Add(new Pending { PlayerIndex = p.PlayerIndex, Kind = kind });
+            foreach (var s in new List<Seat>(_seats.Values))
+                if (s.Current == null) ShowNext(s);
         }
 
-        private void ShowNext()
+        private void ShowNext(Seat seat)
         {
-            CurrentOptions.Clear();
-            CurrentPlayerIndex = -1;
-            _current = null;
+            _seat = seat;
+            seat.Options.Clear();
+            seat.Current = null;
 
-            while (_pending.Count > 0)
+            while (seat.Queue.Count > 0)
             {
-                var entry = _pending[0];
-                _pending.RemoveAt(0);
+                var entry = seat.Queue[0];
+                seat.Queue.RemoveAt(0);
                 var player = FindPlayer(entry.PlayerIndex);
                 if (player == null) continue;
 
                 BuildOffers(player, entry);
-                if (CurrentOptions.Count == 0) continue;
+                if (seat.Options.Count == 0) continue;
 
-                _current = entry;
-                CurrentPlayerIndex = entry.PlayerIndex;
+                seat.Current = entry;
                 EmitSignal(SignalName.SkillOptionsReady, entry.PlayerIndex);
                 return;
             }
 
-            EmitSignal(SignalName.SelectionFinished);
+            EmitSignal(SignalName.PlayerDone, seat.PlayerIndex);
+            if (!IsSelecting) EmitSignal(SignalName.SelectionFinished);
         }
 
-        /// <summary>Folgeauswahl direkt als nächstes zeigen (vor anderen Spielern).</summary>
-        private void PushFront(Pending p) => _pending.Insert(0, p);
+        // ─── Spielstand ───────────────────────────────────────────────────
 
+        /// <summary>
+        /// Offene Auswahlen (inkl. der gerade angezeigten) für den Spielstand. Zwischenschritte
+        /// werden auf ihren Ursprung zurückgeführt: Ersetzen bzw. „Stattdessen Attribut" →
+        /// erneute Fähigkeitenwahl; Meisterschaft bleibt Meisterschaft der jeweiligen Fähigkeit.
+        /// </summary>
+        public Godot.Collections.Array CaptureState()
+        {
+            var list = new Godot.Collections.Array();
+            var all  = new List<Pending>();
+            foreach (var s in _seats.Values)
+            {
+                if (s.Current != null) all.Add(s.Current);
+                all.AddRange(s.Queue);
+            }
+            foreach (var p in all)
+            {
+                string kind = p.Kind switch
+                {
+                    PendingKind.Mastery       => "mastery",
+                    PendingKind.AttributePick => p.Saved != null ? "ability" : "attribute",
+                    _                         => "ability",
+                };
+                list.Add(new Godot.Collections.Dictionary
+                {
+                    ["player"] = p.PlayerIndex, ["kind"] = kind, ["ability"] = p.Ability?.Id ?? "",
+                });
+            }
+            return list;
+        }
+
+        /// <summary>Gespeicherte Auswahlen wieder einreihen und anzeigen.</summary>
+        public void RestoreState(Godot.Collections.Array list)
+        {
+            foreach (var v in list)
+            {
+                var d = v.AsGodotDictionary();
+                int index = Core.SessionSave.Int(d, "player");
+                var entry = new Pending { PlayerIndex = index };
+                switch (Core.SessionSave.Str(d, "kind"))
+                {
+                    case "attribute": entry.Kind = PendingKind.AttributePick; break;
+                    case "mastery":
+                    {
+                        string id = Core.SessionSave.Str(d, "ability");
+                        var player = FindPlayer(index);
+                        Ability owned = null;
+                        if (player?.Abilities != null)
+                            foreach (var a in player.Abilities.Slots) if (a?.Id == id) owned = a;
+                        if (owned == null) continue;
+                        entry.Kind = PendingKind.Mastery;
+                        entry.Ability = owned;
+                        break;
+                    }
+                    default: entry.Kind = PendingKind.AbilityPick; break;
+                }
+                SeatFor(index).Queue.Add(entry);
+            }
+            foreach (var s in new List<Seat>(_seats.Values))
+                if (s.Current == null && s.Queue.Count > 0) ShowNext(s);
+        }
+
+        /// <summary>Folgeauswahl dieses Spielers direkt als nächstes zeigen.</summary>
+        private void PushFront(Pending p) => SeatFor(p.PlayerIndex).Queue.Insert(0, p);
         // ─── Angebote ─────────────────────────────────────────────────────
 
+        // ─── Neu würfeln (gegen Gold, wird pro Spieler und Runde teurer) ───
+
+        public const int RerollBaseCost = 40;
+        private readonly Dictionary<int, int> _rerolls = new();
+
+        /// <summary>Kosten des nächsten Würfelns. Skilltree „Glückspilz“: die ersten N sind kostenlos.</summary>
+        public int RerollCost(int playerIndex)
+        {
+            int n    = _rerolls.TryGetValue(playerIndex, out int r) ? r : 0;
+            int free = Mathf.RoundToInt(FindPlayer(playerIndex)?.Tree.Get("g:reroll") ?? 0f);
+            int k = n - free; // 40, 90, 160, 250, … Gold
+            return n < free ? 0 : RerollBaseCost * (1 + k) + 10 * k * k;
+        }
+
+        private void AddRerollOffer(Player player, Pending entry)
+        {
+            CurrentOptions.RemoveAll(o => o.Kind == OfferKind.Reroll); // kann aus gespeicherten Angeboten stammen
+            if (entry.Kind is not (PendingKind.AbilityPick or PendingKind.AttributePick)) return;
+            if (!CurrentOptions.Exists(o => o.Kind is OfferKind.LearnAbility or OfferKind.UpgradeAbility or OfferKind.Attribute)) return;
+            int cost = RerollCost(player.PlayerIndex);
+            int gold = GameWorld.Instance?.Experience?.GetGold(player.PlayerIndex) ?? 0;
+            CurrentOptions.Add(new LevelUpOffer
+            {
+                Kind = OfferKind.Reroll,
+                Title = cost == 0 ? "Neu würfeln (kostenlos)"
+                      : gold >= cost ? $"Neu würfeln ({cost} Gold)" : $"Neu würfeln ({cost} Gold – zu wenig)",
+                Description = "Drei neue Karten zur Auswahl. Jedes weitere Würfeln kostet mehr.",
+            });
+        }
+
         private void BuildOffers(Player player, Pending entry)
+        {
+            BuildOffersCore(player, entry);
+            AddRerollOffer(player, entry);
+        }
+
+        private void BuildOffersCore(Player player, Pending entry)
         {
             var mgr = player.Abilities;
             switch (entry.Kind)
@@ -119,13 +268,25 @@ namespace SurvivorGame.Combat
                 case PendingKind.AbilityPick:
                     if (entry.Saved != null) { CurrentOptions.AddRange(entry.Saved); Title = "Fähigkeit wählen"; break; }
                     if (mgr != null) BuildAbilityOffers(mgr);
-                    if (CurrentOptions.Count == 0) BuildAttributeOffers(player); // nichts mehr zu lernen
+                    if (CurrentOptions.Count == 0) { BuildAttributeOffers(player); break; } // nichts mehr zu lernen
+
+                    // Checkbox „Volle Plätze: direkt Attribute" – wie „Stattdessen Attribut steigern",
+                    // die Fähigkeitenwahl bleibt über „Doch Fähigkeit wählen" erreichbar
+                    if (mgr != null && mgr.FreeSlot() < 0 && Core.GameplaySettings.GetLevelUpAttributes(player.PlayerIndex))
+                    {
+                        entry.Kind  = PendingKind.AttributePick;
+                        entry.Saved = new List<LevelUpOffer>(CurrentOptions);
+                        CurrentOptions.Clear();
+                        CachedAttributeOffers(player, entry, uniform: true);
+                        CurrentOptions.Add(new LevelUpOffer { Kind = OfferKind.Back, Title = "Doch Fähigkeit wählen", Description = "Die Fähigkeiten dieses Level-Ups anzeigen." });
+                    }
                     break;
 
                 case PendingKind.AttributePick:
                     // Saved != null: kam per „Stattdessen Attribut" aus der Fähigkeitenwahl
                     // → 3 rein zufällige Attribute, plus „Zurück" zur Fähigkeitenwahl
-                    BuildAttributeOffers(player, uniform: entry.Saved != null);
+                    if (entry.Saved != null) CachedAttributeOffers(player, entry, uniform: true);
+                    else                     BuildAttributeOffers(player);
                     if (entry.Saved != null)
                         CurrentOptions.Add(new LevelUpOffer { Kind = OfferKind.Back, Title = "Zurück", Description = "Doch eine Fähigkeit wählen." });
                     break;
@@ -134,8 +295,8 @@ namespace SurvivorGame.Combat
                     Title = $"Meisterschaft: {entry.Ability.Name}";
                     var (aName, aDesc) = entry.Ability.MasteryA;
                     var (bName, bDesc) = entry.Ability.MasteryB;
-                    CurrentOptions.Add(new LevelUpOffer { Kind = OfferKind.MasteryChoice, Tag = "Meisterschaft", Title = aName, Description = aDesc, Ability = entry.Ability, Variant = 1 });
-                    CurrentOptions.Add(new LevelUpOffer { Kind = OfferKind.MasteryChoice, Tag = "Meisterschaft", Title = bName, Description = bDesc, Ability = entry.Ability, Variant = 2 });
+                    CurrentOptions.Add(new LevelUpOffer { Kind = OfferKind.MasteryChoice, Tag = "Meisterschaft", Title = aName, Description = aDesc, Ability = entry.Ability, Variant = 1, Summary = entry.Ability.Description });
+                    CurrentOptions.Add(new LevelUpOffer { Kind = OfferKind.MasteryChoice, Tag = "Meisterschaft", Title = bName, Description = bDesc, Ability = entry.Ability, Variant = 2, Summary = entry.Ability.Description });
                     break;
 
                 case PendingKind.Replace:
@@ -149,6 +310,7 @@ namespace SurvivorGame.Combat
                         CurrentOptions.Add(new LevelUpOffer
                         {
                             Kind = OfferKind.ReplaceSlot, Tag = $"ersetzt {old.Name}", Title = old.Name, Slot = i, Ability = entry.Ability,
+                            Summary = old.Description,
                             Description = $"{level}\n{entry.Ability.Name} übernimmt Stufe {old.Level}" +
                                           (old.Mastery > 0 ? " und erhält eine Meisterschaft." : "."),
                         });
@@ -167,12 +329,15 @@ namespace SurvivorGame.Combat
             foreach (var a in mgr.Slots)
             {
                 if (a == null || a.IsMaxed) continue;
-                bool toMastery = a.Level + 1 >= Ability.MaxLevel;
+                int target = UpgradeTarget(a);
+                bool toMastery = target >= Ability.MaxLevel;
                 upgrades.Add(new LevelUpOffer
                 {
                     Kind = OfferKind.UpgradeAbility, Ability = a, Title = a.Name,
-                    Tag = $"Stufe {a.Level} → {a.Level + 1}",
-                    Description = a.DescribeUpgrade(a.Level, a.Level + 1) + (toMastery ? "\nDanach: Meisterschaft wählen!" : ""),
+                    Tag = $"Stufe {a.Level} → {target}",
+                    Summary     = a.Description,
+                    Description = (toMastery ? (target - 1 > a.Level ? a.DescribeUpgrade(a.Level, target - 1) + "\n" : "") + "Meisterschaft wählen!"
+                                             : a.DescribeUpgrade(a.Level, target)),
                 });
             }
 
@@ -203,6 +368,23 @@ namespace SurvivorGame.Combat
                     Kind = OfferKind.AttributesInstead, Title = "Stattdessen Attribut steigern",
                     Description = "3 zufällige Attribute zur Auswahl",
                 });
+        }
+
+        /// <summary>
+        /// Attribut-Karten, die beim Wechsel zwischen Fähigkeiten und Attributen gleich bleiben:
+        /// beim ersten Mal würfeln und am Level-Up merken, danach wiederverwenden.
+        /// </summary>
+        private void CachedAttributeOffers(Player player, Pending entry, bool uniform)
+        {
+            if (entry.SavedAttr != null)
+            {
+                Title = "Attribut steigern";
+                CurrentOptions.AddRange(entry.SavedAttr);
+                return;
+            }
+            int start = CurrentOptions.Count;
+            BuildAttributeOffers(player, uniform);
+            entry.SavedAttr = CurrentOptions.GetRange(start, CurrentOptions.Count - start);
         }
 
         private void BuildAttributeOffers(Player player, bool uniform = false)
@@ -250,17 +432,45 @@ namespace SurvivorGame.Combat
 
         // ─── Auswahl ──────────────────────────────────────────────────────
 
-        /// <summary>Vom UI aufgerufen, wenn der aktuelle Spieler eine Option wählt.</summary>
-        public void SelectSkill(int optionIndex)
+        /// <summary>Alle Fähigkeitsplätze dieses Spielers sind belegt (dann gibt es die Checkbox).</summary>
+        public bool SlotsFull(int playerIndex) =>
+            IsSelectingFor(playerIndex) && FindPlayer(playerIndex)?.Abilities is AbilityManager m && m.FreeSlot() < 0;
+
+        /// <summary>
+        /// Checkbox „Volle Plätze: direkt Attribute" umgeschaltet: offene Fähigkeitenwahl sofort auf
+        /// Attribute wechseln (an) bzw. von dort zurück zur Fähigkeitenwahl (aus).
+        /// </summary>
+        public void ApplyAttributePreference(int playerIndex, bool preferAttributes)
         {
-            if (!IsSelecting || optionIndex < 0 || optionIndex >= CurrentOptions.Count) return;
-            var offer  = CurrentOptions[optionIndex];
-            var entry  = _current;
-            var player = FindPlayer(CurrentPlayerIndex);
+            if (!IsSelectingFor(playerIndex)) return;
+            _seat = _seats[playerIndex];
+            int idx = preferAttributes
+                ? CurrentOptions.FindIndex(o => o.Kind == OfferKind.AttributesInstead)
+                : _current.Kind == PendingKind.AttributePick && _current.Saved != null
+                    ? CurrentOptions.FindIndex(o => o.Kind == OfferKind.Back)
+                    : -1;
+            if (idx >= 0) SelectSkill(playerIndex, idx);
+        }
+
+        /// <summary>Vom UI aufgerufen, wenn ein Spieler eine seiner Optionen wählt.</summary>
+        public void SelectSkill(int playerIndex, int optionIndex)
+        {
+            if (!IsSelectingFor(playerIndex)) return;
+            var seat = _seats[playerIndex];
+            if (optionIndex < 0 || optionIndex >= seat.Options.Count) return;
+            _seat = seat;
+            var offer  = seat.Options[optionIndex];
+            var entry  = seat.Current;
+            var player = FindPlayer(playerIndex);
+
+            // Zu wenig Gold zum Neu-Würfeln: Auswahl bleibt unverändert stehen
+            if (offer.Kind == OfferKind.Reroll &&
+                (GameWorld.Instance?.Experience?.GetGold(playerIndex) ?? 0) < RerollCost(playerIndex))
+                return;
             var mgr    = player?.Abilities;
 
             if (player != null) Apply(offer, entry, player, mgr);
-            ShowNext();
+            ShowNext(seat);
         }
 
         private void Apply(LevelUpOffer offer, Pending entry, Player player, AbilityManager mgr)
@@ -272,12 +482,15 @@ namespace SurvivorGame.Combat
                     break;
 
                 case OfferKind.UpgradeAbility:
+                {
                     if (mgr == null) break;
-                    if (offer.Ability.Level + 1 >= Ability.MaxLevel)
+                    int target = UpgradeTarget(offer.Ability);
+                    // Bis eine Stufe vor dem Ziel aufwerten; das Ziel selbst ist eine Stufe oder die Meisterschaft
+                    while (offer.Ability.Level < Mathf.Min(target, Ability.MaxLevel - 1)) mgr.Upgrade(offer.Ability);
+                    if (target >= Ability.MaxLevel)
                         PushFront(new Pending { PlayerIndex = player.PlayerIndex, Kind = PendingKind.Mastery, Ability = offer.Ability });
-                    else
-                        mgr.Upgrade(offer.Ability);
                     break;
+                }
 
                 case OfferKind.LearnAbility:
                     if (mgr == null) break;
@@ -286,7 +499,7 @@ namespace SurvivorGame.Combat
                     else PushFront(new Pending
                     {
                         PlayerIndex = player.PlayerIndex, Kind = PendingKind.Replace, Ability = offer.Ability,
-                        Saved = new List<LevelUpOffer>(CurrentOptions),
+                        Saved = new List<LevelUpOffer>(CurrentOptions), SavedAttr = entry.SavedAttr,
                     });
                     break;
 
@@ -311,15 +524,36 @@ namespace SurvivorGame.Combat
                     {
                         PlayerIndex = player.PlayerIndex, Kind = PendingKind.AttributePick,
                         Saved = new List<LevelUpOffer>(CurrentOptions), // für „Zurück"
+                        SavedAttr = entry.SavedAttr,
                     });
                     break;
 
+                case OfferKind.Reroll:
+                {
+                    var economy = GameWorld.Instance?.Experience;
+                    int cost = RerollCost(player.PlayerIndex);
+                    if (economy == null || !economy.SpendGold(player.PlayerIndex, cost)) break; // SelectSkill prüft vorher
+                    _rerolls[player.PlayerIndex] = (_rerolls.TryGetValue(player.PlayerIndex, out int n) ? n : 0) + 1;
+                    // Fähigkeitenwahl ganz neu; „Stattdessen Attribut" behält den Weg zurück
+                    PushFront(new Pending
+                    {
+                        PlayerIndex = player.PlayerIndex, Kind = entry.Kind,
+                        // Würfeln betrifft nur die gezeigte Seite: Attribute neu → Fähigkeiten bleiben, und umgekehrt
+                        Saved     = entry.Kind == PendingKind.AttributePick ? entry.Saved : null,
+                        SavedAttr = entry.Kind == PendingKind.AttributePick ? null : entry.SavedAttr,
+                    });
+                    break;
+                }
+
                 case OfferKind.Back:
                     // Zurück zu den ursprünglichen Angeboten (aus dem Ersetzen-Dialog)
-                    PushFront(new Pending { PlayerIndex = player.PlayerIndex, Kind = PendingKind.AbilityPick, Saved = entry?.Saved });
+                    PushFront(new Pending { PlayerIndex = player.PlayerIndex, Kind = PendingKind.AbilityPick, Saved = entry?.Saved, SavedAttr = entry?.SavedAttr });
                     break;
             }
         }
+
+        /// <summary>Eine Aufwertung hebt um UpgradeSteps Stufen, höchstens bis zur Meisterschaft.</summary>
+        private static int UpgradeTarget(Ability a) => Mathf.Min(a.Level + UpgradeSteps, Ability.MaxLevel);
 
         private void Shuffle<T>(List<T> list)
         {

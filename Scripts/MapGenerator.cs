@@ -74,6 +74,16 @@ namespace SurvivorGame
         private readonly Dictionary<BiomeType, int> _variantCount = new();
         private readonly Dictionary<BiomeType, int> _altIds       = new();
 
+        /// <summary>Ein Chunk wurde erzeugt bzw. entladen (z. B. für die neue Weltgrafik).</summary>
+        public event System.Action<Vector2I> ChunkGenerated;
+        public event System.Action<Vector2I> ChunkUnloaded;
+
+        public int Seed => _seed;
+        public IEnumerable<Vector2I> LoadedChunks => _generatedChunks;
+        public bool IsChunkLoaded(Vector2I chunk) => _generatedChunks.Contains(chunk);
+        /// <summary>Biome eines bereits erzeugten Chunks (ChunkSize² Bytes, Zeile für Zeile) oder null.</summary>
+        public byte[] GetChunkBiomeData(Vector2I chunk) => _chunkBiomes.TryGetValue(chunk, out var b) ? b : null;
+
         private static readonly Vector2I[] Neighbors4 =
             { Vector2I.Left, Vector2I.Right, Vector2I.Up, Vector2I.Down };
 
@@ -179,6 +189,7 @@ namespace SurvivorGame
                     for (int y = startY; y < startY + ChunkSize; y++)
                         EraseCell(new Vector2I(x, y));
                 _generatedChunks.Remove(chunk);
+                ChunkUnloaded?.Invoke(chunk);
             }
 
             if (_rawCache.Count > CacheLimit || _cleanCache.Count > CacheLimit)
@@ -208,6 +219,7 @@ namespace SurvivorGame
                 }
 
             _generatedChunks.Add(chunkCoord);
+            ChunkGenerated?.Invoke(chunkCoord);
         }
 
         private void PlaceTile(Vector2I cell, BiomeType biome)

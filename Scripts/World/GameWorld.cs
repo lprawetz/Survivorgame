@@ -32,6 +32,13 @@ namespace SurvivorGame
         public EnemySpawner     Spawner    { get; private set; }
         public FogOfWar         Fog        { get; private set; }
         public Tombs.TombManager HeroTombs { get; private set; }
+        public SurvivorGame.Villages.VillageManager VillageSystem { get; private set; }
+        public Progression.MemoryTracker Memories { get; private set; }
+        public SurvivorGame.Forge.ForgeManager Forges { get; private set; }
+        public SurvivorGame.Poi.PoiManager     Pois   { get; private set; }
+
+        /// <summary>Dauerhaftes Wissen über diese Welt (aufgedeckte Karte, entdeckte Orte).</summary>
+        public WorldAtlas Atlas { get; private set; }
 
         /// <summary>Fügt ein Objekt der Spielwelt hinzu (Fallback: aktuelle Szene).</summary>
         public static void AddToWorld(Node caller, Node node)
@@ -50,7 +57,9 @@ namespace SurvivorGame
         public override void _ExitTree()
         {
             if (Instance == this) Instance = null;
+            if (_runWon) WorldAtlas.CommitRun(Atlas); // nach einem Sieg zählt auch das danach Erkundete
             PauseController.Reset(this);
+            GetTree().AutoAcceptQuit = true; // außerhalb der Runde schließt das Fenster normal
         }
 
         public override void _Ready()
@@ -72,23 +81,174 @@ namespace SurvivorGame
 
             Spawner = spawner;
 
+            // Arbeitskopie: Aufgedecktes wird nur übernommen, wenn die Runde geschafft wird
+            Atlas = WorldAtlas.Current(this).RunCopy();
             SpawnPlayers();
 
             // Fog of War (Minikarte) und Grab der Helden werden im Code ergänzt
             Fog = new FogOfWar { Name = "FogOfWar" };
             AddChild(Fog);
-            Fog.Setup(Map);
+            Fog.Setup(Map, Atlas);
             HeroTombs = new Tombs.TombManager { Name = "TombManager" };
             AddChild(HeroTombs);
+
+            // Dörfer (Ruhezonen mit Schmied, Händler, Glücksspiel, Verzauberer, Wirt)
+            VillageSystem = new SurvivorGame.Villages.VillageManager { Name = "VillageManager" };
+            AddChild(VillageSystem);
+            AddChild(new VillageUI { Name = "VillageUI" });
+            VillageSystem.Announcement += hud.ShowMessage;
+
+            // Legendäre Schmieden und Einblendung beim Entdecken von Orten
+            Forges = new SurvivorGame.Forge.ForgeManager { Name = "ForgeManager" };
+            AddChild(Forges);
+            AddChild(new DiscoveryBanner { Name = "DiscoveryBanner" });
+
+            // Caches (Verstecke mit Beute) und Türme (decken die Karte im Umkreis auf)
+            Pois = new SurvivorGame.Poi.PoiManager { Name = "PoiManager" };
+            AddChild(Pois);
+
+            // Musik je Biom mit Überblendung beim Biomwechsel
+            AddChild(new BiomeMusic { Name = "BiomeMusic" });
+
+            // Probe der neuen Weltgrafik (Wiese & Wald) – nach Dörfern/Schmieden, damit deren Plätze frei bleiben
+            WorldArt.WorldArtLayer.AttachIfEnabled(this);
+
+            // Erinnerungen (Währung des Skilltrees)
+            Memories = new Progression.MemoryTracker { Name = "MemoryTracker" };
+            AddChild(Memories);
+            Memories.Announcement += hud.ShowMessage;
+            spawner.BossDefeated  += () => Memories.AwardAll(Progression.MemoryTracker.BossReward, "Gewitterschwinge besiegt");
 
             spawner.DropCollected += Experience.OnDropCollected;
             spawner.BossDefeated  += round.OnBossDefeated;
             Experience.LevelUp    += levelUp.OnPlayerLevelUp;
             levelUpUi.ConnectTo(levelUp);
             gameOver.ConnectTo(round);
+            round.RoundWon += OnRoundWon;
             hud.Setup(Experience, spawner, HeroTombs, Fog, Map);
 
             merchantSpawner.MerchantSpawned += m => m.ShopRequested += merchantUi.Open;
+
+            _levelUp = levelUp;
+            var resume = GameState.Instance?.ResumeData;
+            if (resume != null)
+            {
+                GameState.Instance.ResumeData = null;
+                ApplySession(resume);
+            }
+            else
+            {
+                SessionSave.Delete(); // neue Runde – alter Spielstand ist damit hinfällig
+            }
+
+            // Fenster schließen während der Runde = automatisch speichern
+            GetTree().AutoAcceptQuit = false;
+        }
+
+        // ─── Spielstand ───────────────────────────────────────────────────
+
+        private LevelUpSystem _levelUp;
+        private bool _sessionOver;
+
+        /// <summary>Laufende Spielzeit dieser Runde in Sekunden (ohne Pausen).</summary>
+        public float ElapsedTime { get; private set; }
+
+        /// <summary>Runde geschafft: ab jetzt wird die Karte dieser Runde dauerhaft übernommen.</summary>
+        private bool _runWon;
+
+        public override void _Process(double delta) => ElapsedTime += (float)delta;
+
+        private void OnRoundWon()
+        {
+            _runWon = true;
+            WorldAtlas.CommitRun(Atlas); // Aufgedecktes und entdeckte Orte bleiben für alle weiteren Runden
+            // Boss besiegt: Man darf noch weiterspielen, aber wer die Runde verlässt, beendet sie endgültig
+            // (kein „Fortsetzen“ im Hauptmenü mehr).
+            EndSession();
+        }
+
+        /// <summary>Endboss besiegt (Weiterspielen erlaubt, Speichern nicht mehr).</summary>
+        public bool RunWon => _runWon;
+
+        /// <summary>Runde ist vorbei (Game Over/Sieg): nichts mehr speichern, Stand verwerfen.</summary>
+        public void EndSession()
+        {
+            _sessionOver = true;
+            SessionSave.Delete();
+        }
+
+        public bool CanSaveSession => !_sessionOver;
+
+        public override void _Notification(int what)
+        {
+            if (what != NotificationWMCloseRequest) return;
+            if (CanSaveSession) SessionSave.Save(this);
+            if (_runWon) WorldAtlas.CommitRun(Atlas);
+            GetTree().Quit();
+        }
+
+        /// <summary>Kompletter Zustand der Runde für SessionSave.</summary>
+        public Godot.Collections.Dictionary CaptureSession()
+        {
+            if (!CanSaveSession) return null;
+            var sorted = new System.Collections.Generic.List<Godot.Collections.Dictionary>();
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && IsInstanceValid(p)) sorted.Add(p.CaptureState());
+            sorted.Sort((a, b) => SessionSave.Int(a, "index").CompareTo(SessionSave.Int(b, "index")));
+            var playerArray = new Godot.Collections.Array();
+            foreach (var d in sorted) playerArray.Add(d);
+
+            var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            return new Godot.Collections.Dictionary
+            {
+                ["world"] = new Godot.Collections.Dictionary
+                {
+                    ["seed"]    = save?.WorldSeed ?? 0,
+                    ["elapsed"] = ElapsedTime,
+                    ["won"]     = _runWon,
+                },
+                ["players"]    = playerArray,
+                ["experience"] = Experience.CaptureState(),
+                ["spawner"]    = Spawner.CaptureState(),
+                ["tomb"]       = HeroTombs.CaptureState(),
+                ["fog"]        = Fog.CaptureState(),         // Aufgedecktes dieser Runde (noch nicht übernommen)
+                ["places"]     = Atlas.CapturePlaces(),
+                ["pois"]       = Pois?.CaptureState() ?? new Godot.Collections.Dictionary(),
+                ["levelUps"]   = _levelUp?.CaptureState() ?? new Godot.Collections.Array(),
+                ["memories"]   = Memories?.CaptureState() ?? new Godot.Collections.Dictionary(),
+            };
+        }
+
+        /// <summary>Gespeicherten Stand auf die frisch aufgebaute Welt anwenden.</summary>
+        private void ApplySession(Godot.Collections.Dictionary data)
+        {
+            ElapsedTime = SessionSave.Float(SessionSave.Dict(data, "world"), "elapsed");
+
+            foreach (var v in SessionSave.Arr(data, "players"))
+            {
+                var pd = v.AsGodotDictionary();
+                int index = SessionSave.Int(pd, "index");
+                foreach (Node node in GetTree().GetNodesInGroup("player"))
+                    if (node is Player p && p.PlayerIndex == index)
+                    {
+                        p.GlobalPosition = new Vector2(SessionSave.Float(pd, "x"), SessionSave.Float(pd, "y"));
+                        p.RestoreState(pd);
+                    }
+            }
+
+            Experience.RestoreState(SessionSave.Dict(data, "experience"));
+            Spawner.RestoreState(SessionSave.Dict(data, "spawner"));
+            Fog.RestoreState(SessionSave.Dict(data, "fog"));
+            Atlas.RestorePlaces(SessionSave.Dict(data, "places"));
+            Pois?.RestoreState(SessionSave.Dict(data, "pois"));
+            _runWon = SessionSave.Bool(SessionSave.Dict(data, "world"), "won");
+            HeroTombs.RestoreState(SessionSave.Dict(data, "tomb"));
+            Memories?.RestoreState(SessionSave.Dict(data, "memories"));
+
+            // Offene Level-Up-Auswahlen erst zeigen, wenn alles steht
+            var levelUps = SessionSave.Arr(data, "levelUps");
+            if (levelUps.Count > 0)
+                Callable.From(() => _levelUp?.RestoreState(levelUps)).CallDeferred();
         }
 
         private void SpawnPlayers()
@@ -99,7 +259,24 @@ namespace SurvivorGame
                 return;
             }
 
-            Vector2 spawn = Map.FindSpawnPoint();
+            // Startpunkt vom Kartenbildschirm (entdecktes Dorf) oder der zentrale Spawn.
+            // Bleibt gesetzt, damit „Neuer Versuch“ am selben Ort startet.
+            Vector2 spawn = GameState.Instance?.SpawnPosition ?? Map.FindSpawnPoint();
+
+            // Fortsetzen: Karte gleich dort erzeugen, wo die Gruppe gespeichert hat
+            var resume = GameState.Instance?.ResumeData;
+            if (resume != null)
+            {
+                Vector2 sum = Vector2.Zero;
+                int n = 0;
+                foreach (var v in SessionSave.Arr(resume, "players"))
+                {
+                    var pd = v.AsGodotDictionary();
+                    sum += new Vector2(SessionSave.Float(pd, "x"), SessionSave.Float(pd, "y"));
+                    n++;
+                }
+                if (n > 0) spawn = sum / n;
+            }
             Map.GenerateAround(spawn);
 
             var selections = GameState.Instance?.PlayerSelections;

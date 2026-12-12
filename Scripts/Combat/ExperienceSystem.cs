@@ -28,6 +28,43 @@ namespace SurvivorGame.Combat
 
         public int GetGold(int playerIndex) => IsValid(playerIndex) ? _gold[playerIndex] : 0;
 
+        // ─── Materialien (wie Gold: pro Spieler, jeder bekommt den vollen Fund) ───
+
+        [Signal] public delegate void MaterialsChangedEventHandler(int playerIndex);
+
+        private static readonly int MaterialCount = System.Enum.GetValues(typeof(Equipment.MaterialType)).Length;
+        private readonly int[,] _materials = new int[PlayerInputManager.MaxPlayers, MaterialCount];
+
+        public int GetMaterial(int playerIndex, Equipment.MaterialType m) =>
+            IsValid(playerIndex) ? _materials[playerIndex, (int)m] : 0;
+
+        public void AddMaterialToAll(Equipment.MaterialType m, int amount)
+        {
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && IsValid(p.PlayerIndex))
+                {
+                    _materials[p.PlayerIndex, (int)m] += amount;
+                    EmitSignal(SignalName.MaterialsChanged, p.PlayerIndex);
+                }
+        }
+
+        /// <summary>Material nur für einen Spieler (z. B. Kauf beim Materialhändler).</summary>
+        public void AddMaterial(int playerIndex, Equipment.MaterialType m, int amount)
+        {
+            if (!IsValid(playerIndex)) return;
+            _materials[playerIndex, (int)m] += amount;
+            EmitSignal(SignalName.MaterialsChanged, playerIndex);
+        }
+
+        /// <returns>true wenn genug vorhanden war und abgezogen wurde.</returns>
+        public bool SpendMaterial(int playerIndex, Equipment.MaterialType m, int amount)
+        {
+            if (!IsValid(playerIndex) || _materials[playerIndex, (int)m] < amount) return false;
+            _materials[playerIndex, (int)m] -= amount;
+            EmitSignal(SignalName.MaterialsChanged, playerIndex);
+            return true;
+        }
+
         public override void _Ready() => AddToGroup("experience_system");
 
         public override void _Process(double delta)
@@ -40,8 +77,10 @@ namespace SurvivorGame.Combat
             }
         }
 
-        // XP-Kurve: steigt quadratisch mit dem Level
-        private static int ComputeXpRequired(int level) => 50 + level * 30 + level * level * 5;
+        // XP-Kurve: steigt mit Level^2,4. Zusammen mit den gedämpften Gegner-EP (EnemyBase.UpdateRewards)
+        // ergibt das grob Level 7 nach 5 min, 14 nach 10 min und ~30 nach 30 min (vorher ~100).
+        // Dafür ist jedes Level-Up stärker (LevelUpSystem: +2 Fähigkeitsstufen, doppelte Attributpunkte).
+        private static int ComputeXpRequired(int level) => Mathf.RoundToInt(25f * Mathf.Pow(level, 2.4f) + 30f);
 
         /// <summary>Wird mit EnemySpawner.DropCollected verbunden.</summary>
         public void OnDropCollected(int experience, int gold)
@@ -71,7 +110,7 @@ namespace SurvivorGame.Combat
         {
             foreach (Node node in GetTree().GetNodesInGroup("player"))
                 if (node is Player p)
-                    AddGold(p.PlayerIndex, amount);
+                    AddGold(p.PlayerIndex, Mathf.RoundToInt(amount * (1f + p.Tree.Get("g:gold")))); // Skilltree „Goldader“
         }
 
         public void AddGold(int playerIndex, int amount)
@@ -99,6 +138,44 @@ namespace SurvivorGame.Combat
         }
 
         public bool HasGoldBoost(int playerIndex) => IsValid(playerIndex) && _goldBoostTime[playerIndex] > 0f;
+
+        // ─── Spielstand ───────────────────────────────────────────────────
+
+        public Godot.Collections.Dictionary CaptureState()
+        {
+            var gold = new Godot.Collections.Array();
+            foreach (int g in _gold) gold.Add(g);
+            var materials = new Godot.Collections.Array();
+            for (int p = 0; p < _gold.Length; p++)
+            {
+                var row = new Godot.Collections.Array();
+                for (int m = 0; m < MaterialCount; m++) row.Add(_materials[p, m]);
+                materials.Add(row);
+            }
+            return new Godot.Collections.Dictionary { ["level"] = _level, ["xp"] = _currentXp, ["gold"] = gold, ["materials"] = materials };
+        }
+
+        /// <summary>Stand setzen, ohne Level-Ups auszulösen.</summary>
+        public void RestoreState(Godot.Collections.Dictionary d)
+        {
+            _level     = Mathf.Max(1, Core.SessionSave.Int(d, "level", 1));
+            _currentXp = Mathf.Max(0, Core.SessionSave.Int(d, "xp"));
+            var gold = Core.SessionSave.Arr(d, "gold");
+            for (int i = 0; i < _gold.Length; i++)
+            {
+                _gold[i] = i < gold.Count ? (int)gold[i].AsDouble() : 0;
+                EmitSignal(SignalName.GoldChanged, i, _gold[i]);
+            }
+            var materials = Core.SessionSave.Arr(d, "materials");
+            for (int p = 0; p < _gold.Length; p++)
+            {
+                var row = p < materials.Count ? materials[p].AsGodotArray() : new Godot.Collections.Array();
+                for (int m = 0; m < MaterialCount; m++)
+                    _materials[p, m] = m < row.Count ? (int)row[m].AsDouble() : 0;
+                EmitSignal(SignalName.MaterialsChanged, p);
+            }
+            EmitSignal(SignalName.ExperienceChanged, _currentXp, ComputeXpRequired(_level));
+        }
 
         private static bool IsValid(int playerIndex) =>
             playerIndex >= 0 && playerIndex < PlayerInputManager.MaxPlayers;

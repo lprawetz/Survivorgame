@@ -14,7 +14,7 @@ namespace SurvivorGame.Abilities
             "Rusk"      => new() { new Steinwurf(), new Erdstampfer(), new Steinwall(), new RollenderFels(), new Dornenpanzer(), new RufDerTiefe(), new Erzader() },
             "Thalira"   => new() { new Wasserkugel(), new Gezeitenwelle(), new Heilquelle(), new Strudel(), new Spiegelbild(), new Regenschleier(), new TraenenDerErinnerung() },
             "Vehyr"     => new() { new Windpfeil(), new Klingenwind(), new Windschleppe(), new Zyklon(), new Scherenschnitt(), new Boeenschild(), new Falkenauge() },
-            "Morvane"   => new() { new Seelenfunke(), new Seelenernte(), new Grabeskaelte(), new Knochenspeer(), new Totenglocke(), new Blutpakt(), new NamenloseSteine() },
+            "Morvaine"   => new() { new Seelenfunke(), new Seelenernte(), new Grabeskaelte(), new Knochenspeer(), new Totenglocke(), new Blutpakt(), new NamenloseSteine() },
             _           => new() { new Feuerball() },
         };
     }

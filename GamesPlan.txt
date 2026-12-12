@@ -45,7 +45,7 @@ Survivor-Game – Strukturierter Gameplan
   - Biome erhalten je eine Primär- und eine Akzentfarbe nach diesem Schema.
   - Übergangsbereiche mischen die Farbpaletten der angrenzenden Biome.
   - Sheikah/Obelisk-Elemente nutzen Cyan als Erkennungsfarbe.
-  - Morvanes Todeszone: Lila- und Schwarztöne dominieren.
+  - Morvaines Todeszone: Lila- und Schwarztöne dominieren.
 
 2. Spielprinzip
 - Startbildschirm mit:

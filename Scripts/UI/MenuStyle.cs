@@ -104,6 +104,14 @@ namespace SurvivorGame.UI
             theme.SetStylebox("grabber_highlight",   "VScrollBar", grabActive);
             theme.SetStylebox("grabber_pressed",     "VScrollBar", grabActive);
 
+            // Aufklapplisten (OptionButton im Optionsmenü)
+            theme.SetStylebox("panel", "PopupMenu", Box(new Color(0.02f, 0.07f, 0.10f, 0.97f), Accent, 1, 1, 6, 6));
+            theme.SetStylebox("hover", "PopupMenu", Box(new Color(Accent, 0.22f), Accent, 0, 3, 8, 4));
+            theme.SetColor("font_color",          "PopupMenu", TextNormal);
+            theme.SetColor("font_hover_color",    "PopupMenu", Colors.White);
+            theme.SetColor("font_disabled_color", "PopupMenu", new Color(TextNormal, 0.4f));
+            theme.SetFontSize("font_size",        "PopupMenu", 16);
+
             // Tooltips
             theme.SetStylebox("panel", "TooltipPanel", Box(new Color(0.02f, 0.07f, 0.10f, 0.95f), Accent, 1, 1, 10, 6));
             theme.SetColor("font_color", "TooltipLabel", TextNormal);

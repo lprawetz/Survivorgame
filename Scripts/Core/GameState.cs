@@ -20,6 +20,19 @@ namespace SurvivorGame.Core
 
         public int ActivePlayerCount => PlayerSelections.Count;
 
+        /// <summary>
+        /// Gesetzt, wenn ein gespeicherter Spielstand fortgesetzt wird (Hauptmenü „Fortsetzen").
+        /// Die Charakterauswahl ordnet dann nur die Geräte neu zu; GameWorld wendet den Stand
+        /// an und setzt das Feld danach zurück.
+        /// </summary>
+        public Godot.Collections.Dictionary ResumeData { get; set; }
+
+        /// <summary>
+        /// Auf dem Kartenbildschirm gewählter Startpunkt (z. B. ein entdecktes Dorf).
+        /// null = zentraler Spawn. GameWorld liest ihn beim Start und setzt ihn zurück.
+        /// </summary>
+        public Vector2? SpawnPosition { get; set; }
+
         public override void _Ready()
         {
             if (Instance == null) Instance = this;

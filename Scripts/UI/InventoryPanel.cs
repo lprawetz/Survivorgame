@@ -3,39 +3,56 @@ using System;
 using System.Collections.Generic;
 using SurvivorGame.Combat;
 using SurvivorGame.Equipment;
+using SurvivorGame.Characters;
 
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Inventar im Pausenmenü, nach Sets gruppiert:
-    ///   - Links die 4 getragenen Slots (wählen = ablegen).
-    ///   - Rechts je besessenem Set eine Karte in der Set-Farbe: Fortschritt (x/4 gesammelt,
-    ///     y/4 angelegt), die 4 Teile als Icons (vorhandene wählen = anlegen/ablegen,
-    ///     fehlende als Silhouette) und „Set anlegen", sobald alle 4 Teile da sind.
+    /// Inventar im Pausenmenü, Diablo-Stil, in drei Spalten (passt in 1152 × 648):
+    ///   - Links die Figur mit 8 Plätzen; belegten Platz wählen = ablegen. Darunter nur das aktive Set.
+    ///   - Mitte der Rucksack (wählen = anlegen) und die Sets als kompakte Zeilen (wählen = ganzes Set anlegen).
+    ///   - Rechts Attribute (mit ▲▼-Vorschau), Materialien und eine Detailkarte zum gewählten Element.
     /// Im Koop gibt es oben eine Spielerauswahl. Komplett im Code aufgebaut, mit Gamepad/Tastatur bedienbar.
     /// </summary>
     public partial class InventoryPanel : PanelContainer
     {
         public event Action Closed;
 
-        private HBoxContainer _playerTabs;
-        private VBoxContainer _wornList;
-        private Label         _activeLabel;
-        private VBoxContainer _setList;
-        private Label         _info;
-        private Label         _title;
-        private Button        _backButton;
-        private Player        _player;
+        private const float SlotSize  = 60f;
+        private const float BagSize   = 54f;
+        private const float RightWidth = 340f;
+
+        private HBoxContainer  _playerTabs;
+        private GridContainer  _doll;
+        private GridContainer  _bagGrid;
+        private VBoxContainer  _setList;
+        private Label          _activeLabel;
+        private HFlowContainer _materialsRow;
+        private Label          _infoName;
+        private Label          _infoType;
+        private RichTextLabel  _infoStats;
+        private Label          _infoFlavor;
+        private Label          _infoAction;
+        private Label          _title;
+        private Button         _backButton;
+        private Player         _player;
 
         // Fokus über Neuaufbau hinweg wiederherstellen (Schlüssel → Control)
         private readonly Dictionary<string, Control> _focusables = new();
 
+        // Anordnung der Plätze auf der Figur (3 Spalten × 4 Zeilen, null = leer / Figur)
+        private static readonly EquipSlot?[] DollLayout =
+        {
+            null,            EquipSlot.Head,  EquipSlot.Amulet,
+            EquipSlot.Hands, EquipSlot.Chest, null,
+            EquipSlot.Ring1, EquipSlot.Belt,  EquipSlot.Ring2,
+            null,            EquipSlot.Feet,  null,
+        };
+
         public override void _Ready()
         {
-            AnchorLeft = 0.5f; AnchorRight = 0.5f; AnchorTop = 0.5f; AnchorBottom = 0.5f;
-            OffsetLeft = -490f; OffsetRight = 490f; OffsetTop = -300f; OffsetBottom = 300f;
+            // Passt in das kleinste Spielbild (1152 × 648)
             GrowHorizontal = GrowDirection.Both; GrowVertical = GrowDirection.Both;
-            Visible = false;
             Theme   = MenuStyle.Theme;
             AddThemeStyleboxOverride("panel", MenuStyle.WindowBox());
 
@@ -43,82 +60,142 @@ namespace SurvivorGame.UI
             root.AddThemeConstantOverride("separation", 10);
             AddChild(root);
 
+            // Kopf: im Solo der Titel, im Koop die Spieler-Tabs (sie nennen den Charakter schon)
             _title = new Label { Text = "Inventar", HorizontalAlignment = HorizontalAlignment.Center };
-            MenuStyle.StyleTitle(_title, 30);
+            MenuStyle.StyleTitle(_title, 26);
             root.AddChild(_title);
-            root.AddChild(MenuStyle.Divider(240f));
-
             _playerTabs = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
             _playerTabs.AddThemeConstantOverride("separation", 10);
             root.AddChild(_playerTabs);
 
             var columns = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-            columns.AddThemeConstantOverride("separation", 18);
+            columns.AddThemeConstantOverride("separation", 20);
             root.AddChild(columns);
 
-            // Links: getragene Slots
-            var left = new VBoxContainer { CustomMinimumSize = new Vector2(270, 0) };
+            // Links: Figur mit Plätzen
+            var left = new VBoxContainer { CustomMinimumSize = new Vector2(3 * SlotSize + 12, 0) };
             left.AddThemeConstantOverride("separation", 6);
             columns.AddChild(left);
-            left.AddChild(MenuStyle.Header("Getragen"));
-            _wornList = new VBoxContainer();
-            _wornList.AddThemeConstantOverride("separation", 6);
-            left.AddChild(_wornList);
-            _activeLabel = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            left.AddChild(MenuStyle.Header("Ausrüstung"));
+            _doll = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+            _doll.AddThemeConstantOverride("h_separation", 6);
+            _doll.AddThemeConstantOverride("v_separation", 6);
+            left.AddChild(_doll);
+            _activeLabel = new Label { HorizontalAlignment = HorizontalAlignment.Center, ClipText = true, CustomMinimumSize = new Vector2(3 * SlotSize, 0) };
             _activeLabel.AddThemeFontSizeOverride("font_size", 13);
             left.AddChild(_activeLabel);
 
-            // Rechts: Set-Karten
-            var right = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            right.AddThemeConstantOverride("separation", 6);
-            columns.AddChild(right);
-            right.AddChild(MenuStyle.Header("Sets"));
-            var scroll = new ScrollContainer
+            // Mitte: Rucksack + Sets
+            var mid = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            mid.AddThemeConstantOverride("separation", 6);
+            columns.AddChild(mid);
+            mid.AddChild(MenuStyle.Header("Rucksack"));
+            var bagScroll = new ScrollContainer
+            {
+                CustomMinimumSize    = new Vector2(0, 2 * BagSize + 10),
+                HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+                FollowFocus          = true,
+            };
+            mid.AddChild(bagScroll);
+            _bagGrid = new GridContainer { Columns = 7 };
+            _bagGrid.AddThemeConstantOverride("h_separation", 6);
+            _bagGrid.AddThemeConstantOverride("v_separation", 6);
+            bagScroll.AddChild(_bagGrid);
+
+            mid.AddChild(MenuStyle.Header("Sets"));
+            var setScroll = new ScrollContainer
             {
                 SizeFlagsVertical    = SizeFlags.ExpandFill,
                 HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
                 FollowFocus          = true,
             };
-            right.AddChild(scroll);
+            mid.AddChild(setScroll);
             _setList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            _setList.AddThemeConstantOverride("separation", 10);
-            scroll.AddChild(_setList);
+            _setList.AddThemeConstantOverride("separation", 4);
+            setScroll.AddChild(_setList);
 
-            // Unten: Info zum gewählten Teil, Hinweis, Zurück
-            _info = new Label { HorizontalAlignment = HorizontalAlignment.Center, CustomMinimumSize = new Vector2(0, 20) };
-            _info.AddThemeFontSizeOverride("font_size", 13);
-            _info.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
-            root.AddChild(_info);
+            // Rechts: Attribute, Materialien und darunter die Details zum gewählten Element
+            var right = new VBoxContainer { CustomMinimumSize = new Vector2(RightWidth, 0) };
+            right.AddThemeConstantOverride("separation", 6);
+            columns.AddChild(right);
+            right.AddChild(MenuStyle.Header("Attribute"));
+            var attrGrid = new GridContainer { Columns = 2 };
+            attrGrid.AddThemeConstantOverride("h_separation", 6);
+            attrGrid.AddThemeConstantOverride("v_separation", 4);
+            right.AddChild(attrGrid);
+            foreach (StatAttribute a in Enum.GetValues(typeof(StatAttribute)))
+                attrGrid.AddChild(BuildAttributeRow(a));
+            _materialsRow = new HFlowContainer();
+            _materialsRow.AddThemeConstantOverride("h_separation", 10);
+            _materialsRow.AddThemeConstantOverride("v_separation", 4);
+            right.AddChild(_materialsRow);
 
-            var hint = new Label
-            {
-                Text = "Teil wählen = anlegen / ablegen · „Set anlegen\" zieht alle 4 Teile auf einmal an",
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            hint.AddThemeFontSizeOverride("font_size", 12);
-            hint.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.6f));
-            root.AddChild(hint);
+            var card = new PanelContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+            card.AddThemeStyleboxOverride("panel", InfoCardBox());
+            right.AddChild(card);
+            var info = new VBoxContainer();
+            info.AddThemeConstantOverride("separation", 3);
+            card.AddChild(info);
+            _infoName = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _infoName.AddThemeFontSizeOverride("font_size", 16);
+            info.AddChild(_infoName);
+            _infoType = new Label();
+            _infoType.AddThemeFontSizeOverride("font_size", 12);
+            _infoType.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.55f));
+            info.AddChild(_infoType);
+            _infoStats = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _infoStats.AddThemeFontSizeOverride("normal_font_size", 13);
+            _infoStats.AddThemeColorOverride("default_color", MenuStyle.TextNormal);
+            info.AddChild(_infoStats);
+            _infoFlavor = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _infoFlavor.AddThemeFontSizeOverride("font_size", 12);
+            _infoFlavor.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.6f));
+            info.AddChild(_infoFlavor);
+            info.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
+            _infoAction = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            _infoAction.AddThemeFontSizeOverride("font_size", 12);
+            _infoAction.AddThemeColorOverride("font_color", MenuStyle.Accent);
+            info.AddChild(_infoAction);
 
-            _backButton = new Button { Text = "Zurück", CustomMinimumSize = new Vector2(200, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+            _backButton = new Button { Text = "Zurück", CustomMinimumSize = new Vector2(180, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
             _backButton.Pressed += Close;
-            _backButton.MouseEntered += () => _backButton.GrabFocus();
+            _backButton.FocusEntered += () => ShowInfo(null, "");
+            if (_player != null) Rebuild(null);
             root.AddChild(_backButton);
+        }
+
+        /// <summary>Dezente Karte für die Details (dunkler als das Fenster, feine Kante).</summary>
+        internal static StyleBoxFlat InfoCardBox()
+        {
+            var s = new StyleBoxFlat
+            {
+                BgColor     = new Color(0f, 0.03f, 0.05f, 0.55f),
+                BorderColor = new Color(MenuStyle.AccentDim, 0.7f),
+                ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8,
+            };
+            s.SetBorderWidthAll(1);
+            s.SetCornerRadiusAll(4);
+            return s;
         }
 
         // ─── Öffnen / Schließen ───────────────────────────────────────────
 
-        public void Open()
+        /// <summary>Gesamtgröße, für die das Inventar gebaut ist (der SeatHost verkleinert es bei Bedarf).</summary>
+        public static readonly Vector2 DesignSize = new(1080, 600);
+
+        /// <summary>Bereich-Verwaltung (ein Inventar pro Spieler gleichzeitig, wie beim Level-Up).</summary>
+        public SeatHost Host { get; set; }
+
+        /// <summary>Zeigt das Inventar dieses Spielers.</summary>
+        public void Open(Player player)
         {
-            var players = Players();
-            if (players.Count == 0) return;
-            _player = players[0];
-            Visible = true;
-            Rebuild(null);
+            _player = player;
+            if (IsInsideTree()) Rebuild(null);
         }
 
         public void Close()
         {
-            Visible = false;
+            if (_player != null) Host?.Close(_player.PlayerIndex);
             Closed?.Invoke();
         }
 
@@ -135,245 +212,353 @@ namespace SurvivorGame.UI
 
         private void Rebuild(string focusKey)
         {
-            Clear(_playerTabs); Clear(_wornList); Clear(_setList);
+            Clear(_doll); Clear(_bagGrid); Clear(_setList); Clear(_materialsRow);
             _focusables.Clear();
             var sm = _player?.SetManager;
             if (sm == null) return;
 
-            // Spielerauswahl (nur im Koop)
-            var players = Players();
-            if (players.Count > 1)
-                foreach (var p in players)
-                {
-                    var pl  = p;
-                    var tab = new Button { Text = $"P{p.PlayerIndex + 1} {p.DisplayName}", ToggleMode = true, ButtonPressed = p == _player };
-                    tab.AddThemeColorOverride("font_color", p.PlayerColor);
-                    tab.Pressed += () => { _player = pl; Rebuild(null); };
-                    _playerTabs.AddChild(tab);
-                }
-            _title.Text = $"Inventar – {_player.DisplayName}";
+            // Jeder Spieler hat sein eigenes Inventar (im Koop mit Rahmen und Titel in Spielerfarbe)
+            bool coop = Players().Count > 1;
+            _title.Text = coop ? $"Inventar – P{_player.PlayerIndex + 1} {_player.DisplayName}" : $"Inventar – {_player.DisplayName}";
+            _title.AddThemeColorOverride("font_color", coop ? _player.PlayerColor.Lerp(Colors.White, 0.25f) : MenuStyle.TitleColor);
+            _playerTabs.Visible = false;
+            AddThemeStyleboxOverride("panel", MenuStyle.WindowBox(coop ? _player.PlayerColor : (Color?)null));
 
-            BuildWorn(sm);
+            BuildDoll(sm);
+            BuildBag(sm);
             BuildSets(sm);
-            _info.Text = "";
+            BuildStats(sm);
+            ShowInfo(null, "");
 
-            // Fokus: gleiches Element wie vorher, sonst sinnvoller Ersatz
+            // Markierung: gleiches Element wie vorher, sonst sinnvoller Ersatz
             Control focus = null;
-            if (focusKey != null && !_focusables.TryGetValue(focusKey, out focus) && focusKey.StartsWith("full:"))
-                _focusables.TryGetValue($"piece:{focusKey[5..]}:{EquipmentSlot.Head}", out focus);
+            if (focusKey != null) _focusables.TryGetValue(focusKey, out focus);
+            if (focus == null && focusKey != null && focusKey.StartsWith("bag:"))
+                _focusables.TryGetValue("bag:0", out focus); // Rucksack-Platz ist weg → erster Platz
             if (focus == null)
                 foreach (var c in _focusables.Values) { focus = c; break; }
             focus ??= _backButton;
-            Callable.From(() => { if (IsInstanceValid(focus) && focus.IsInsideTree()) focus.GrabFocus(); }).CallDeferred();
+            int owner = _player.PlayerIndex;
+            Callable.From(() => { if (IsInstanceValid(focus) && focus.IsInsideTree()) Host?.Select(owner, focus); }).CallDeferred();
         }
 
-        private void BuildWorn(SetManager sm)
+        private void BuildDoll(SetManager sm)
         {
-            foreach (EquipmentSlot slot in Enum.GetValues(typeof(EquipmentSlot)))
+            foreach (var cell in DollLayout)
             {
-                var s = slot;
-                bool worn = sm.WornPieces.TryGetValue(slot, out var setId);
-                var btn = new Button
+                if (cell is not EquipSlot slot)
                 {
-                    Text      = worn ? $"{EquipmentSetData.SlotName(slot)}: {new SetManager.Piece(setId, slot).SetName}"
-                                     : $"{EquipmentSetData.SlotName(slot)}: —",
-                    Alignment = HorizontalAlignment.Left,
-                    Disabled  = !worn,
-                    ClipText  = true,
-                    CustomMinimumSize = new Vector2(0, 46),
-                };
-                btn.AddThemeFontSizeOverride("font_size", 14);
-                if (worn)
-                {
-                    ItemIcons.Attach(btn, ItemIcons.ForPiece(setId, slot));
-                    if (EquipmentSetDatabase.All.TryGetValue(setId, out var data)) TintBorder(btn, data.Color);
-                    btn.Pressed += () => { sm.UnequipToBag(s); Rebuild($"worn:{s}"); };
-                    Hook(btn, $"worn:{slot}", $"{EquipmentSetData.SlotName(slot)} ablegen (ins Inventar)");
+                    _doll.AddChild(new Control { CustomMinimumSize = new Vector2(SlotSize, SlotSize) });
+                    continue;
                 }
-                else btn.FocusMode = FocusModeEnum.None;
-                _wornList.AddChild(btn);
+                sm.Worn.TryGetValue(slot, out var item);
+                var btn = ItemButton(item, SlotSize, item == null ? EquipSlots.Name(slot) : null);
+                if (item != null)
+                {
+                    btn.Pressed += () => { sm.UnequipToBag(slot); Rebuild($"slot:{slot}"); };
+                    Hook(btn, $"slot:{slot}", item, "Wählen: ablegen");
+                }
+                else
+                {
+                    Hook(btn, $"slot:{slot}", null, $"{EquipSlots.Name(slot)}: leer");
+                }
+                _doll.AddChild(btn);
             }
 
-            if (sm.HasActiveSet && EquipmentSetDatabase.All.TryGetValue(ActiveSetId(sm), out var active))
+            // Figur des Charakters in die freie Mitte rechts neben der Brust
+            if (_player.SpriteTexture != null && _doll.GetChildCount() > 5)
             {
-                _activeLabel.Text = $"\nAktives Set:\n{active.DisplayName}\n{active.AbilityDesc}";
-                _activeLabel.AddThemeColorOverride("font_color", active.Color);
+                var figure = ItemIcons.Rect(_player.SpriteTexture, SlotSize);
+                var holder = _doll.GetChild(5) as Control;
+                holder?.AddChild(figure);
             }
-            else
-            {
-                _activeLabel.Text = "\nKein aktives Set.\nAlle 4 Teile eines Sets schalten seine Fähigkeit frei (Aktiv-Taste).";
-                _activeLabel.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.6f));
-            }
+
+            // Nur das aktive Set nennen; Erklärungen stehen in den Details der Set-Zeilen
+            _activeLabel.Text = sm.HasActiveSet ? $"★ {sm.ActiveSet.DisplayName}" : "";
+            if (sm.HasActiveSet) _activeLabel.AddThemeColorOverride("font_color", sm.ActiveSet.Color);
         }
 
-        private static string ActiveSetId(SetManager sm)
+        private void BuildBag(SetManager sm)
         {
-            foreach (var id in sm.WornPieces.Values) return id; // aktives Set = alle 4 Slots gleich
-            return null;
+            if (sm.Bag.Count == 0)
+            {
+                var empty = new Label { Text = "Leer", TooltipText = "Gegenstände gibt es bei Händlern, im Dorf und von Champions." };
+                empty.AddThemeFontSizeOverride("font_size", 12);
+                empty.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.5f));
+                _bagGrid.AddChild(empty);
+                return;
+            }
+            for (int i = 0; i < sm.Bag.Count; i++)
+            {
+                int index = i;
+                var item  = sm.Bag[i];
+                var btn   = ItemButton(item, BagSize, null);
+                var slots = EquipSlots.For(item.Def.Slot);
+                string swap = "";
+                foreach (var s in slots)
+                    if (!sm.Worn.ContainsKey(s)) { swap = ""; break; }
+                    else swap = $" · ersetzt {sm.Worn[s].Name}";
+                btn.Pressed += () => { sm.EquipFromBag(index); Rebuild($"bag:{index}"); };
+                Hook(btn, $"bag:{i}", item, $"Wählen: anlegen{swap}");
+                _bagGrid.AddChild(btn);
+            }
         }
 
         private void BuildSets(SetManager sm)
         {
-            // Besessene Sets: aktives zuerst, dann nach Anzahl gesammelter Teile
             var sets = new List<EquipmentSetData>();
             foreach (var data in EquipmentSetDatabase.All.Values)
                 if (sm.OwnedCountOf(data.Id) > 0) sets.Add(data);
-            int Rank(EquipmentSetData d) =>
-                (sm.WornCountOf(d.Id) == EquipmentSetData.SlotCount ? 100 : 0) + sm.OwnedCountOf(d.Id) * 10 + sm.WornCountOf(d.Id);
-            sets.Sort((a, b) => Rank(b).CompareTo(Rank(a)));
-
-            foreach (var data in sets)
-                _setList.AddChild(BuildSetCard(sm, data));
+            sets.Sort((a, b) => sm.OwnedCountOf(b.Id).CompareTo(sm.OwnedCountOf(a.Id)));
 
             if (sets.Count == 0)
             {
-                var empty = new Label
+                var none = new Label { Text = "Noch keine Set-Teile." };
+                none.AddThemeFontSizeOverride("font_size", 12);
+                none.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.5f));
+                _setList.AddChild(none);
+                return;
+            }
+
+            // Eine Zeile je Set: 4 Teile als Icons, Name, Fortschritt. Wählen legt das ganze Set an.
+            foreach (var data in sets)
+            {
+                string id = data.Id;
+                var d = data;
+                bool canEquip = sm.CanEquipFullSet(id);
+                var btn = new Button { CustomMinimumSize = new Vector2(0, 32), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                row.SetAnchorsPreset(LayoutPreset.FullRect);
+                row.OffsetLeft = 6; row.OffsetRight = -8;
+                row.AddThemeConstantOverride("separation", 4);
+                btn.AddChild(row);
+
+                for (int i = 0; i < EquipmentSetData.SlotCount; i++)
                 {
-                    Text = "Noch keine Set-Teile.\nHändler verkaufen Teile ihrer Kultur.",
-                    AutowrapMode = TextServer.AutowrapMode.WordSmart,
-                };
-                empty.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.55f));
-                _setList.AddChild(empty);
+                    var slot = (EquipmentSlot)i;
+                    float alpha = sm.IsWearing(id, slot) ? 1f : sm.Owns(id, slot) ? 0.6f : 0.15f;
+                    var icon = ItemIcons.Rect(ItemIcons.ForPiece(id, slot), 24f, alpha);
+                    icon.MouseFilter = MouseFilterEnum.Ignore;
+                    row.AddChild(icon);
+                }
+                var name = new Label { Text = data.DisplayName, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+                name.AddThemeFontSizeOverride("font_size", 13);
+                name.AddThemeColorOverride("font_color", data.Color);
+                row.AddChild(name);
+                var count = new Label { Text = $"{sm.WornCountOf(id)}/4", VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+                count.AddThemeFontSizeOverride("font_size", 13);
+                count.AddThemeColorOverride("font_color", sm.WornCountOf(id) == 4 ? data.Color : canEquip ? MenuStyle.Accent : new Color(MenuStyle.TextNormal, 0.55f));
+                row.AddChild(count);
+
+                if (canEquip) btn.Pressed += () => { sm.EquipFullSet(id); Rebuild($"set:{id}"); };
+                btn.FocusEntered += () => ShowSetInfo(d, sm);
+                _focusables[$"set:{id}"] = btn;
+                _setList.AddChild(btn);
             }
         }
 
-        private Control BuildSetCard(SetManager sm, EquipmentSetData data)
+        private void BuildStats(SetManager sm)
         {
-            string id    = data.Id;
-            int    owned = sm.OwnedCountOf(id);
-            int    worn  = sm.WornCountOf(id);
-            bool   complete = worn == EquipmentSetData.SlotCount;
+            RefreshAttributes(null);
 
-            var card = new PanelContainer();
-            var box  = MenuStyle.WindowBox(data.Color);
-            box.SetContentMarginAll(12);
-            box.ShadowSize = complete ? 10 : 0;
-            if (!complete) box.BorderColor = new Color(data.Color, 0.55f);
-            card.AddThemeStyleboxOverride("panel", box);
-
-            var col = new VBoxContainer();
-            col.AddThemeConstantOverride("separation", 6);
-            card.AddChild(col);
-
-            // Kopfzeile: Name, Zähler, „Set anlegen"
-            var head = new HBoxContainer();
-            head.AddThemeConstantOverride("separation", 10);
-            col.AddChild(head);
-
-            var name = new Label { Text = data.DisplayName, SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
-            name.AddThemeFontSizeOverride("font_size", 17);
-            name.AddThemeColorOverride("font_color", data.Color);
-            head.AddChild(name);
-
-            var count = new Label { Text = $"{owned}/4 gesammelt · {worn}/4 angelegt", VerticalAlignment = VerticalAlignment.Center };
-            count.AddThemeFontSizeOverride("font_size", 13);
-            count.AddThemeColorOverride("font_color", owned == 4 ? MenuStyle.TitleColor : new Color(MenuStyle.TextNormal, 0.75f));
-            head.AddChild(count);
-
-            var full = new Button
+            var economy = GameWorld.Instance?.Experience;
+            if (economy == null) return;
+            foreach (MaterialType m in Enum.GetValues(typeof(MaterialType)))
             {
-                Text     = complete ? "Angelegt ✓" : "Set anlegen",
-                Disabled = !sm.CanEquipFullSet(id),
-                CustomMinimumSize = new Vector2(140, 0),
-            };
-            full.AddThemeFontSizeOverride("font_size", 14);
-            if (full.Disabled) full.FocusMode = FocusModeEnum.None;
-            else
-            {
-                TintBorder(full, data.Color);
-                full.Pressed += () => { sm.EquipFullSet(id); Rebuild($"full:{id}"); };
-                Hook(full, $"full:{id}", "Alle 4 Teile anlegen – bisher getragene Teile wandern ins Inventar");
+                int n   = economy.GetMaterial(_player.PlayerIndex, m);
+                var box = new HBoxContainer { TooltipText = MaterialCatalog.Name(m) };
+                box.AddThemeConstantOverride("separation", 2);
+                box.AddChild(ItemIcons.Rect(ItemIcons.ForMaterial(m), 24f, n > 0 ? 1f : 0.35f));
+                var count = new Label { Text = n.ToString() };
+                count.AddThemeFontSizeOverride("font_size", 13);
+                box.AddChild(count);
+                _materialsRow.AddChild(box);
             }
-            if (owned < 4) full.TooltipText = $"Noch {4 - owned} Teil(e) fehlen";
-            head.AddChild(full);
-
-            // Fortschrittsbalken (gesammelt)
-            var bar = new ProgressBar
-            {
-                MinValue = 0, MaxValue = EquipmentSetData.SlotCount, Value = owned,
-                ShowPercentage = false, CustomMinimumSize = new Vector2(0, 6),
-            };
-            bar.AddThemeStyleboxOverride("fill", MenuStyle.BarFill(data.Color));
-            col.AddChild(bar);
-
-            // Die 4 Teile
-            var pieces = new HBoxContainer();
-            pieces.AddThemeConstantOverride("separation", 8);
-            col.AddChild(pieces);
-            for (int i = 0; i < EquipmentSetData.SlotCount; i++)
-                pieces.AddChild(PieceButton(sm, data, (EquipmentSlot)i));
-
-            var desc = new Label { Text = data.AbilityDesc, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-            desc.AddThemeFontSizeOverride("font_size", 12);
-            desc.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, complete ? 1f : 0.65f));
-            col.AddChild(desc);
-
-            return card;
         }
 
-        private Button PieceButton(SetManager sm, EquipmentSetData data, EquipmentSlot slot)
+        // ─── Details ──────────────────────────────────────────────────────
+
+        private void ShowInfo(ItemInstance item, string action)
         {
-            string id      = data.Id;
-            bool   wearing = sm.IsWearing(id, slot);
-            int    bagIdx  = sm.BagIndexOf(id, slot);
-            bool   has     = wearing || bagIdx >= 0;
-
-            var btn = new Button
+            _infoAction.Text = action;
+            RefreshAttributes(item); // Vorschau: was ändert sich beim Anlegen/Ablegen?
+            if (item == null)
             {
-                Text                  = EquipmentSetData.SlotName(slot),
-                Icon                  = ItemIcons.ForPiece(id, slot),
-                ExpandIcon            = true,
-                IconAlignment         = HorizontalAlignment.Center,
-                VerticalIconAlignment = VerticalAlignment.Top,
-                CustomMinimumSize     = new Vector2(92, 74),
-                TextureFilter         = TextureFilterEnum.Nearest,
-                Disabled              = !has,
-            };
-            btn.AddThemeFontSizeOverride("font_size", 11);
-            btn.AddThemeConstantOverride("icon_max_width", 36);
-
-            if (!has)
-            {
-                // Fehlendes Teil: dunkle Silhouette
-                btn.FocusMode = FocusModeEnum.None;
-                btn.AddThemeColorOverride("icon_disabled_color", new Color(0f, 0f, 0f, 0.65f));
-                btn.TooltipText = $"Fehlt – bei Händlern der Kultur „{data.Culture}\"";
-                return btn;
+                _infoName.Text = "";
+                _infoType.Text = "";
+                _infoStats.Text = "";
+                _infoFlavor.Text = "Gegenstand, Set oder Attribut wählen, um Details zu sehen.";
+                return;
             }
+            var def = item.Def;
+            _infoName.Text = item.Name;
+            _infoName.AddThemeColorOverride("font_color", item.RarityColor);
+            _infoType.Text  = ItemInfo.TypeLine(item);
+            _infoStats.Text = ItemInfo.BonusesBBCode(item);
 
-            if (wearing)
-            {
-                TintBorder(btn, data.Color);
-                btn.AddThemeColorOverride("font_color", data.Color);
-                btn.Pressed += () => { sm.UnequipToBag(slot); Rebuild($"piece:{id}:{slot}"); };
-                Hook(btn, $"piece:{id}:{slot}", $"{EquipmentSetData.SlotName(slot)} – {data.DisplayName}: angelegt · wählen = ablegen");
-            }
-            else
-            {
-                string swap = sm.WornPieces.TryGetValue(slot, out var oldId)
-                    ? $" (tauscht mit {new SetManager.Piece(oldId, slot).SetName})" : "";
-                btn.Pressed += () =>
-                {
-                    int idx = sm.BagIndexOf(id, slot);
-                    if (idx >= 0) sm.EquipFromBag(idx);
-                    Rebuild($"piece:{id}:{slot}");
-                };
-                Hook(btn, $"piece:{id}:{slot}", $"{EquipmentSetData.SlotName(slot)} – {data.DisplayName}: im Inventar · wählen = anlegen{swap}");
-            }
+            _infoFlavor.Text = def.SetId != null && EquipmentSetDatabase.All.TryGetValue(def.SetId, out var set)
+                ? $"Set (4 Teile): {set.AbilityDesc}"
+                : def.Flavor ?? "";
+        }
+
+        // ─── Attributübersicht ────────────────────────────────────────────
+
+        private readonly Dictionary<StatAttribute, (Label Value, Label Items, Label Delta)> _attrRows = new();
+
+        /// <summary>Eine Zeile „Stärke 24 (+5)“; Fokus/Maus zeigen die Details unten links.</summary>
+        private Control BuildAttributeRow(StatAttribute a)
+        {
+            var btn = new Button { CustomMinimumSize = new Vector2((RightWidth - 6f) / 2f, 26), FocusMode = FocusModeEnum.All, TooltipText = "Gesamt (davon Gegenstände)" };
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            row.SetAnchorsPreset(LayoutPreset.FullRect);
+            row.OffsetLeft = 8; row.OffsetRight = -6;
+            row.AddThemeConstantOverride("separation", 4);
+            btn.AddChild(row);
+
+            var name = new Label { Text = a.ToGerman(), SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+            name.AddThemeFontSizeOverride("font_size", 13);
+            name.AddThemeColorOverride("font_color", AttributeColor(a));
+            row.AddChild(name);
+            var value = new Label { VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+            value.AddThemeFontSizeOverride("font_size", 13);
+            row.AddChild(value);
+            var items = new Label { VerticalAlignment = VerticalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+            items.AddThemeFontSizeOverride("font_size", 11);
+            items.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.5f));
+            row.AddChild(items);
+            var delta = new Label { VerticalAlignment = VerticalAlignment.Center, CustomMinimumSize = new Vector2(26, 0), HorizontalAlignment = HorizontalAlignment.Right, MouseFilter = MouseFilterEnum.Ignore };
+            delta.AddThemeFontSizeOverride("font_size", 13);
+            row.AddChild(delta);
+
+            _attrRows[a] = (value, items, delta);
+            btn.FocusEntered += () => ShowAttributeInfo(a);
             return btn;
+        }
+
+        private static Color AttributeColor(StatAttribute a) => ItemInfo.AttributeColor(a);
+
+        /// <summary>Werte aktualisieren; mit <paramref name="preview"/> zusätzlich die Änderung beim Wechsel.</summary>
+        private void RefreshAttributes(ItemInstance preview)
+        {
+            if (_player == null || !IsInstanceValid(_player) || _player.SetManager == null) return;
+            var worn  = _player.SetManager.WornBonuses();
+            var delta = PreviewDelta(preview);
+            foreach (var (a, (value, itemsLabel, deltaLabel)) in _attrRows)
+            {
+                int total = _player.Stats.Get(a);
+                worn.TryGetValue(a, out int items);
+                value.Text = total.ToString();
+                value.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
+                itemsLabel.Text = items != 0 ? $"({(items > 0 ? "+" : "")}{items})" : "";
+                delta.TryGetValue(a, out int d);
+                deltaLabel.Text = d == 0 ? "" : d > 0 ? $"▲{d}" : $"▼{-d}";
+                deltaLabel.AddThemeColorOverride("font_color", d > 0 ? new Color(0.55f, 1f, 0.55f) : new Color(1f, 0.5f, 0.5f));
+            }
+        }
+
+        /// <summary>Attributänderung, wenn der Gegenstand angelegt (Rucksack) bzw. abgelegt (getragen) würde.</summary>
+        private Dictionary<StatAttribute, int> PreviewDelta(ItemInstance item) => ItemInfo.EquipDelta(_player?.SetManager, item);
+
+        /// <summary>Details eines Attributs im Infofeld: Herkunft der Punkte und was sie gerade bewirken.</summary>
+        private void ShowAttributeInfo(StatAttribute a)
+        {
+            if (_player == null || !IsInstanceValid(_player)) return;
+            RefreshAttributes(null);
+            var s = _player.Stats;
+            int total = s.Get(a);
+            _player.SetManager.WornBonuses().TryGetValue(a, out int items);
+
+            _infoName.Text = $"{a.ToGerman()}  {total}";
+            _infoType.Text = $"{total - items} Grundwert, Level-ups, Skilltree  ·  {items} Gegenstände";
+            _infoName.AddThemeColorOverride("font_color", AttributeColor(a));
+            string effect = a switch
+            {
+                StatAttribute.Intelligence => $"Schaden magischer Fähigkeiten ×{s.MagicScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nFür alle: Erfahrung +{s.XpBonus * 100f:0.#} % (0,5 % je Punkt, höchstens 25 %)  ·  Sammelradius +{s.PickupBonus:0} px  ·  Set-Fähigkeit +{s.Intelligence} %",
+                StatAttribute.Strength     => $"Schaden physischer Fähigkeiten ×{s.PhysicalScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nFür alle: Leben +{s.Strength * 3} (3 je Punkt)  ·  Rückstoß +{(s.KnockbackScale - 1f) * 100f:0} % (1 % je Punkt)",
+                StatAttribute.Agility      => $"Krit-Chance {s.CritChance * 100f:0} %  (2 % je Punkt)\nAbklingzeiten ÷{s.AbilityHaste:0.00}  (3 % je Punkt)",
+                StatAttribute.Constitution => $"Leben +{s.Constitution * 15} (15 je Punkt)  ·  Regeneration {s.HpRegen:0.0}/s\nSchadensreduktion {s.DamageReduction * 100f:0} %  (2 % je Punkt, höchstens 40 %)",
+                StatAttribute.Willpower    => $"Fläche ×{s.AbilityArea:0.00}  ·  Dauer ×{s.AbilityDuration:0.00}\nSet-Fähigkeit: Stärke ×{s.AbilityPower:0.00}, Abklingzeit −{s.AbilityCooldownReduction * 100f:0} %",
+                _                          => $"Bewegungstempo {s.MoveSpeed:0}  (80 + 10 je Punkt)  ·  Ausweichen {s.DodgeChance * 100f:0.#} %  (0,5 % je Punkt, höchstens 20 %)\nGeschosse +{s.ExtraProjectiles}  (+1 je {CharacterStats.PointsPerProjectile} Punkte, höchstens +{CharacterStats.MaxExtraProjectiles})" +
+                                              (s.ExtraProjectiles < CharacterStats.MaxExtraProjectiles ? $"  ·  nächstes bei {(s.ExtraProjectiles + 1) * CharacterStats.PointsPerProjectile}" : ""),
+            };
+            _infoStats.Text = effect;
+            _infoFlavor.Text = "";
+            _infoAction.Text = "";
+        }
+
+        /// <summary>Welche eigenen Fähigkeiten skalieren mit Intelligenz bzw. Stärke?</summary>
+        private string Scaling(StatAttribute a)
+        {
+            var names = new List<string>();
+            if (_player.Abilities != null)
+                foreach (var ab in _player.Abilities.Slots)
+                    if (ab != null && ab.ScalingAttribute == a) names.Add(ab.Name);
+            return names.Count > 0 ? $"\nStärkt: {string.Join(", ", names)}" : "\nStärkt aktuell keine deiner Fähigkeiten";
+        }
+
+        private void ShowSetInfo(EquipmentSetData data, SetManager sm)
+        {
+            RefreshAttributes(null);
+            _infoName.Text = data.DisplayName;
+            _infoName.AddThemeColorOverride("font_color", data.Color);
+            _infoType.Text = $"{sm.OwnedCountOf(data.Id)}/4 gesammelt  ·  {sm.WornCountOf(data.Id)}/4 angelegt";
+            _infoStats.Text = data.AbilityDesc;
+            var missing = new List<string>();
+            for (int i = 0; i < EquipmentSetData.SlotCount; i++)
+                if (!sm.Owns(data.Id, (EquipmentSlot)i)) missing.Add(ItemCatalog.SlotName((ItemSlot)i));
+            _infoFlavor.Text = missing.Count > 0 ? $"Fehlt: {string.Join(", ", missing)}" : "Alle 4 Teile (Kopf, Brust, Hände, Füße) schalten die Set-Fähigkeit frei.";
+            _infoAction.Text = sm.WornCountOf(data.Id) == 4 ? "Aktiv" : sm.CanEquipFullSet(data.Id) ? "Wählen: ganzes Set anlegen" : "";
         }
 
         // ─── Hilfen ───────────────────────────────────────────────────────
 
-        /// <summary>Fokus/Maus zeigen eine Infozeile; Element für Fokus-Wiederherstellung merken.</summary>
-        private void Hook(Button btn, string key, string info)
+        /// <summary>Quadratischer Platz mit Icon, Rahmen in Seltenheitsfarbe, Aufwertung unten rechts.</summary>
+        private static Button ItemButton(ItemInstance item, float size, string emptyText)
         {
-            _focusables[key] = btn;
-            btn.FocusEntered += () => _info.Text = info;
-            btn.MouseEntered += () => btn.GrabFocus();
+            var btn = new Button
+            {
+                CustomMinimumSize = new Vector2(size, size),
+                ClipText          = true,
+            };
+            if (item == null)
+            {
+                btn.Text = emptyText ?? "";
+                btn.AddThemeFontSizeOverride("font_size", 11);
+                btn.Modulate = new Color(1f, 1f, 1f, 0.55f);
+                return btn;
+            }
+            btn.Icon          = ItemIcons.ForItem(item.Def);
+            btn.ExpandIcon    = true;
+            btn.IconAlignment = HorizontalAlignment.Center;
+            btn.TextureFilter = TextureFilterEnum.Nearest;
+            btn.AddThemeConstantOverride("icon_max_width", (int)(size - 18));
+            TintBorder(btn, item.RarityColor);
+            if (item.Upgrade > 0)
+            {
+                var up = new Label
+                {
+                    Text = $"+{item.Upgrade}", HorizontalAlignment = HorizontalAlignment.Right,
+                    AnchorLeft = 0, AnchorRight = 1, AnchorTop = 1, AnchorBottom = 1,
+                    OffsetLeft = 0, OffsetRight = -4, OffsetTop = -18, OffsetBottom = -2,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                };
+                up.AddThemeFontSizeOverride("font_size", 12);
+                up.AddThemeColorOverride("font_color", ItemCatalog.RarityColor(ItemRarity.Rare));
+                up.AddThemeConstantOverride("outline_size", 4);
+                up.AddThemeColorOverride("font_outline_color", MenuStyle.Outline);
+                btn.AddChild(up);
+            }
+            return btn;
         }
 
-        /// <summary>Linker Akzentstreifen eines Buttons in der Set-Farbe.</summary>
+        /// <summary>Fokus/Maus zeigen die Details; Element für Fokus-Wiederherstellung merken.</summary>
+        private void Hook(Button btn, string key, ItemInstance item, string action)
+        {
+            _focusables[key] = btn;
+            btn.FocusEntered += () => ShowInfo(item, action);
+        }
+
+        /// <summary>Rahmen eines Buttons in einer Akzentfarbe (Seltenheit, Set).</summary>
         private static void TintBorder(Button btn, Color color)
         {
             foreach (var state in new[] { "normal", "hover", "pressed", "focus" })

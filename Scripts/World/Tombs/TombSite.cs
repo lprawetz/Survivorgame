@@ -174,7 +174,7 @@ namespace SurvivorGame.Tombs
 
             foreach (var p in _playersInRange)
             {
-                if (!IsInstanceValid(p) || p.IsDead || !input.IsActiveAbilityJustPressed(p.PlayerIndex)) continue;
+                if (!IsInstanceValid(p) || p.IsDead || (p.NearbyItem != null && IsInstanceValid(p.NearbyItem)) || !input.IsActiveAbilityJustPressed(p.PlayerIndex)) continue;
                 if (State == TombState.Ready) TryStartTrial();
                 else if (State == TombState.Cleared) OpenSarcophagus();
                 break;
@@ -289,6 +289,7 @@ namespace SurvivorGame.Tombs
 
             // Sofort speichern, damit die Befreiung auch bei einem Absturz erhalten bleibt
             save?.UnlockCharacter(_character.Id);
+            Progression.MemoryTracker.Instance?.AwardAll(Progression.MemoryTracker.TombReward, null);
 
             string name = _character.DisplayName;
             TombCutscene.Play(this, _character, RuneColor, () =>

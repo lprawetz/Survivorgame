@@ -96,14 +96,24 @@ namespace SurvivorGame.Tombs
             var map  = world.Map;
             var from = map.WorldToTile(groupCenter);
 
-            if (!TryFindNaturalTomb(map, from, out var tile))
+            _forced = !TryFindNaturalTomb(map, from, out var tile);
+            if (_forced)
             {
                 tile = PickForcedTombTile(from);
                 map.AddForcedTomb(tile);
                 world.Fog?.RefreshArea(tile, MapGenerator.ForcedTombLake + 3);
             }
 
-            string characterId = PickCharacter();
+            _siteTile = tile;
+            CreateSite(map, tile, PickCharacter());
+            EmitSignal(SignalName.Announcement, "Ein Grab der Helden ruft…", 4f);
+        }
+
+        private Vector2I _siteTile;
+        private bool     _forced;
+
+        private void CreateSite(MapGenerator map, Vector2I tile, string characterId)
+        {
             Site = new TombSite
             {
                 CharacterId    = characterId,
@@ -112,8 +122,55 @@ namespace SurvivorGame.Tombs
             };
             Site.Announcement += (text, seconds) => EmitSignal(SignalName.Announcement, text, seconds);
             GameWorld.AddToWorld(this, Site);
+        }
 
-            EmitSignal(SignalName.Announcement, "Ein Grab der Helden ruft…", 4f);
+        // ─── Spielstand ───────────────────────────────────────────────────
+
+        public Godot.Collections.Dictionary CaptureState()
+        {
+            bool hasSite = Site != null && IsInstanceValid(Site);
+            return new Godot.Collections.Dictionary
+            {
+                ["timer"]      = _timer,
+                ["awakened"]   = _awakened,
+                ["discovered"] = Discovered,
+                ["tileX"]      = _siteTile.X,
+                ["tileY"]      = _siteTile.Y,
+                ["forced"]     = _forced,
+                ["character"]  = hasSite ? Site.CharacterId ?? "" : "",
+                ["finished"]   = !hasSite || Site.IsFinished,
+            };
+        }
+
+        /// <summary>
+        /// Erwachtes Grab an derselben Stelle mit demselben Helden wiederherstellen. Eine
+        /// begonnene Prüfung startet von vorn; ein geöffnetes Grab erscheint nicht erneut.
+        /// </summary>
+        public void RestoreState(Godot.Collections.Dictionary d)
+        {
+            _timer     = Core.SessionSave.Float(d, "timer", AwakenTime);
+            _awakened  = Core.SessionSave.Bool(d, "awakened");
+            Discovered = Core.SessionSave.Bool(d, "discovered");
+            if (!_awakened) return;
+
+            var world = GameWorld.Instance;
+            if (world?.Map == null) return;
+            _siteTile = new Vector2I(Core.SessionSave.Int(d, "tileX"), Core.SessionSave.Int(d, "tileY"));
+            _forced   = Core.SessionSave.Bool(d, "forced");
+            if (_forced) AddForcedTombAt(world, _siteTile);
+
+            if (Core.SessionSave.Bool(d, "finished", true)) return;
+            string id = Core.SessionSave.Str(d, "character");
+            // Inzwischen anderweitig befreit? Dann enthält das Grab eine Gabe.
+            var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            if (id == "" || (save != null && save.IsCharacterUnlocked(id))) id = null;
+            CreateSite(world.Map, _siteTile, id);
+        }
+
+        private static void AddForcedTombAt(GameWorld world, Vector2I tile)
+        {
+            world.Map.AddForcedTomb(tile);
+            world.Fog?.RefreshArea(tile, MapGenerator.ForcedTombLake + 3);
         }
 
         // ─── Suche ────────────────────────────────────────────────────────

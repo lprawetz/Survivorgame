@@ -67,7 +67,7 @@ Die Nebencharaktere sollen nicht nur als spielbare Figuren, sondern als Teil ein
 - Namensstil:
   - kurze, klare Namen mit heller Klangfarbe und offenem Vokal
 
-2.4 Morvane – Die Stadt der Asche
+2.4 Morvaine – Die Stadt der Asche
 - Beschreibung:
   - Eine alte, düstere Stadt an den Rändern eines verfallenen Vulkans.
   - Graue Steintempel, monumentale Mausoleen und schmale Straßen aus schwarzem Gestein prägen das Bild.
@@ -113,7 +113,7 @@ Die Nebencharaktere sollen nicht nur als spielbare Figuren, sondern als Teil ein
   - dunkle, alte, schwere Namen
   - oft Bezug zu Schatten, Asche, Tod, Erinnerung oder Ritualen
 - Beispiele:
-  - Morvane, Varkh, Nyxar, Drenhal
+  - Morvaine, Varkh, Nyxar, Drenhal
 
 4. Händlercharaktere
 --------------------
@@ -257,7 +257,7 @@ Set-Aktive-Fähigkeit: „Windstoß"
 
 ------------------------------------------------------------
 
-5.4 Set der Asche-Stadt  [Todkultur – Morvane]
+5.4 Set der Asche-Stadt  [Todkultur – Morvaine]
 ----------------------------------------------
 Herkunft: Die Stadt der Asche, am Rand eines verfallenen Vulkans.
 Philosophie: Erinnerung ehren, den Tod achten, das Vergessen verhindern.
@@ -297,7 +297,7 @@ Set-Aktive-Fähigkeit: „Totenruf"
   - Anzahl Geister: 3 (skaliert nicht mit Level)
   - Dauer: 12 Sekunden pro Geist
   - Cooldown: 25 Sekunden
-  - Synergien: Besonders stark mit Morvane (Intelligenz/Willenskraft)
+  - Synergien: Besonders stark mit Morvaine (Intelligenz/Willenskraft)
 
 ------------------------------------------------------------
 

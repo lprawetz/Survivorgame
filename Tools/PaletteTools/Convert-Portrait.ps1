@@ -16,7 +16,7 @@ param(
     [double]$Dithering = 0.8,   # 0 = aus; Stärke der Fehlerverteilung
     [double]$LWeight = 1.2,     # Gewichtung der Helligkeit beim Farbabgleich
     [int]$Size = 0,             # 0 = Originalgröße, sonst vorher auf Size x Size verkleinern
-    [ValidateSet("Keine", "Thalira", "Esmeralda", "Rusk", "Vehyr", "Morvane")][string]$Preset = "Keine",
+    [ValidateSet("Keine", "Thalira", "Esmeralda", "Rusk", "Vehyr", "Morvaine")][string]$Preset = "Keine",
     [string]$Palette = "Assets/Palette/Survivorgame_Palette.gpl",
     [string[]]$Exclude = @(),   # gesperrte Palettenfarben, z. B. -Exclude Kuehlgrau_1,Gefahr_4
     [int]$Pixelate = 0,         # 0 = aus, sonst Pixelraster (z. B. 128 -> 8-px-Blöcke bei 1024 px)
@@ -78,8 +78,8 @@ switch ($Preset) {
         # Türkis bleibt XP/Obelisk vorbehalten, dunkles Gras machte den Umhang zu grün; siehe Docs/Werdegang/Vehyr/README.md
         [PortraitQuant]::ExcludeColors([string[]]@("Tuerkis_1", "Tuerkis_2", "Tuerkis_3", "Tuerkis_4", "Tuerkis_5", "Gras_1", "Gras_2"))
     }
-    "Morvane" {
-        # Kein Grün/Türkis im nächtlichen Friedhof; Violett der Robe kräftiger (Tod-Reihe); siehe Docs/Werdegang/Morvane/README.md
+    "Morvaine" {
+        # Kein Grün/Türkis im nächtlichen Friedhof; Violett der Robe kräftiger (Tod-Reihe); siehe Docs/Werdegang/Morvaine/README.md
         [PortraitQuant]::ExcludeColors([string[]]@("Gras_1", "Gras_2", "Tuerkis_1", "Tuerkis_2", "Tuerkis_3", "Tuerkis_4", "Tuerkis_5"))
         # Violett-Töne 290–355° ab Sättigung 0,03 -> Zielfarbton 322°, Sättigung ×2, Helligkeit +0,03 (kräftiges Tod-Violett)
         $v = [PortraitQuant]::BoostGlow($img, 290, 355, 0.03, 322, 2.0, 0.03); $img.Dispose(); $img = $v

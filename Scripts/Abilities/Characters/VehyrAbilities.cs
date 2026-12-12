@@ -10,6 +10,7 @@ namespace SurvivorGame.Abilities
     public class Windpfeil : Ability
     {
         public override string     Id          => "veh_windpfeil";
+        public override bool       FiresProjectiles => true;
         public override string     Name        => "Windpfeil";
         public override string     Description => "Schneller Pfeil auf den nächsten Gegner. Durchschlägt Gegner, +10 % Krit-Chance.";
         public override bool       IsStarter   => true;
@@ -46,12 +47,13 @@ namespace SurvivorGame.Abilities
         }
     }
 
-    /// <summary>Sichelklingen fliegen in Laufrichtung.</summary>
+    /// <summary>Sichelklingen fliegen in Zielrichtung (rechter Stick, sonst Laufrichtung).</summary>
     public class Klingenwind : Ability
     {
         public override string     Id          => "veh_klingenwind";
+        public override bool       FiresProjectiles => true;
         public override string     Name        => "Klingenwind";
-        public override string     Description => "Sichelklingen aus Wind fliegen fächerförmig in Laufrichtung.";
+        public override string     Description => "Sichelklingen aus Wind fliegen fächerförmig in Blickrichtung (rechter Stick zielt).";
         public override DamageKind Kind        => DamageKind.Physical;
         public override (string Name, string Description) MasteryA => ("Sichelmond", "Die Klingen kehren wie Bumerangs zurück.");
         public override (string Name, string Description) MasteryB => ("Klingenkranz", "+4 Klingen in alle Richtungen.");
@@ -68,7 +70,7 @@ namespace SurvivorGame.Abilities
             if (Targeting.Nearest(Pos, 500f) == null) return false;
             var s = S;
             int n = N(s.Count);
-            Vector2 dir = MoveDir;
+            Vector2 dir = AimDir;
             for (int i = 0; i < n; i++)
             {
                 Vector2 d = Mastery == 2
@@ -162,9 +164,9 @@ namespace SurvivorGame.Abilities
                 int ticks = 0;
                 var twister = new SkillZone
                 {
-                    Owner = Owner, GlobalPosition = Pos + MoveDir.Rotated(Mathf.Tau * i / n) * 60f, Radius = Area(s.Radius),
+                    Owner = Owner, GlobalPosition = Pos + AimDir.Rotated(Mathf.Tau * i / n) * 60f, Radius = Area(s.Radius),
                     Duration = Dur(s.Duration), TickInterval = 0.1f, Color = Col, AboveEntities = true,
-                    Velocity = MoveDir.Rotated(Mathf.Tau * i / n) * speed,
+                    Velocity = AimDir.Rotated(Mathf.Tau * i / n) * speed,
                 };
                 twister.OnUpdate = (z, dt) =>
                 {
@@ -271,6 +273,7 @@ namespace SurvivorGame.Abilities
     public class Falkenauge : Ability
     {
         public override string     Id          => "veh_falkenauge";
+        public override bool       FiresProjectiles => true;
         public override string     Name        => "Falkenauge";
         public override string     Description => "Eine Pfeilsalve sucht den Gegner mit den meisten Lebenspunkten. 50 % mehr Schaden gegen Champions und Bosse.";
         public override DamageKind Kind        => DamageKind.Physical;

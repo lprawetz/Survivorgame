@@ -29,9 +29,9 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -230.0
-offset_top = -120.0
+offset_top = -205.0
 offset_right = 230.0
-offset_bottom = 115.0
+offset_bottom = 235.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -74,6 +74,53 @@ max_value = 1.0
 step = 0.05
 value = 1.0
 
+[node name="DisplayHeader" type="Label" parent="Panel/VBoxContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Anzeige"
+
+[node name="ModeRow" type="HBoxContainer" parent="Panel/VBoxContainer"]
+layout_mode = 2
+
+[node name="ModeLabel" type="Label" parent="Panel/VBoxContainer/ModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Anzeigemodus"
+
+[node name="WindowMode" type="OptionButton" parent="Panel/VBoxContainer/ModeRow"]
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+
+[node name="ResolutionRow" type="HBoxContainer" parent="Panel/VBoxContainer"]
+layout_mode = 2
+
+[node name="ResolutionLabel" type="Label" parent="Panel/VBoxContainer/ResolutionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Fenstergröße"
+
+[node name="Resolution" type="OptionButton" parent="Panel/VBoxContainer/ResolutionRow"]
+custom_minimum_size = Vector2(220, 0)
+layout_mode = 2
+
+[node name="CombatHeader" type="Label" parent="Panel/VBoxContainer"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Kampf"
+
+[node name="CombatRow" type="HBoxContainer" parent="Panel/VBoxContainer"]
+layout_mode = 2
+
+[node name="EnemyHealthBars" type="CheckButton" parent="Panel/VBoxContainer/CombatRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Gegner-Lebensbalken"
+
+[node name="DamageNumbers" type="CheckButton" parent="Panel/VBoxContainer/CombatRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Schadenszahlen"
+
 [node name="BackButton" type="Button" parent="."]
 layout_mode = 1
 anchors_preset = 2
@@ -85,3 +132,18 @@ offset_right = 230.0
 offset_bottom = -30.0
 grow_vertical = 0
 text = "Zurück"
+
+[node name="ApplyButton" type="Button" parent="."]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -230.0
+offset_top = -80.0
+offset_right = -50.0
+offset_bottom = -30.0
+grow_horizontal = 0
+grow_vertical = 0
+text = "Übernehmen"

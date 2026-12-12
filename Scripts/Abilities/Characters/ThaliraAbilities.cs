@@ -10,6 +10,7 @@ namespace SurvivorGame.Abilities
     public class Wasserkugel : Ability
     {
         public override string Id          => "tha_wasserkugel";
+        public override bool       FiresProjectiles => true;
         public override string Name        => "Wasserkugel";
         public override string Description => "Eine Wasserkugel trifft den nächsten Gegner und prallt zu weiteren ab. Getroffene sind nass.";
         public override bool   IsStarter   => true;

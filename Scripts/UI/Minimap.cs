@@ -6,7 +6,8 @@ namespace SurvivorGame.UI
 {
     /// <summary>
     /// Minikarte mit Fog of War (rechts oben, unter dem Feld von P2).
-    ///   - Zeigt nur Gebiet, das in dieser Runde schon aufgedeckt wurde (FogOfWar).
+    ///   - Zeigt nur Gebiet, das in dieser Welt schon aufgedeckt wurde (FogOfWar, bleibt über Runden).
+    ///   - Entdeckte Dörfer und Legendäre Schmieden kommen aus dem WorldAtlas.
     ///   - Markierungen: Spieler (Spielerfarbe), Händler (Gold) und das Grab der Helden
     ///     (Runenfarbe) – Händler und Grab erst, wenn ihr Standort aufgedeckt ist.
     ///   - Taste M (Gamepad: Back/Select) schaltet zwischen kleiner Karte und großer Übersicht.
@@ -210,6 +211,44 @@ namespace SurvivorGame.UI
 
         private static int FloorDiv(int a, int b) => a >= 0 ? a / b : -((-a + b - 1) / b);
 
+        // ─── Gemeinsame Symbole (auch für den Kartenbildschirm) ───────────
+
+        /// <summary>Dorf: Palisadenring mit hellem Platz.</summary>
+        public static void DrawVillageIcon(CanvasItem c, Vector2 p, float scale)
+        {
+            c.DrawCircle(p, 5.5f * scale, new Color("1B051C"));
+            c.DrawCircle(p, 4.5f * scale, new Color("C9A66B"));
+            c.DrawRect(new Rect2(p - new Vector2(1.5f, 1.5f) * scale, new Vector2(3, 3) * scale), new Color("6B3E26"));
+        }
+
+        /// <summary>Legendäre Schmiede: glühende Raute mit dunklem Rand.</summary>
+        /// <summary>Turm: schmaler Schaft mit Spitze; benutzt = gedämpft, sonst mit Bernstein-Licht.</summary>
+        public static void DrawTowerIcon(CanvasItem c, Vector2 p, float scale, bool used)
+        {
+            Color outline = new("1B051C"), body = used ? new Color("6A657D") : new Color("C9BCA7"), top = used ? new Color("4E415B") : new Color("FDCA3A");
+            var shaft = new[] { p + new Vector2(-3, 4) * scale, p + new Vector2(-2, -4) * scale, p + new Vector2(2, -4) * scale, p + new Vector2(3, 4) * scale };
+            c.DrawRect(new Rect2(p + new Vector2(-4, -5) * scale, new Vector2(8, 10) * scale), outline);
+            c.DrawColoredPolygon(shaft, body);
+            c.DrawColoredPolygon(new[] { p + new Vector2(-3, -4) * scale, p + new Vector2(0, -8) * scale, p + new Vector2(3, -4) * scale }, top);
+        }
+
+        public static void DrawForgeIcon(CanvasItem c, Vector2 p, float scale, float time)
+        {
+            float s = (5.5f + 0.6f * Mathf.Sin(time * 3f)) * scale;
+            var outer = new[] { p + new Vector2(0, -s - 1.5f), p + new Vector2(s + 1.5f, 0), p + new Vector2(0, s + 1.5f), p + new Vector2(-s - 1.5f, 0) };
+            var inner = new[] { p + new Vector2(0, -s), p + new Vector2(s, 0), p + new Vector2(0, s), p + new Vector2(-s, 0) };
+            c.DrawColoredPolygon(outer, new Color("1B051C"));
+            c.DrawColoredPolygon(inner, new Color("EA7105"));
+            c.DrawRect(new Rect2(p - new Vector2(1.5f, 1.5f) * scale, new Vector2(3, 3) * scale), new Color("FDCA3A"));
+        }
+
+        /// <summary>Farbe eines Bioms als RGB-Bytes (null für unbekannt).</summary>
+        public static byte[] BiomeColorBytes(byte biome)
+        {
+            BuildColorTable();
+            return biome < _biomeColors.Length ? _biomeColors[biome] : null;
+        }
+
         private static void BuildColorTable()
         {
             if (_biomeColors != null) return;
@@ -265,6 +304,59 @@ namespace SurvivorGame.UI
                     Vector2 p = ToMap(m.GlobalPosition);
                     if (rect.HasPoint(p))
                         DrawRect(new Rect2(p - new Vector2(3, 3), new Vector2(6, 6)), new Color(1f, 0.82f, 0.2f));
+                }
+
+            // Dörfer: Palisadenring mit hellem Platz
+            foreach (Node node in GetTree().GetNodesInGroup("village"))
+                if (node is Node2D v && _fog.IsRevealed(_map.WorldToTile(v.GlobalPosition)))
+                {
+                    Vector2 p = ToMap(v.GlobalPosition);
+                    if (!rect.HasPoint(p)) continue;
+                    DrawVillageIcon(this, p, 1f);
+                }
+
+            // Entdeckte Dörfer aus früheren Runden (auch wenn sie gerade nicht geladen sind)
+            var atlas = GameWorld.Instance?.Atlas;
+            if (atlas != null)
+                foreach (var place in atlas.Villages)
+                {
+                    Vector2 p = ToMap(place.Position);
+                    if (rect.HasPoint(p)) DrawVillageIcon(this, p, 1f);
+                }
+
+            // Legendäre Schmieden: entdeckte aus dem Atlas, dazu gesehene, aber noch unbenannte
+            if (atlas != null)
+                foreach (var place in atlas.Forges)
+                {
+                    Vector2 p = ToMap(place.Position);
+                    if (rect.HasPoint(p)) DrawForgeIcon(this, p, 1f, _time);
+                }
+            foreach (Node node in GetTree().GetNodesInGroup("legendary_forge"))
+                if (node is Node2D f && _fog.IsRevealed(_map.WorldToTile(f.GlobalPosition)))
+                {
+                    Vector2 p = ToMap(f.GlobalPosition);
+                    if (rect.HasPoint(p)) DrawForgeIcon(this, p, 1f, _time);
+                }
+
+            // Türme / Leuchttürme / Aussichtspunkte (benutzte gedämpft)
+            foreach (Node node in GetTree().GetNodesInGroup("watchtower"))
+                if (node is Poi.Watchtower t && IsInstanceValid(t) && _fog.IsRevealed(_map.WorldToTile(t.GlobalPosition)))
+                {
+                    Vector2 p = ToMap(t.GlobalPosition);
+                    if (rect.HasPoint(p)) DrawTowerIcon(this, p, 1f, t.IsUsed);
+                }
+
+            // Jagdziele (nur sichtbar, wenn ihr Gebiet aufgedeckt ist)
+            foreach (Node node in GetTree().GetNodesInGroup("hunt_target"))
+                if (node is Node2D h && IsInstanceValid(h) && _fog.IsRevealed(_map.WorldToTile(h.GlobalPosition)))
+                {
+                    Vector2 p = ToMap(h.GlobalPosition);
+                    if (!rect.HasPoint(p)) continue;
+                    float s = 4f + 1f * (0.5f + 0.5f * Mathf.Sin(_time * 5f));
+                    DrawLine(p + new Vector2(-s, -s), p + new Vector2(s, s), Colors.Black, 3f);
+                    DrawLine(p + new Vector2(-s, s), p + new Vector2(s, -s), Colors.Black, 3f);
+                    DrawLine(p + new Vector2(-s, -s), p + new Vector2(s, s), new Color("D6303A"), 1.6f);
+                    DrawLine(p + new Vector2(-s, s), p + new Vector2(s, -s), new Color("D6303A"), 1.6f);
                 }
 
             // Grab der Helden

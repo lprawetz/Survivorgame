@@ -10,6 +10,7 @@ namespace SurvivorGame.Abilities
     public class Steinwurf : Ability
     {
         public override string     Id          => "rusk_steinwurf";
+        public override bool       FiresProjectiles => true;
         public override string     Name        => "Steinwurf";
         public override string     Description => "Wirft einen schweren Stein auf den nächsten Gegner und stößt ihn zurück.";
         public override bool       IsStarter   => true;
@@ -150,6 +151,7 @@ namespace SurvivorGame.Abilities
     public class RollenderFels : Ability
     {
         public override string     Id          => "rusk_fels";
+        public override bool       FiresProjectiles => true;
         public override string     Name        => "Rollender Fels";
         public override string     Description => "Ein großer Brocken rollt langsam durch die Gegner, trifft jeden einmal und stößt ihn weg.";
         public override DamageKind Kind        => DamageKind.Physical;

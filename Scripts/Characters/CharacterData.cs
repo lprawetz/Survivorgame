@@ -43,16 +43,17 @@ namespace SurvivorGame.Characters
         };
 
         /// <summary>Punkte pro Level-Up-Wahl (Ausdauer ist sehr stark, daher nur +1).</summary>
-        public static int PointsPerPick(this StatAttribute a) => a == StatAttribute.Endurance ? 1 : 2;
+        // Doppelt so viel wie früher: Es gibt deutlich weniger Level-Ups (ExperienceSystem.ComputeXpRequired)
+        public static int PointsPerPick(this StatAttribute a) => a == StatAttribute.Endurance ? 2 : 4;
 
         public static string Effect(this StatAttribute a) => a switch
         {
-            StatAttribute.Intelligence => "Schaden magischer Fähigkeiten",
-            StatAttribute.Strength     => "Schaden physischer Fähigkeiten",
+            StatAttribute.Intelligence => "Schaden magischer Fähigkeiten, Erfahrung, Sammelradius, Set-Fähigkeit",
+            StatAttribute.Strength     => "Schaden physischer Fähigkeiten, Leben, Rückstoß",
             StatAttribute.Agility      => "Krit-Chance und kürzere Abklingzeiten",
             StatAttribute.Constitution => "Leben, Regeneration und Widerstand",
             StatAttribute.Willpower    => "Fläche und Dauer der Fähigkeiten, Set-Fähigkeit",
-            StatAttribute.Endurance    => "Bewegungsgeschwindigkeit",
+            StatAttribute.Endurance    => "Bewegungsgeschwindigkeit, Ausweichen, Geschosse (je 15 Punkte)",
             _                      => ""
         };
     }
@@ -67,7 +68,7 @@ namespace SurvivorGame.Characters
         public int Agility { get; set; }        // Krit-Chance / Abklingzeiten
         public int Constitution { get; set; }   // Max HP / HP-Regen / Widerstände
         public int Willpower { get; set; }      // Fläche / Dauer / Set-Fähigkeit
-        public int Endurance { get; set; }      // Bewegungsgeschwindigkeit
+        public int Endurance { get; set; }      // Bewegungsgeschwindigkeit / Ausweichen / Geschosse
 
         public CharacterStats Clone() => (CharacterStats)MemberwiseClone();
 
@@ -95,7 +96,7 @@ namespace SurvivorGame.Characters
         }
 
         // Abgeleitete Werte
-        public float MaxHp        => 50f + Constitution * 15f;
+        public float MaxHp        => 50f + Constitution * 15f + Strength * 3f;   // Stärke: rohe Kraft macht zäher
         public float HpRegen      => Constitution * 0.5f;
         public float MoveSpeed    => 80f + Endurance * 10f;
         public float CritChance   => Agility * 0.02f;
@@ -115,7 +116,28 @@ namespace SurvivorGame.Characters
         public float DamageReduction => Mathf.Min(0.4f, Constitution * 0.02f);
 
         /// <summary>Stärke der Set-Fähigkeit (Schaden/Heilung) durch Willenskraft.</summary>
-        public float AbilityPower => 1f + Willpower * 0.05f;
+        public float AbilityPower => 1f + Willpower * 0.05f + Intelligence * 0.01f;
+
+        // ─── Zweitwirkungen, damit Stärke und Intelligenz für jeden Charakter zählen ───
+
+        /// <summary>Rückstoß der eigenen Fähigkeiten (Stärke): +1 % je Punkt.</summary>
+        public float KnockbackScale => 1f + Strength * 0.01f;
+
+        /// <summary>Zusätzliche Erfahrung für eigene Kills (Intelligenz): +0,5 % je Punkt, höchstens +25 %.</summary>
+        public float XpBonus => Mathf.Min(0.25f, Intelligence * 0.005f);
+
+        /// <summary>Größerer Sammelradius für Materialien (Intelligenz): +1,5 px je Punkt.</summary>
+        public float PickupBonus => Intelligence * 1.5f;
+
+        // ─── Ausdauer ───
+
+        /// <summary>Chance, einem Treffer ganz auszuweichen (Ausdauer): 0,5 % je Punkt, höchstens 20 %.</summary>
+        public float DodgeChance => Mathf.Min(0.20f, Endurance * 0.005f);
+
+        public const int PointsPerProjectile = 15;
+        public const int MaxExtraProjectiles = 2;
+        /// <summary>Zusätzliche Geschosse für alle Geschoss-Fähigkeiten (Ausdauer): +1 je 15 Punkte, höchstens +2.</summary>
+        public int ExtraProjectiles => Mathf.Clamp(Endurance / PointsPerProjectile, 0, MaxExtraProjectiles);
 
         /// <summary>Abklingzeit-Reduktion der Set-Fähigkeit durch Willenskraft, max. 40 %.</summary>
         public float AbilityCooldownReduction => Mathf.Min(0.4f, Willpower * 0.02f);
@@ -234,7 +256,7 @@ namespace SurvivorGame.Characters
                         Endurance    = 5
                     },
                     portraitPath: "res://Assets/Characters/Fire/Esmeralda_portrait_pixel.png",
-                    spritePath:   "res://Assets/Characters/Fire/Esmeralda_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Fire/Esmeralda_sprite.png",
                     variantNames: new[] { "Esmeralda", "Sera", "Vael", "Kaelra" },
                     attributeWeights: new[]
                     {
@@ -262,7 +284,7 @@ namespace SurvivorGame.Characters
                         Endurance    = 2
                     },
                     portraitPath: "res://Assets/Characters/Earth/Rusk_portrait_pixel.png",
-                    spritePath:   "res://Assets/Characters/Earth/Rusk_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Earth/Rusk_sprite.png",
                     variantNames: new[] { "Rusk", "Korrath", "Borvann", "Tharok" },
                     attributeWeights: new[]
                     {
@@ -289,7 +311,7 @@ namespace SurvivorGame.Characters
                         Endurance    = 4
                     },
                     portraitPath: "res://Assets/Characters/Water/Thalira_portrait_pixel.png",
-                    spritePath:   "res://Assets/Characters/Water/Thalira_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Water/Thalira_sprite.png",
                     variantNames: new[] { "Thalira", "Nyris", "Selva", "Osea" },
                     attributeWeights: new[]
                     {
@@ -325,9 +347,9 @@ namespace SurvivorGame.Characters
                     })
             },
             {
-                "Morvane", new CharacterData(
-                    id: "Morvane",
-                    displayName: "Morvane",
+                "Morvaine", new CharacterData(
+                    id: "Morvaine",
+                    displayName: "Morvaine",
                     role: "Totensprecher / Magier",
                     description: "Eine Präsenz zwischen Leben, Erinnerung und Verfall. " +
                                  "Er ist nicht der Feind des Lebens – sondern jener, der es versteht. " +
@@ -342,9 +364,9 @@ namespace SurvivorGame.Characters
                         Willpower    = 9,
                         Endurance    = 3
                     },
-                    portraitPath: "res://Assets/Characters/Death/Morvane_portrait_pixel.png",
-                    spritePath:   "res://Assets/Characters/Death/Morvane_sketch.svg",
-                    variantNames: new[] { "Morvane", "Varkh", "Nyxar", "Drenhal" },
+                    portraitPath: "res://Assets/Characters/Death/Morvaine_portrait_pixel.png",
+                    spritePath:   "res://Assets/Characters/Death/Morvaine_sketch.svg",
+                    variantNames: new[] { "Morvaine", "Varkh", "Nyxar", "Drenhal" },
                     attributeWeights: new[]
                     {
                         W(StatAttribute.Intelligence, 3), W(StatAttribute.Willpower, 3), W(StatAttribute.Constitution, 2),
