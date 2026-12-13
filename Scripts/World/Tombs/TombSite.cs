@@ -48,6 +48,9 @@ namespace SurvivorGame.Tombs
         /// <summary>Charakter im Grab (null = alle frei, das Grab enthält eine Gabe).</summary>
         public string CharacterId { get; set; }
 
+        /// <summary>Grab eines bereits befreiten Helden: enthält das Griff-Bruchstück seiner legendären Waffe (sonst null).</summary>
+        public string FragmentId { get; set; }
+
         [Signal] public delegate void AnnouncementEventHandler(string text, float seconds);
 
         public TombState State    { get; private set; } = TombState.Ready;
@@ -91,6 +94,9 @@ namespace SurvivorGame.Tombs
 
             if (CharacterId != null && CharacterDatabase.All.TryGetValue(CharacterId, out _character))
                 RuneColor = ElementColor(_character.Element);
+            else if (Legendary.LegendaryCatalog.Fragment(FragmentId) is { } frag
+                     && CharacterDatabase.All.TryGetValue(frag.Weapon.CharacterId, out var owner))
+                RuneColor = ElementColor(owner.Element);
 
             // Boden-Ebene (unter den Figuren): Barriere, Runenkreis, Fortschritt
             _ground = new Node2D { ZIndex = -5, Name = "Ground" };
@@ -241,7 +247,10 @@ namespace SurvivorGame.Tombs
 
             // Grabwächter: zäh, aber träge – man kann ihnen im Kreis ausweichen
             var guardian = spawner.SpawnCustom(pos, e =>
-                e.ApplyModifiers(hpMul: 1.6f, damageMul: 1f, speedMul: 0.7f, scaleMul: 1.25f, tint: tint));
+            {
+                e.ApplyModifiers(hpMul: 1.6f, damageMul: 1f, speedMul: 0.7f, scaleMul: 1.25f, tint: tint);
+                e.Hunting = true; // Grabwächter greifen die Prüflinge sofort an
+            });
             if (guardian != null) _guardians.Add(guardian);
         }
 
@@ -276,6 +285,16 @@ namespace SurvivorGame.Tombs
         {
             State = TombState.Opened;
             var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+
+            // Grab eines befreiten Helden: ein Bruchstück seiner Waffe
+            if (_character == null && Legendary.LegendaryCatalog.Fragment(FragmentId) is { } fragment)
+            {
+                Legendary.LegendaryManager.Instance?.Drop(GlobalPosition + new Vector2(0, 30), fragment.Id);
+                Progression.MemoryTracker.Instance?.AwardAll(Progression.MemoryTracker.TombReward, null);
+                Announce($"Im Grab ruht ein Bruchstück: {fragment.Name} – Teil von {fragment.Weapon.FullName}.", 6f);
+                DropBarrier();
+                return;
+            }
 
             if (_character == null)
             {

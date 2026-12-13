@@ -9,7 +9,11 @@ namespace SurvivorGame.Villages
     /// </summary>
     public partial class VillageBuilding : Area2D
     {
-        public enum Kind { Schmied, Materialhaendler, Gluecksspiel, Verzauberer, Wirt }
+        public enum Kind { Schmied, Materialhaendler, Gluecksspiel, Verzauberer, Wirt, Truhe, Esse }
+
+        /// <summary>Eigener Titel (z. B. Name der Legendären Schmiede), sonst <see cref="Title(Kind)"/>.</summary>
+        public string CustomTitle { get; set; }
+        public string DisplayTitle => CustomTitle ?? Title(BuildingKind);
 
         public Kind    BuildingKind { get; set; }
         public Village Village      { get; set; }
@@ -27,6 +31,8 @@ namespace SurvivorGame.Villages
             Kind.Gluecksspiel     => "Glücksspieler",
             Kind.Verzauberer      => "Verzauberer",
             Kind.Wirt             => "Wirtshaus",
+            Kind.Truhe            => "Dorftruhe",
+            Kind.Esse             => "Legendäre Schmiede",
             _                     => k.ToString(),
         };
 
@@ -35,14 +41,19 @@ namespace SurvivorGame.Villages
             CollisionLayer = 16; // interactable
             CollisionMask  = 1;  // player_body
             Monitorable    = false;
-            AddChild(new CollisionShape2D { Shape = new CircleShape2D { Radius = 70f } });
+            float radius = BuildingKind switch { Kind.Esse => 150f, Kind.Truhe => 50f, _ => 70f };
+            AddChild(new CollisionShape2D { Shape = new CircleShape2D { Radius = radius } });
             BodyEntered += OnBodyEntered;
             BodyExited  += OnBodyExited;
 
-            _prompt = MakeLabel("[Aktiv-Taste] Betreten", new Vector2(-90, -96), 12, UI.MenuStyle.Accent);
+            string action = BuildingKind switch { Kind.Esse => "[Aktiv-Taste] An die Esse treten", Kind.Truhe => "[Aktiv-Taste] Öffnen", _ => "[Aktiv-Taste] Betreten" };
+            Vector2 promptPos = BuildingKind switch { Kind.Esse => new Vector2(-90, 40), Kind.Truhe => new Vector2(-90, -52), _ => new Vector2(-90, -96) };
+            _prompt = MakeLabel(action, promptPos, 12, UI.MenuStyle.Accent);
             _prompt.Visible = false;
             AddChild(_prompt);
-            AddChild(MakeLabel(Title(BuildingKind), new Vector2(-90, 28), 12, UI.MenuStyle.TitleColor));
+            // Die Legendäre Schmiede zeigt ihren Namen selbst
+            if (BuildingKind != Kind.Esse)
+                AddChild(MakeLabel(DisplayTitle, new Vector2(-90, BuildingKind == Kind.Truhe ? 14 : 28), 12, UI.MenuStyle.TitleColor));
         }
 
         private static Label MakeLabel(string text, Vector2 pos, int size, Color color)
@@ -96,6 +107,9 @@ namespace SurvivorGame.Villages
 
         public override void _Draw()
         {
+            if (BuildingKind == Kind.Esse) return; // zeichnet die Legendäre Schmiede
+            if (BuildingKind == Kind.Truhe) { DrawChest(); return; }
+
             // Haus: Wand, Dach in Gebäudefarbe, Tür, Schild mit Symbol
             Color roof = BuildingKind switch
             {
@@ -141,6 +155,23 @@ namespace SurvivorGame.Villages
                     DrawRect(new Rect2(s + new Vector2(-7, -10), new Vector2(14, 4)), new Color("FCF3D9"));
                     break;
             }
+        }
+
+        /// <summary>Dorftruhe: beschlagene Holzkiste mit Bernstein-Schloss (Palette).</summary>
+        private void DrawChest()
+        {
+            var body = new Rect2(-22, -14, 44, 24);
+            var lid  = new Rect2(-22, -26, 44, 13);
+            DrawRect(new Rect2(-25, -29, 50, 42), Outline);
+            DrawRect(body, new Color("814530"));                       // Erde_2
+            DrawRect(lid, new Color("9F5F3A"));                        // Erde_3
+            DrawRect(new Rect2(-22, -26, 44, 3), new Color("BA8150"));  // Erde_4, Lichtkante
+            DrawRect(new Rect2(-22, -14, 44, 2), Outline);
+            foreach (float x in new[] { -16f, 13f })
+                DrawRect(new Rect2(x, -26, 3, 36), new Color("4E415B"));  // Neutral_3, Beschlag
+            DrawRect(new Rect2(-4, -17, 8, 9), Outline);
+            DrawRect(new Rect2(-3, -16, 6, 7), new Color("E7A203"));     // Bernstein_3, Schloss
+            DrawRect(new Rect2(-1, -14, 2, 3), Outline);
         }
     }
 }

@@ -38,19 +38,9 @@ namespace SurvivorGame
         // Getrennte Gamepads: Slot wartet auf Wiederverbindung
         private readonly bool[] _slotWaitingForPad = new bool[MaxPlayers];
 
-        // Für „gerade gedrückt"-Erkennung der Gamepad-Südtaste
-        private readonly bool[] _padPrev = new bool[MaxPlayers];
-        private readonly bool[] _padCur  = new bool[MaxPlayers];
-
-        // Shared-Modus: freie Gamepads steuern P1
-        private bool _freePadPrev, _freePadCur;
-        // „Alles aufheben“ (X / F / Num 0 bzw. rechte Strg)
-        private readonly bool[] _lootCur  = new bool[MaxPlayers];
-        private readonly bool[] _lootPrev = new bool[MaxPlayers];
-        private bool _rightCtrl;
-        // Inventar (Steuerkreuz oben / I / Num 1)
-        private readonly bool[] _invCur  = new bool[MaxPlayers];
-        private readonly bool[] _invPrev = new bool[MaxPlayers];
+        // Zustand aller belegbaren Aktionen je Slot (aktuelles / voriges Bild) – siehe Core.InputBindings
+        private readonly bool[,] _bindCur  = new bool[MaxPlayers, BindCount];
+        private readonly bool[,] _bindPrev = new bool[MaxPlayers, BindCount];
 
         // Stick-Stellung je Gamepad/Achse für Menü-Schritte (nur beim Überschreiten der Schwelle)
         private readonly Dictionary<(int, JoyAxis), int> _stickStep = new();
@@ -109,91 +99,95 @@ namespace SurvivorGame
             InputMap.ActionAddEvent(action, ev);
         }
 
+        private static readonly int BindCount = System.Enum.GetValues(typeof(Core.GameBind)).Length;
+
         public override void _Process(double delta)
         {
-            // Gamepad-Tastenzustand einmal pro Frame erfassen (Autoloads laufen vor der Szene)
-            for (int i = 0; i < MaxPlayers; i++)
-            {
-                _padPrev[i] = _padCur[i];
-                _padCur[i]  = _slotKind[i] == DeviceKind.Gamepad && _slotJoyId[i] >= 0
-                              && Input.IsJoyButtonPressed(_slotJoyId[i], JoyButton.A);
-            }
+            // Seiten-Tasten (linke/rechte Strg, Umschalt, Alt): Loslassen per Abfrage erkennen,
+            // falls ein Menü das Loslassen-Event verschluckt hat
+            if (Core.InputBindings.SidesDown.Count > 0)
+                Core.InputBindings.SidesDown.RemoveWhere(s => !Input.IsPhysicalKeyPressed(s.Item1));
 
+            // Tastenzustand aller belegbaren Aktionen einmal pro Frame erfassen (Autoloads laufen vor der Szene)
             for (int i = 0; i < MaxPlayers; i++)
-            {
-                _lootPrev[i] = _lootCur[i];
-                _lootCur[i]  = _slotKind[i] switch
+                for (int b = 0; b < BindCount; b++)
                 {
-                    DeviceKind.Gamepad        => _slotJoyId[i] >= 0 && Input.IsJoyButtonPressed(_slotJoyId[i], JoyButton.X),
-                    DeviceKind.KeyboardWasd   => Input.IsPhysicalKeyPressed(Key.F),
-                    DeviceKind.KeyboardArrows => Input.IsPhysicalKeyPressed(Key.Kp0) || _rightCtrl,
-                    DeviceKind.Shared         => Input.IsPhysicalKeyPressed(Key.F) || FreePadPressed(JoyButton.X),
-                    _                         => false,
-                };
-            }
-
-            for (int i = 0; i < MaxPlayers; i++)
-            {
-                _invPrev[i] = _invCur[i];
-                _invCur[i]  = _slotKind[i] switch
-                {
-                    DeviceKind.Gamepad        => _slotJoyId[i] >= 0 && Input.IsJoyButtonPressed(_slotJoyId[i], JoyButton.DpadUp),
-                    DeviceKind.KeyboardWasd   => Input.IsPhysicalKeyPressed(Key.I),
-                    DeviceKind.KeyboardArrows => Input.IsPhysicalKeyPressed(Key.Kp1),
-                    DeviceKind.Shared         => Input.IsPhysicalKeyPressed(Key.I) || FreePadPressed(JoyButton.DpadUp),
-                    _                         => false,
-                };
-            }
-
-            _freePadPrev = _freePadCur;
-            _freePadCur  = false;
-            if (FindSlot(DeviceKind.Shared, -1) >= 0)
-                foreach (int pad in Input.GetConnectedJoypads())
-                    if (!IsPadAssigned(pad) && Input.IsJoyButtonPressed(pad, JoyButton.A))
-                        _freePadCur = true;
+                    _bindPrev[i, b] = _bindCur[i, b];
+                    _bindCur[i, b]  = BindDown(i, (Core.GameBind)b);
+                }
         }
 
-        private bool FreePadPressed(JoyButton button)
+        /// <summary>Ist die Aktion für diesen Slot gerade gedrückt (nach seiner Belegung)?</summary>
+        private bool BindDown(int slot, Core.GameBind b)
         {
-            foreach (int pad in Input.GetConnectedJoypads())
-                if (!IsPadAssigned(pad) && Input.IsJoyButtonPressed(pad, button)) return true;
-            return false;
+            switch (_slotKind[slot])
+            {
+                case DeviceKind.KeyboardWasd:   return Core.InputBindings.KeyDown(Core.InputBindings.Get(Core.BindScheme.Wasd, b));
+                case DeviceKind.KeyboardArrows: return Core.InputBindings.KeyDown(Core.InputBindings.Get(Core.BindScheme.Arrows, b));
+                case DeviceKind.Gamepad:        return Core.InputBindings.PadDown(_slotJoyId[slot], Core.InputBindings.Get(Core.BindScheme.Pad, b));
+                case DeviceKind.Shared:
+                    if (Core.InputBindings.KeyDown(Core.InputBindings.Get(Core.BindScheme.Wasd, b))) return true;
+                    if (Core.InputBindings.KeyDown(Core.InputBindings.Get(Core.BindScheme.Arrows, b))) return true;
+                    var pb = Core.InputBindings.Get(Core.BindScheme.Pad, b);
+                    foreach (int pad in Input.GetConnectedJoypads())
+                        if (!IsPadAssigned(pad) && Core.InputBindings.PadDown(pad, pb)) return true;
+                    return false;
+                default: return false;
+            }
         }
 
         public override void _Input(InputEvent e)
         {
-            // Rechte Strg-Taste getrennt erfassen (linke gehört niemandem)
-            if (e is InputEventKey k && k.Keycode == Key.Ctrl && k.Location == KeyLocation.Right)
-                _rightCtrl = k.Pressed;
+            // Tasten mit Seite getrennt erfassen (z. B. Ausweichen: linke Strg WASD, rechte Strg Pfeiltasten)
+            if (e is InputEventKey k && k.Location != KeyLocation.Unspecified)
+            {
+                Key code = k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode;
+                if (k.Pressed) Core.InputBindings.SidesDown.Add((code, k.Location));
+                else           Core.InputBindings.SidesDown.Remove((code, k.Location));
+            }
         }
 
         // ─── Abfragen ────────────────────────────────────────────────────
 
-        /// <summary>True genau in dem Frame, in dem „Alles aufheben“ gedrückt wurde (X / F / Num 0, rechte Strg).</summary>
-        public bool IsLootAllJustPressed(int playerIndex)
+        /// <summary>Spieler steckt in einem Menü oder hat es gerade erst verlassen (dieselbe Taste zählt nicht doppelt).</summary>
+        private static bool InMenu(int playerIndex) =>
+            Core.PauseController.IsInMenu(playerIndex) || Core.PauseController.JustLeftMenu(playerIndex);
+
+        /// <summary>True genau in dem Frame, in dem die Aktion gedrückt wurde (nicht im Menü, nicht direkt nach dem Schließen).</summary>
+        public bool IsBindJustPressed(int playerIndex, Core.GameBind b)
         {
             if (!IsSlotActive(playerIndex)) return false;
+            if (InMenu(playerIndex)) return false;
+            // Tastendruck, der gerade ein Menü geschlossen hat (z. B. Leertaste = ui_accept), zählt nicht
             if (Engine.GetProcessFrames() <= Core.PauseController.LastUnpauseFrame + 1) return false;
-            return _lootCur[playerIndex] && !_lootPrev[playerIndex];
+            return _bindCur[playerIndex, (int)b] && !_bindPrev[playerIndex, (int)b];
         }
 
-        /// <summary>True genau in dem Frame, in dem die Inventar-Taste gedrückt wurde (Steuerkreuz oben / I / Num 1).</summary>
-        public bool IsInventoryJustPressed(int playerIndex)
+        public bool IsLootAllJustPressed(int playerIndex)   => IsBindJustPressed(playerIndex, Core.GameBind.LootAll);
+        public bool IsDodgeJustPressed(int playerIndex)     => IsBindJustPressed(playerIndex, Core.GameBind.Dodge);
+        public bool IsInventoryJustPressed(int playerIndex) => IsBindJustPressed(playerIndex, Core.GameBind.Inventory);
+        public bool IsSpecialJustPressed(int playerIndex)   => IsBindJustPressed(playerIndex, Core.GameBind.Special);
+        public bool IsActiveAbilityJustPressed(int playerIndex) => IsBindJustPressed(playerIndex, Core.GameBind.Active);
+
+        /// <summary>Tastenname einer Aktion für Hinweise, passend zum Gerät des Spielers.</summary>
+        public string BindLabel(int playerIndex, Core.GameBind b)
         {
-            if (!IsSlotActive(playerIndex)) return false;
-            if (Engine.GetProcessFrames() <= Core.PauseController.LastUnpauseFrame + 1) return false;
-            return _invCur[playerIndex] && !_invPrev[playerIndex];
+            string L(Core.BindScheme s) => Core.InputBindings.Label(Core.InputBindings.Get(s, b));
+            return GetDeviceKind(playerIndex) switch
+            {
+                DeviceKind.Gamepad        => L(Core.BindScheme.Pad),
+                DeviceKind.KeyboardWasd   => L(Core.BindScheme.Wasd),
+                DeviceKind.KeyboardArrows => L(Core.BindScheme.Arrows),
+                DeviceKind.Shared         => $"{L(Core.BindScheme.Wasd)} / {L(Core.BindScheme.Pad)}",
+                _                         => L(Core.BindScheme.Pad),
+            };
         }
 
-        /// <summary>Tastenname für Hinweise („[X] Alles“).</summary>
-        public string LootAllLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
-        {
-            DeviceKind.Gamepad        => "X",
-            DeviceKind.KeyboardWasd   => "F",
-            DeviceKind.KeyboardArrows => "Num 0",
-            DeviceKind.Shared         => "F / X",
-            _                         => "",
-        };
+        public string DodgeLabel(int playerIndex)     => BindLabel(playerIndex, Core.GameBind.Dodge);
+        public string LootAllLabel(int playerIndex)   => BindLabel(playerIndex, Core.GameBind.LootAll);
+        public string InventoryLabel(int playerIndex) => BindLabel(playerIndex, Core.GameBind.Inventory);
+        public string SpecialLabel(int playerIndex)   => BindLabel(playerIndex, Core.GameBind.Special);
+        public string ActiveLabel(int playerIndex)    => BindLabel(playerIndex, Core.GameBind.Active);
 
         /// <summary>
         /// Umschalt-Taste in Menüs (Y am Gamepad, Tab für WASD, Num 2 für die Pfeiltasten):
@@ -239,15 +233,6 @@ namespace SurvivorGame
             _                         => "Y",
         };
 
-        /// <summary>Tastenname der Aktiv-Taste für Hinweise.</summary>
-        public string ActiveLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
-        {
-            DeviceKind.Gamepad        => "A",
-            DeviceKind.KeyboardWasd   => "Leertaste",
-            DeviceKind.KeyboardArrows => "Enter",
-            DeviceKind.Shared         => "Leertaste / A",
-            _                         => "",
-        };
 
         public bool IsSlotActive(int playerIndex) =>
             playerIndex >= 0 && playerIndex < MaxPlayers && _slotKind[playerIndex] != DeviceKind.None;
@@ -272,11 +257,12 @@ namespace SurvivorGame
         public Vector2 GetMovement(int playerIndex)
         {
             if (!IsSlotActive(playerIndex)) return Vector2.Zero;
+            if (Core.PauseController.IsInMenu(playerIndex)) return Vector2.Zero; // Stick steuert das Menü (die Figur folgt dann der Gruppe)
 
             return _slotKind[playerIndex] switch
             {
-                DeviceKind.KeyboardWasd   => GetKeyboardMovement("left_p1", "right_p1", "up_p1", "down_p1"),
-                DeviceKind.KeyboardArrows => GetKeyboardMovement("left_p2", "right_p2", "up_p2", "down_p2"),
+                DeviceKind.KeyboardWasd   => GetKeyboardMovement(Core.BindScheme.Wasd),
+                DeviceKind.KeyboardArrows => GetKeyboardMovement(Core.BindScheme.Arrows),
                 DeviceKind.Gamepad        => GetGamepadMovement(_slotJoyId[playerIndex]),
                 DeviceKind.Shared         => GetSharedMovement(),
                 _                         => Vector2.Zero
@@ -289,6 +275,7 @@ namespace SurvivorGame
         /// </summary>
         public Vector2 GetAim(int playerIndex)
         {
+            if (Core.PauseController.IsInMenu(playerIndex)) return Vector2.Zero;
             switch (GetDeviceKind(playerIndex))
             {
                 case DeviceKind.Gamepad:
@@ -313,23 +300,6 @@ namespace SurvivorGame
             return v.Length() >= 0.35f ? v.Normalized() : Vector2.Zero; // Deadzone gegen Stick-Drift
         }
 
-        /// <summary>True genau in dem Frame, in dem die Aktivtaste dieses Spielers gedrückt wurde.</summary>
-        public bool IsActiveAbilityJustPressed(int playerIndex)
-        {
-            if (!IsSlotActive(playerIndex)) return false;
-            // Tastendruck, der gerade ein Menü geschlossen hat (z. B. Leertaste = ui_accept),
-            // soll nicht zusätzlich eine Fähigkeit auslösen.
-            if (Engine.GetProcessFrames() <= Core.PauseController.LastUnpauseFrame + 1) return false;
-
-            return _slotKind[playerIndex] switch
-            {
-                DeviceKind.KeyboardWasd   => Input.IsActionJustPressed("active_p1"),
-                DeviceKind.KeyboardArrows => Input.IsActionJustPressed("active_p2"),
-                DeviceKind.Gamepad        => _padCur[playerIndex] && !_padPrev[playerIndex],
-                DeviceKind.Shared         => Input.IsActionJustPressed("active_p1") || (_freePadCur && !_freePadPrev),
-                _                         => false
-            };
-        }
 
         // ─── Geräte-Zuordnung von Eingabe-Events ─────────────────────────
 
@@ -465,10 +435,13 @@ namespace SurvivorGame
             return MenuAction.None;
         }
 
-        /// <summary>Tasten des zweiten Tastatur-Spielers (Pfeile, Enter, Rücktaste, Ziffernblock).</summary>
+        /// <summary>Tasten des zweiten Tastatur-Spielers (seine Belegung, sonst Pfeile, Enter, Rücktaste, Ziffernblock).</summary>
         private static bool IsArrowSetKey(InputEventKey k)
         {
             Key code = k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode;
+            // Eigene Belegung des zweiten Tastatur-Spielers zählt zu ihm (sofern nicht auch beim ersten belegt)
+            if (Core.InputBindings.Matches(Core.BindScheme.Arrows, k) && !Core.InputBindings.Matches(Core.BindScheme.Wasd, k)) return true;
+            if (Core.InputBindings.Matches(Core.BindScheme.Wasd, k)) return false;
             return code is Key.Up or Key.Down or Key.Left or Key.Right
                         or Key.Enter or Key.KpEnter or Key.Backspace
                 || (code >= Key.Kp0 && code <= Key.Kp9);
@@ -525,8 +498,7 @@ namespace SurvivorGame
                 _slotKind[i]          = _slotKind[i + 1];
                 _slotJoyId[i]         = _slotJoyId[i + 1];
                 _slotWaitingForPad[i] = _slotWaitingForPad[i + 1];
-                _padCur[i]            = _padCur[i + 1];
-                _padPrev[i]           = _padPrev[i + 1];
+                for (int b = 0; b < BindCount; b++) { _bindCur[i, b] = _bindCur[i + 1, b]; _bindPrev[i, b] = _bindPrev[i + 1, b]; }
             }
             ClearSlot(MaxPlayers - 1);
             EmitSignal(SignalName.PlayersChanged, ActivePlayerCount);
@@ -548,10 +520,11 @@ namespace SurvivorGame
             _slotKind[i]          = DeviceKind.None;
             _slotJoyId[i]         = -1;
             _slotWaitingForPad[i] = false;
-            _padCur[i] = _padPrev[i] = false;
-            _lootCur[i] = _lootPrev[i] = false;
-            _invCur[i]  = _invPrev[i]  = false;
+            for (int b = 0; b < BindCount; b++) _bindCur[i, b] = _bindPrev[i, b] = false;
         }
+
+        /// <summary>Alle Aktionen als „gehalten“ markieren: zählen erst nach erneutem Drücken.</summary>
+        private void HoldAll(int i) { for (int b = 0; b < BindCount; b++) _bindCur[i, b] = _bindPrev[i, b] = true; }
 
         private int Join(DeviceKind kind, int joyId)
         {
@@ -560,8 +533,8 @@ namespace SurvivorGame
                 if (_slotKind[i] != DeviceKind.None) continue;
                 _slotKind[i]  = kind;
                 _slotJoyId[i] = joyId;
-                // Die A-Taste, die evtl. noch gehalten wird, nicht als Druck werten
-                _padCur[i] = _padPrev[i] = true;
+                // Tasten, die evtl. noch gehalten werden (A zum Beitreten), nicht als Druck werten
+                HoldAll(i);
                 GD.Print($"[PlayerInputManager] Spieler {i + 1} beigetreten ({kind}{(joyId >= 0 ? " " + joyId : "")}).");
                 EmitSignal(SignalName.PlayersChanged, ActivePlayerCount);
                 return i;
@@ -587,9 +560,9 @@ namespace SurvivorGame
         /// <summary>Shared-Modus: Tastatur hat Vorrang, sonst das erste freie Gamepad, das bewegt wird.</summary>
         private Vector2 GetSharedMovement()
         {
-            var dir = GetKeyboardMovement("left_p1", "right_p1", "up_p1", "down_p1");
+            var dir = GetKeyboardMovement(Core.BindScheme.Wasd);
             if (dir != Vector2.Zero) return dir;
-            dir = GetKeyboardMovement("left_p2", "right_p2", "up_p2", "down_p2");
+            dir = GetKeyboardMovement(Core.BindScheme.Arrows);
             if (dir != Vector2.Zero) return dir;
 
             foreach (int pad in Input.GetConnectedJoypads())
@@ -601,11 +574,12 @@ namespace SurvivorGame
             return Vector2.Zero;
         }
 
-        private static Vector2 GetKeyboardMovement(string left, string right, string up, string down)
+        private static Vector2 GetKeyboardMovement(Core.BindScheme s)
         {
+            static float D(Core.BindScheme s, Core.GameBind b) => Core.InputBindings.KeyDown(Core.InputBindings.Get(s, b)) ? 1f : 0f;
             var dir = new Vector2(
-                Input.GetActionStrength(right) - Input.GetActionStrength(left),
-                Input.GetActionStrength(down)  - Input.GetActionStrength(up)
+                D(s, Core.GameBind.Right) - D(s, Core.GameBind.Left),
+                D(s, Core.GameBind.Down)  - D(s, Core.GameBind.Up)
             );
             return dir.LengthSquared() > 0.01f ? dir.Normalized() : Vector2.Zero;
         }
@@ -639,7 +613,7 @@ namespace SurvivorGame
                     {
                         _slotJoyId[i]         = id;
                         _slotWaitingForPad[i] = false;
-                        _padCur[i] = _padPrev[i] = true;
+                        HoldAll(i);
                         GD.Print($"[PlayerInputManager] Gamepad {id} → Slot P{i + 1} (wiederverbunden)");
                         EmitSignal(SignalName.PadConnectionChanged, i, true);
                         return;

@@ -66,19 +66,30 @@ namespace SurvivorGame.Combat
         [Export] public float SupportSingleChance        { get; set; } = 0.02f;
         [Export] public float SupportSingleMax           { get; set; } = 0.06f;
 
-        // Materialien: Chance je normalem Gegner; Champions immer, der Boss reichlich
-        [Export] public float MaterialDropChance         { get; set; } = 0.04f;
+        // Materialien: seltene Chance je normalem Gegner; Champions 1, der Boss je Sorte 1
+        [Export] public float MaterialDropChance         { get; set; } = 0.008f; // vorher 0,04 – ergab über 1000 Material pro Runde
         [Export] public int   MaxMaterialDrops           { get; set; } = 80;
 
         [Signal] public delegate void DropCollectedEventHandler(int experience, int gold);
         [Signal] public delegate void BossSpawnedEventHandler();
         [Signal] public delegate void BossDefeatedEventHandler();
+        [Signal] public delegate void AnnouncementEventHandler(string text, float seconds);
+
+        // Gegnerwellen: rennen ohne Umweg auf die Spieler zu (alle anderen Gegner streifen umher, siehe EnemyBase-Aggro)
+        [Export] public float FirstWaveTime     { get; set; } = 60f;
+        [Export] public float WaveIntervalStart { get; set; } = 70f;
+        [Export] public float WaveIntervalEnd   { get; set; } = 35f;   // ab Minute 25
+        [Export] public int   WaveBaseSize      { get; set; } = 10;
+        /// <summary>Höchstzahl umherstreifender Gegner (Wellen zählen nicht mit).</summary>
+        private int MaxRoaming => Mathf.Min(200, 70 + 3 * _difficultyLevel);
 
         private Timer _spawnTimer;
         private Timer _difficultyTimer;
         private Timer _bossTimer;
         private Timer _swarmTimer;
         private Timer _squadTimer;
+        private Timer _waveTimer;
+        private int   _waveCount;
         private int   _difficultyLevel = 1;
 
         /// <summary>Der Spawner der laufenden Runde (für Gegner, die selbst Gegner erzeugen).</summary>
@@ -125,6 +136,10 @@ namespace SurvivorGame.Combat
             _squadTimer.Timeout += OnSquadTimer;
             AddChild(_squadTimer);
 
+            _waveTimer = new Timer { WaitTime = FirstWaveTime, OneShot = true, Autostart = true };
+            _waveTimer.Timeout += OnWaveTimer;
+            AddChild(_waveTimer);
+
             Instance = this;
             EnemyBase.Killed += OnAnyEnemyKilled;
 
@@ -159,7 +174,9 @@ namespace SurvivorGame.Combat
 
         public override void _UnhandledInput(InputEvent e)
         {
-            if (!OS.IsDebugBuild() || e is not InputEventKey k || !k.Pressed || k.Echo || k.PhysicalKeycode != Key.F8) return;
+            if (!OS.IsDebugBuild() || e is not InputEventKey k || !k.Pressed || k.Echo) return;
+            if (k.PhysicalKeycode == Key.F9) { SpawnWave(); GetViewport().SetInputAsHandled(); return; } // Testhilfe: sofort eine Welle
+            if (k.PhysicalKeycode != Key.F8) return;
             var all = Enemies.SynergyCatalog.Supports;
             var entry = all[_debugSquadIndex++ % all.Length];
             SpawnSquad(new System.Collections.Generic.List<Enemies.SynergyCatalog.Entry> { entry }, ignoreLimit: true);
@@ -216,10 +233,10 @@ namespace SurvivorGame.Combat
         /// Gegner aus einer bestimmten Szene mit aktueller Skalierung (Totems, erweckte Knechte …).
         /// configure läuft vor der Skalierung (z. B. MakeElite).
         /// </summary>
-        public EnemyBase SpawnSupport(PackedScene scene, Vector2 position, System.Action<EnemyBase> configure = null)
+        public EnemyBase SpawnSupport(PackedScene scene, Vector2 position, System.Action<EnemyBase> configure = null, bool ignoreLimit = false)
         {
             if (scene == null) return null;
-            if (GetTree().GetNodesInGroup("enemy").Count >= MaxEnemies) return null;
+            if (!ignoreLimit && GetTree().GetNodesInGroup("enemy").Count >= MaxEnemies) return null;
             var enemy = scene.Instantiate<EnemyBase>();
             enemy.GlobalPosition = position;
             configure?.Invoke(enemy);
@@ -227,6 +244,56 @@ namespace SurvivorGame.Combat
             enemy.EnemyDied += OnEnemyDied;
             GameWorld.AddToWorld(this, enemy);
             return enemy;
+        }
+
+        // ─── Gegnerwellen ─────────────────────────────────────────────────
+
+        private int RoamingCount()
+        {
+            int n = 0;
+            foreach (var e in EnemyBase.Active)
+                if (IsInstanceValid(e) && !e.Hunting && !e.IsBoss && !e.Persistent && !e.Stationary) n++;
+            return n;
+        }
+
+        /// <summary>
+        /// Eine Welle rennt aus einer Richtung (später aus zwei) direkt auf die Spieler zu. Größe wächst
+        /// mit der Schwierigkeit und der Spielerzahl, die Abstände werden gegen Ende kürzer.
+        /// </summary>
+        private void OnWaveTimer()
+        {
+            float late = Mathf.Clamp(RunTime / 1500f, 0f, 1f);
+            _waveTimer.Start(Mathf.Lerp(WaveIntervalStart, WaveIntervalEnd, late));
+            if (BossFightActive) return; // im Bosskampf greift ohnehin alles an
+            SpawnWave();
+        }
+
+        public void SpawnWave()
+        {
+            var anchor = PickLivingPlayer();
+            if (anchor == null) return;
+            int players = PlayerCount(GetTree());
+            int room  = MaxEnemies - GetTree().GetNodesInGroup("enemy").Count;
+            int count = Mathf.Min(room, Mathf.RoundToInt((WaveBaseSize + 1.5f * _difficultyLevel) * (1f + 0.4f * (players - 1))));
+            if (count < 4) return;
+            _waveCount++;
+
+            var     camera = GetViewport().GetCamera2D();
+            Vector2 center = camera?.GetScreenCenterPosition() ?? anchor.GlobalPosition;
+            float   radius = GetViewport().GetVisibleRect().Size.Length() * 0.5f / Mathf.Max(0.1f, camera?.Zoom.X ?? 1f) + SpawnMargin;
+
+            int fronts = RunTime >= 900f ? 2 : 1;
+            float start = _rng.RandfRange(0f, Mathf.Tau);
+            for (int i = 0; i < count; i++)
+            {
+                int front = i % fronts;
+                float baseAngle = start + front * Mathf.Pi; // zweite Front gegenüber
+                float angle = baseAngle + _rng.RandfRange(-0.45f, 0.45f);
+                float dist  = radius * _rng.RandfRange(1f, 1.3f);
+                Vector2 pos = center + Vector2.FromAngle(angle) * dist;
+                SpawnEnemyAt(pos, PickScene(pos), allowElite: true, hunting: true);
+            }
+            EmitSignal(SignalName.Announcement, _waveCount == 1 ? "Eine Gegnerwelle naht!" : $"Welle {_waveCount} naht!", 3f);
         }
 
         // ─── Einkesselung ─────────────────────────────────────────────────
@@ -255,7 +322,7 @@ namespace SurvivorGame.Combat
             for (int i = 0; i < count; i++)
             {
                 float angle = start + gap * 0.5f + (Mathf.Tau - gap) * i / (count - 1);
-                SpawnEnemyAt(center + Vector2.FromAngle(angle) * radius, scene, allowElite: false);
+                SpawnEnemyAt(center + Vector2.FromAngle(angle) * radius, scene, allowElite: false, hunting: true);
             }
         }
 
@@ -271,7 +338,7 @@ namespace SurvivorGame.Combat
             foreach (Node node in GetTree().GetNodesInGroup("player"))
                 if (node is Player p) matBonus = Mathf.Max(matBonus, p.Tree.Get("g:mat"));
             DropItems(e);
-            int drops = e.IsBoss ? 8 : e.IsElite ? 2 : _rng.Randf() < MaterialDropChance * (1f + matBonus) ? 1 : 0;
+            int drops = e.IsBoss ? 6 : e.IsElite ? 1 : _rng.Randf() < MaterialDropChance * (1f + matBonus) ? 1 : 0;
             if (e.IsElite && _rng.Randf() < matBonus * 0.5f) drops++;
             if (drops == 0) return;
             if (!e.IsBoss && GetTree().GetNodesInGroup("material_drop").Count >= MaxMaterialDrops) return;
@@ -283,7 +350,7 @@ namespace SurvivorGame.Combat
             {
                 // Der Boss lässt alle Sorten fallen, Champions das Material ihres Bioms
                 var type = e.IsBoss ? Equipment.MaterialCatalog.Base[i % Equipment.MaterialCatalog.BaseCount] : material;
-                var drop = new MaterialDrop { Kind = type, Amount = e.IsBoss ? 2 : 1, GlobalPosition = e.GlobalPosition };
+                var drop = new MaterialDrop { Kind = type, Amount = 1, GlobalPosition = e.GlobalPosition };
                 CallDeferred(MethodName.AddDrop, drop);
             }
         }
@@ -326,6 +393,7 @@ namespace SurvivorGame.Combat
             int enemyCount = GetTree().GetNodesInGroup("enemy").Count;
             if (enemyCount >= MaxEnemies) return;
             if (BossFightActive && (enemyCount >= BossFightMaxEnemies || _rng.Randf() >= BossFightSpawnChance)) return;
+            if (!BossFightActive && RoamingCount() >= MaxRoaming) return;
             var anchor = PickLivingPlayer();
             if (anchor == null) return;
 
@@ -337,22 +405,29 @@ namespace SurvivorGame.Combat
 
         private void SpawnEnemy(Player anchor)
         {
-            Vector2 pos = RandomOffscreenPosition(anchor.GlobalPosition);
-            SpawnEnemyAt(pos, MaybeSupportScene() ?? PickScene(pos), allowElite: true);
+            // Umherstreifende Gegner etwas weiter draußen verteilt; im Bosskampf greifen alle direkt an
+            Vector2 pos = RandomOffscreenPosition(anchor.GlobalPosition, BossFightActive ? 1.15f : 1.6f);
+            SpawnEnemyAt(pos, MaybeSupportScene() ?? PickScene(pos), allowElite: true, hunting: BossFightActive);
         }
 
-        private void SpawnEnemyAt(Vector2 pos, PackedScene scene, bool allowElite)
+        private EnemyBase SpawnEnemyAt(Vector2 pos, PackedScene scene, bool allowElite, bool hunting = false)
         {
-            if (scene == null) return;
+            if (scene == null) return null;
 
             var enemy = scene.Instantiate<EnemyBase>();
             enemy.GlobalPosition = pos;
+            enemy.Hunting = hunting;
             float eliteChance = Mathf.Min(EliteMaxChance, EliteBaseChance + EliteChancePerLevel * _difficultyLevel);
             if (allowElite && _rng.Randf() < eliteChance) enemy.MakeElite();
             enemy.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
             enemy.EnemyDied += OnEnemyDied;
             GameWorld.AddToWorld(this, enemy);
+            return enemy;
         }
+
+        /// <summary>Gegner aus dem Biom-Pool dieser Stelle (z. B. Gefolge eines Legendären Gegners).</summary>
+        public EnemyBase SpawnBiomeEnemy(Vector2 position, System.Action<EnemyBase> configure = null) =>
+            SpawnSupport(PickScene(position), position, configure, ignoreLimit: true);
 
         /// <summary>
         /// Spawnt einen Gegner an einer festen Position (z. B. Grabwächter). configure wird vor
@@ -429,6 +504,8 @@ namespace SurvivorGame.Combat
             ["bossIn"]      = BossTimeLeft,
             ["bossSpawned"] = _bossSpawned,
             ["bossDefeated"] = _bossDefeated,
+            ["waveIn"]      = _waveTimer?.TimeLeft ?? FirstWaveTime,
+            ["waves"]       = _waveCount,
         };
 
         /// <summary>Schwierigkeit und Boss-Timer setzen. War der Boss schon da, erscheint er neu.</summary>
@@ -439,6 +516,8 @@ namespace SurvivorGame.Combat
             _difficultyTimer.Start(Mathf.Clamp(diffIn, 0.1f, DifficultyIncreaseInterval));
             _difficultyTimer.WaitTime = DifficultyIncreaseInterval; // Folgeintervalle wieder normal
 
+            _waveCount = Core.SessionSave.Int(d, "waves");
+            _waveTimer.Start(Mathf.Max(1f, Core.SessionSave.Float(d, "waveIn", FirstWaveTime)));
             _bossDefeated = Core.SessionSave.Bool(d, "bossDefeated");
             if (_bossDefeated)
             {
@@ -481,7 +560,7 @@ namespace SurvivorGame.Combat
         }
 
         /// <summary>Position knapp außerhalb des sichtbaren Bereichs (abhängig vom Kamera-Zoom).</summary>
-        private Vector2 RandomOffscreenPosition(Vector2 around)
+        private Vector2 RandomOffscreenPosition(Vector2 around, float maxFactor = 1.15f)
         {
             Vector2 viewport = GetViewport().GetVisibleRect().Size;
             var     camera   = GetViewport().GetCamera2D();
@@ -490,7 +569,7 @@ namespace SurvivorGame.Combat
             Vector2 center   = camera?.GetScreenCenterPosition() ?? around;
 
             float angle = _rng.RandfRange(0f, Mathf.Tau);
-            float dist  = radius * _rng.RandfRange(1f, 1.15f);
+            float dist  = radius * _rng.RandfRange(1f, maxFactor);
             // Um die Kameramitte spawnen, damit es für alle Spieler außerhalb des Bildes ist
             return center + Vector2.FromAngle(angle) * dist;
         }

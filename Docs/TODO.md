@@ -5,53 +5,87 @@
 Grundidee: Jede legendäre Waffe besteht aus **3 Bruchstücken**. Erst wenn ein Spieler alle drei
 gefunden hat, kann er sie an einer **Legendären Schmiede** neu schmieden. Gelingt das, ist die Waffe
 **dauerhaft für einen Charakter freigeschaltet** und kann bei der Charakterauswahl ausgerüstet werden.
+Code: `Scripts/Legendary/` (Katalog, LegendaryManager, FragmentDrop, Rucksack-HUD).
 
 - [x] **Entwurf der 5 Waffen und 15 Bruchstücke** mit Icons → `Docs/Legendaere_Waffen.md`
-- [ ] **Datenmodell**
-  - [ ] `LegendaryWeaponCatalog`: Id, Name, Charakter, Beschreibung, 3 Bruchstück-Ids, Icon
-  - [ ] Bruchstücke im SaveSystem pro Welt/Spielstand speichern (gefundene Ids), nicht nur pro Runde
-  - [ ] Freigeschaltete Waffen pro Charakter im SaveSystem (`legendaryWeapons`)
-  - [ ] Ausgerüstete Waffe pro Charakter merken (letzte Wahl vorbelegen)
-- [ ] **Fundorte der Bruchstücke**
-  - [ ] Gräber von bereits befreiten Helden geben statt des Helden ein Bruchstück
-  - [ ] Optional: Legendäre Gegner (siehe unten) lassen Bruchstücke fallen
-  - [ ] Bruchstücke nicht doppelt vergeben, solange noch fehlende existieren
-  - [ ] Fund-Effekt + Meldung („Bruchstück 2/3: …“)
-- [ ] **Dorftruhen (gemeinsamer Speicher)**
-  - [ ] Bruchstücke gehen beim Rundenende verloren, außer man legt sie in einer Dorftruhe ab
-  - [ ] Alle Truhen bilden zusammen **einen** Speicher – von jedem Dorf aus erreichbar
-  - [ ] Speicher pro Welt im WorldAtlas (Ablegen zählt sofort, auch wenn man danach stirbt)
-  - [ ] Truhe als Gebäude/Objekt im Dorf, eigene kleine UI (Rucksack-Bruchstücke ↔ Truhe)
-  - [ ] Wer zur Legendären Schmiede reist, nimmt die Bruchstücke vorher aus der Truhe mit
-- [ ] **Dropchancen niedrig halten** – Richtwert: ein Bruchstück alle 2–3 Runden;
-  eine Waffe (3 Bruchstücke) also etwa nach 6–10 Runden, nicht schneller
-- [ ] **Neu schmieden**
-  - [ ] Nur an einer Legendären Schmiede möglich (normaler Dorfschmied: Hinweistext)
-  - [ ] Schmiede-UI: zeigt Waffen mit Fortschritt (0–3 Bruchstücke), Schmieden ab 3/3
-  - [ ] Kosten (Gold + Materialien?) – Balance offen
-  - [ ] Dramatischer Schmiede-Effekt beim Erfolg
-- [ ] **Charakterauswahl**
-  - [ ] Waffen-Slot pro Spieler, Wechsel per Taste (nur freigeschaltete Waffen dieses Charakters)
-  - [ ] Auswahl in `PlayerSelection` übernehmen und in GameWorld anwenden
-- [ ] **Wirkung**
-  - [ ] Verändert die Starterattacke (eigene Variante pro Waffe)
-  - [ ] Zusätzliche Boosts für einen Playstyle (z. B. Brand-Build, Tank, Kritisch)
-  - [ ] Pro Charakter erst eine Waffe, Struktur offen für weitere
+- [x] **Datenmodell**: `LegendaryCatalog` (Waffen, Bruchstücke, Legendäre Gegner); SaveSystem speichert
+  geschmiedete Waffen, die zuletzt ausgerüstete Waffe je Charakter und die Dorftruhe je Welt
+- [x] **Fundorte**: Gräber befreiter Helden (Griff-Bruchstück), Legendäre Gegner, Gewitterschwinge,
+  Champions, Schatz-Caches; nur fehlende Bruchstücke; Lichtsäule beim Fallen, Einblendung „Bruchstück 2/3“
+- [x] **Dorftruhen**: Truhe in jedem Dorf, ein gemeinsamer Speicher pro Welt, Ablegen wird sofort gespeichert;
+  Rucksack geht am Rundenende verloren (Hinweis nach dem Bosssieg)
+- [x] **Neu schmieden** an der Legendären Schmiede (Aktiv-Taste an der Esse): Fortschritt je Waffe,
+  ab 3/3 im Rucksack für 500 Gold, Lichtsäule und Druckwellen in der Waffenfarbe
+- [x] **Charakterauswahl**: bereit + ▲▼ wechselt die Waffe (nur geschmiedete), wird gemerkt und beim Fortsetzen übernommen
+- [x] **Wirkung**: Starterattacke als Variante (Sonnenfunke, Grollschlag, Gezeitenstoß, Sturmsalve, Seelenschnitt),
+  zwei Boni je Waffe über die Skilltree-Schlüssel (`w:*`, `t:*`, `g:*`)
+- [ ] Im Spiel testen und balancieren: Dropchancen (Ziel 1 Bruchstück alle 2–3 Runden), Schmiedekosten,
+  Stärke der Varianten (v. a. Seelenschnitt im Nahkampf, Grollschlag-Betäubung)
+- [x] Dorfschmied: Hinweis auf die Legendären Schmieden (wenn Bruchstücke im Rucksack sind)
+- [ ] Eigene Grafik für Fels/Glutlache/Sensenhieb der Varianten (derzeit Zonen und Projektile der Starter)
 - [ ] **Später**: weitere legendäre Waffen pro Charakter
 
 ## Legendäre Gegner
 
-- [ ] Feste Orte auf der Karte (deterministisch aus dem Seed, wie die Legendären Schmieden)
-- [ ] Erst sichtbar, wenn das Gebiet aufgedeckt ist; danach dauerhaft auf der Karte
-- [ ] Besiegt-Status pro Welt speichern (zählt nur, wenn die Runde geschafft wird – wie die Karte)
-- [ ] **Respawn nach einigen Runden** (z. B. 3–5 geschaffte Runden; Zähler pro Gegner im WorldAtlas)
-- [ ] **Status auf dem Kartenbildschirm** (Spawnauswahl): lebendig / besiegt + „kehrt in N Runden zurück“
-- [ ] **Belohnung: Dropchance für Bruchstücke**
-  - [ ] Jeder Legendäre Gegner hat 1–2 „Leib-Bruchstücke“ mit deutlich besserer Chance
-  - [ ] Grundsätzlich kann jedes noch fehlende Bruchstück fallen (kleine Chance)
-  - [ ] Dazu Erinnerungen / besondere Items
+- [x] Feste Horte (deterministisch aus dem Seed, eine 150-Tile-Zelle hat höchstens einen, im Biom ihres Gegners)
+- [x] Entdecken ab ~900 px („Legendärer Gegner gesichtet“), danach dauerhaft auf Minikarte und Kartenbildschirm
+- [x] 10 Gegner (vorläufig: vergrößerte, eingefärbte Synergie-Gegner mit LP ×30, Schaden ×2,2) plus Gefolge aus dem Biom
+- [x] Besiegt-Status im WorldAtlas, zählt nur bei geschaffter Runde; **Rückkehr nach 4 geschafften Runden**
+- [x] Status auf dem Kartenbildschirm: „lauert hier“ / „besiegt · kehrt in N Runden zurück“
+- [x] Belohnung: 20 % Leib-Bruchstück, sonst 5 % beliebiges fehlendes; 3 Erinnerungen; sicherer magischer Gegenstand
+- [ ] Eigene Sprites und Angriffe je Legendärem Gegner (Phasen, Spezialattacke)
+- [ ] Im Spiel testen: Dichte der Horte, Stärke gegenüber der Rundenzeit
 - [ ] **Später: Questlines** – Bruchstücke und Legendäre Gegner in Questketten einbinden
   (z. B. Wirt gibt Hinweise auf einen Legendären Gegner, Schmiede erzählt die Geschichte der Waffe)
+
+## Aggro und Gegnerwellen
+
+- [x] Gegner streifen in ihrem Revier umher und ziehen Aggro, wenn ein Spieler näher als ~300 px kommt
+  (Champions etwas weiter) oder sie trifft; Gefährten im Umkreis ziehen mit, ein rotes „!“ zeigt es an
+- [x] Leine: Ist der Spieler über ~950 px weg (3 s) oder im Dorf, geben sie auf und suchen sich dort ein neues Revier
+- [x] Gegnerwellen rennen direkt auf die Spieler zu: erste nach 1 min, dann alle 70 → 35 s, ab Minute 15 aus zwei Richtungen;
+  Einkesselung, Grabwächter und Gegner im Bosskampf jagen ebenfalls immer (Testtaste F9: Welle sofort)
+- [x] Umherstreifende Gegner sind begrenzt (70 + 3 je Schwierigkeitsstufe, höchstens 200)
+- [x] Rusk: neue Fähigkeit **Herausforderung** (Spott im Umkreis, +15 % Schadensreduktion während des Spotts);
+  Meisterschaft „Ruf des Berges“ zieht die Aggro aller gespawnten Gegner der Karte außer Champions, Bossen, Legendären Gegnern und Jagdzielen
+- [ ] Im Spiel testen und balancieren: Aggro-Reichweite, Wellengröße und -takt, Dichte der Streuner
+- [ ] Weitere Aggro-Fähigkeiten (z. B. Thalira-Köder, Morvaine-Diener als Ziel)
+
+## Koop-Pause und Einstellungen
+
+- [x] Händler, Dorf, Inventar: Zeit steht nur, wenn **alle** Spieler in Menüs sind; Pausenmenü und Zwischensequenzen halten weiter alles an
+- [x] Level-Up hält die Zeit für alle an, bis jeder gewählt hat (Wunsch des Users: so war es besser)
+- [x] Händler, Dorfgebäude und Inventar öffnen sich nur für den Spieler, der sie aufruft
+- [x] Wer noch im Menü ist, folgt dem nächsten freien Mitspieler in normaler Laufgeschwindigkeit (Eingaben steuern dann nur das Menü)
+- [x] Abdunklung hinter den Menüs nur, solange die Zeit steht
+- [x] Einstellungen → Audio: Stummschalten
+- [x] Laden, Schmied, Verzauberer und andere Dorfgebäude: Y / Tab / Num 2 wechselt ins Inventar und zurück (auch B / „Zurück“ führt zurück); Schmied-Reiter bleibt, LB/RB wechselt die Reiter; Händler-Vergleich jetzt auf X / F / Num 3
+- [x] Läuft die Zeit (ein Mitspieler ist fertig), werden offene Menüfenster durchsichtig (40 %)
+- [x] Im Dorf folgt niemand: Wer im Menü ist, bleibt vor seinem Gebäude stehen (jeder kauft unabhängig ein)
+- [ ] Im Spiel testen: Koop mit mehreren Gamepads (Level-Up gemeinsam, Folgen, Schaden im Menü)
+
+## Balance
+
+- [x] Morvaine Seelensturm abgeschwächt: Wachstum nur bis zum 9. Sturm, Radius 220 + 12 je Sturm (Willenskraft gedämpft, max. 420 px), Schaden 35 + 8 je Sturm; Schwelle +15 je Sturm (max. 110), Seelen-Chance 25 %
+- [x] Seelensturm nicht mehr automatisch: voller Vorrat bleibt, Auslösen mit der Spezial-Taste; Seelen kreisen sichtbar um Morvaine, bei vollem Vorrat enger/heller + pulsierender Ring, Funken, Hinweis „Seelensturm bereit [Taste]“
+- [ ] Im Spiel prüfen, ob der Seelensturm spät noch zu stark oder jetzt zu schwach ist
+
+## Ausweichen
+
+- [x] Ausweich-Move je Charakter: B (Gamepad), linke Strg (WASD), rechte Strg (Pfeiltasten; „Alles aufheben“ dort nur noch Num 0)
+  - Esmeralda Flammensprung (7 s, Brand am Absprung) · Rusk Steinhaut (10 s, reglos + unverwundbar, Stoßwelle)
+  - Thalira Wellengleiten (7 s, nass + langsamer) · Vehyr Windschritt (4 s, weit) · Morvaine Schattenschritt (8 s, unverwundbar + schneller)
+- [x] Ausdauer verkürzt die Ausweich-Abklingzeit (3 % je Punkt, höchstens halbiert); Ausweichchance jetzt über Beweglichkeit (0,3 % je Punkt, max. 20 %)
+- [ ] Im Spiel testen: Abklingzeiten, Distanzen, Lesbarkeit des Abklingbogens; eigene Sounds (Docs/Sounds.md „Ausweichen“)
+- [ ] Später: Skilltree-Knoten / Gegenstände, die den Ausweich-Move verändern
+
+## Steuerung
+
+- [x] Einstellungen → Steuerung: Belegung je Schema (Tastatur 1 WASD, Tastatur 2 Pfeile, Gamepad) für Bewegen (Tastatur), Aktiv, Ausweichen, Alles aufheben, Inventar, Spezial; Tausch bei doppelter Belegung, „Standard“; sofort gespeichert (settings.cfg [bindings], Core/InputBindings.cs)
+- [x] Neue Spezial-Taste: RB / E / Umschalt rechts
+- [x] Tastendrücke für Ausweichen/Spezial im Bild-Takt abgefragt (im Physik-Takt gingen bei hoher Bildrate Drücke verloren)
+- [ ] Menütasten (Bestätigen, Zurück, Tab/Y, Info) sind noch fest
+- [ ] Im Spiel testen: Umbelegen mit echtem Gamepad (Trigger LT/RT), zwei Tastatur-Spieler mit überschneidenden Tasten
 
 ## Karte & Erkundung (in Arbeit)
 
@@ -63,26 +97,29 @@ gefunden hat, kann er sie an einer **Legendären Schmiede** neu schmieden. Gelin
 - [ ] Im Spiel testen: Kartenbildschirm mit mehreren Gamepads, Spawn im Dorf
 - [x] Caches (Versteck / Vorrat / Schatz) unter Steinen und an Bäumen, Beute: Gold, Materialien, Gegenstände
 - [x] Wachtürme, Aussichtspunkte und Leuchttürme decken die Karte im Umkreis auf
-- [ ] Caches: kleine Chance auf Bruchstücke legendärer Waffen (sobald Bruchstücke im Code sind)
+- [x] Caches: kleine Chance auf Bruchstücke legendärer Waffen (Schatz, 1,5 %)
 - [ ] Türme auf dem Kartenbildschirm (Spawnauswahl) anzeigen und im WorldAtlas merken
 - [ ] Im Spiel testen: Cache-Dichte, Turm-Reichweite, Aufdeck-Ruckler bei großen Radien
 
 ## Milestone: Welt im Stilprobe-Stil
 
-Probe läuft bereits für **Wiese und Wald** (Option „Neue Weltgrafik (Probe)“): Boden-Shader aus der Biomkarte,
+Probe lief zuerst für **Wiese und Wald**, inzwischen für alle Biome (Option „Neue Weltgrafik (Probe)“): Boden-Shader aus der Biomkarte,
 einzelne Baum-/Busch-/Felssprites aus `Tools/WorldArt`, Schlagschatten in die nächstdunklere Palettenfarbe.
 
 - [ ] Probe Wiese/Wald im Spiel prüfen (Lesbarkeit, Dichte, Performance mit 4 Spielern)
-- [ ] **Restliche Biome im neuen Stil**
-  - [ ] Wasser mit Ufern (Uferkante, Schaum, flache Zonen)
-  - [ ] Sumpf
-  - [ ] Gebirge als 3/4-Klippen (Kanten, begehbare Hänge)
-  - [ ] Eis
-  - [ ] Vulkan
-  - [ ] Wüste / Halbwüste
-  - [ ] Drachenfriedhof
-  - [ ] Insel
-  - [ ] Heldengrab
+- [x] **Restliche Biome im neuen Stil** – alle 22 Biome im Boden-Shader, Objekte je Biom (`BiomeObjects` in WorldArtLayer),
+      neue Generatoren in `Tools/WorldArt/BiomeGen.cs` (Export über `Export-WorldSprites.ps1`, Gruppe = `set` in objects.json)
+  - [x] Wasser mit Ufern (Sandsaum, nasser Sand, Schaumkante, flache Zone, wandernde Lichtstreifen)
+  - [x] Sumpf (Schlamm, Moorwasser mit Seerosen und Blasen, Moosbäume, tote Bäume, Schilf) · Nasswiese mit Pfützen
+  - [x] Gebirge: Fels mit Rissen und Geröll, große Felsbrocken, vereinzelte Nadelbäume
+  - [ ] Gebirge als echte 3/4-Klippen (Kanten, begehbare Hänge) – steht noch aus
+  - [x] Eis: Schnee mit Glitzern, Eisfläche mit Rissen, Gletscherspalten, Eisblöcke, Kristalle, verschneite Nadelbäume/Büsche
+  - [x] Vulkan (Basalt, fließende Lavaadern, Funken, Glutriss-Basalt, verkohlte Bäume) · Asche, Vernarbte Hänge
+  - [x] Wüste (Dünen, Windrippel, Kakteen, Sandstein) / Halbwüste (Dornbüsche) · Hochweide, Kältesteppe (Nadelbäume)
+  - [x] Drachenfriedhof (gebleichter Boden, Knochensplitter, Rippenbögen, Stoßzähne)
+  - [x] Insel (Palmen, Sandflecken)
+  - [x] Heldengrab (überwachsene Steinplatten mit glimmenden Runen, Steinmale mit Türkis-Glimmmoos)
+  - [ ] Im Spiel prüfen: Dichte je Biom, Lesbarkeit von Lava/Wasser, Performance des größeren Shaders
 - [ ] **Passende Grafik für Orte**: Dörfer, Legendäre Schmieden, Gräber
 - [ ] **Maßstab & Lesbarkeit**: Umrisse der Figuren, gedämpfter Boden um Figuren/Gegner, Geschosse gut sichtbar
 - [ ] Danach: alte Kachelgrafik entfernen, neue Welt als Standard
@@ -107,6 +144,10 @@ Vorschau: `Docs/Gegner/Gegner_Vorschau.png` · Code: `Scripts/Combat/Enemies/` �
 - [x] Normale Rüstung (Kopf, Brust, Hände, Füße) beim Händler, im Glücksspiel und als Fund; Icons: Tools/gen_item_icons_armor.js
 - [x] Set-Teile nicht mehr beim Händler: Schmied fertigt sie aus veredeltem Material (Brust 4, sonst 3 + Gold)
 - [x] Seltener Set-Drop: Boss 8 %, Jagdziel 2 %, Champion 0,3 % (EnemySpawner, Export-Werte)
+- [x] Schmied: Reiter stehen fest über der Liste (scrollen nicht mit), LB/RB wechselt; neuer Reiter **Verwerten** (Rucksack-Teile → Material: Normal 1, Magisch 2, Selten 3, Legendär 5, Set 1 veredeltes; + halbe Aufwertungs-Materialien)
+- [x] Materialhändler: je Material − (verkaufen) · Bestand · + (kaufen)
+- [x] Deutlich weniger Material: Gegner 0,8 % (vorher 4 %), Champion 1, Boss 6; Caches 0–1 / 1–2 / 2–3
+- [x] Bruchstück-Anzeige (Truhe, Rucksack-HUD): Teil + echter Stand „n/3 gesammelt“ statt der Teilnummer; Rucksack und Truhe getrennt („1/3 im Rucksack (+1 in der Truhe)“), auch im Fund-Banner
 - [ ] Im Spiel testen und Kosten/Dropchancen balancieren
 
 ## Skilltree

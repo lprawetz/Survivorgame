@@ -232,6 +232,25 @@ namespace SurvivorGame.UI
             c.DrawColoredPolygon(new[] { p + new Vector2(-3, -4) * scale, p + new Vector2(0, -8) * scale, p + new Vector2(3, -4) * scale }, top);
         }
 
+        /// <summary>Hort eines Legendären Gegners: gehörnter Schädel (Blut), besiegt gedämpft grau.</summary>
+        public static void DrawLairIcon(CanvasItem c, Vector2 p, float scale, float time, bool defeated)
+        {
+            Color outline = new("1B051C");
+            Color fill    = defeated ? new Color("6A657D") : new Color("C50520");   // Neutral_4 / Gefahr_3
+            Color eye     = defeated ? new Color("332039") : new Color("FDCA3A");   // Neutral_2 / Bernstein_4
+            float pulse = defeated ? 0f : 0.6f * Mathf.Sin(time * 2.4f);
+            float s = (5f + pulse) * scale;
+            // Hörner
+            c.DrawColoredPolygon(new[] { p + new Vector2(-s, -s * 0.2f), p + new Vector2(-s * 1.5f, -s * 1.5f), p + new Vector2(-s * 0.3f, -s * 0.8f) }, outline);
+            c.DrawColoredPolygon(new[] { p + new Vector2(s, -s * 0.2f), p + new Vector2(s * 1.5f, -s * 1.5f), p + new Vector2(s * 0.3f, -s * 0.8f) }, outline);
+            // Schädel
+            c.DrawCircle(p, s + 1.5f, outline);
+            c.DrawCircle(p, s, fill);
+            c.DrawRect(new Rect2(p + new Vector2(-s * 0.55f, s * 0.5f), new Vector2(s * 1.1f, s * 0.7f)), fill);
+            c.DrawRect(new Rect2(p + new Vector2(-s * 0.5f, -s * 0.2f), new Vector2(s * 0.35f, s * 0.35f)), eye);
+            c.DrawRect(new Rect2(p + new Vector2(s * 0.15f, -s * 0.2f), new Vector2(s * 0.35f, s * 0.35f)), eye);
+        }
+
         public static void DrawForgeIcon(CanvasItem c, Vector2 p, float scale, float time)
         {
             float s = (5.5f + 0.6f * Mathf.Sin(time * 3f)) * scale;
@@ -322,6 +341,14 @@ namespace SurvivorGame.UI
                 {
                     Vector2 p = ToMap(place.Position);
                     if (rect.HasPoint(p)) DrawVillageIcon(this, p, 1f);
+                }
+
+            // Horte Legendärer Gegner (entdeckte)
+            if (atlas != null)
+                foreach (var place in atlas.Lairs)
+                {
+                    Vector2 p = ToMap(place.Position);
+                    if (rect.HasPoint(p)) DrawLairIcon(this, p, 1f, _time, atlas.IsFoeDefeated(place.Key));
                 }
 
             // Legendäre Schmieden: entdeckte aus dem Atlas, dazu gesehene, aber noch unbenannte

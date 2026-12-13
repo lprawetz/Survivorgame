@@ -105,18 +105,21 @@ namespace SurvivorGame.Tombs
             }
 
             _siteTile = tile;
-            CreateSite(map, tile, PickCharacter());
+            string hero = PickCharacter();
+            string fragment = PickFragment(hero != null);
+            CreateSite(map, tile, fragment != null ? null : hero, fragment);
             EmitSignal(SignalName.Announcement, "Ein Grab der Helden ruft…", 4f);
         }
 
         private Vector2I _siteTile;
         private bool     _forced;
 
-        private void CreateSite(MapGenerator map, Vector2I tile, string characterId)
+        private void CreateSite(MapGenerator map, Vector2I tile, string characterId, string fragmentId = null)
         {
             Site = new TombSite
             {
                 CharacterId    = characterId,
+                FragmentId     = fragmentId,
                 GlobalPosition = map.TileToWorld(tile),
                 Name           = "TombSite",
             };
@@ -138,6 +141,7 @@ namespace SurvivorGame.Tombs
                 ["tileY"]      = _siteTile.Y,
                 ["forced"]     = _forced,
                 ["character"]  = hasSite ? Site.CharacterId ?? "" : "",
+                ["fragment"]   = hasSite ? Site.FragmentId ?? "" : "",
                 ["finished"]   = !hasSite || Site.IsFinished,
             };
         }
@@ -164,7 +168,9 @@ namespace SurvivorGame.Tombs
             // Inzwischen anderweitig befreit? Dann enthält das Grab eine Gabe.
             var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
             if (id == "" || (save != null && save.IsCharacterUnlocked(id))) id = null;
-            CreateSite(world.Map, _siteTile, id);
+            string frag = Core.SessionSave.Str(d, "fragment");
+            if (frag == "" || id != null) frag = null;
+            CreateSite(world.Map, _siteTile, id, frag);
         }
 
         private static void AddForcedTombAt(GameWorld world, Vector2I tile)
@@ -233,6 +239,26 @@ namespace SurvivorGame.Tombs
         }
 
         // ─── Welcher Held liegt im Grab? ──────────────────────────────────
+
+        /// <summary>
+        /// Manchmal ruft statt eines gefangenen Helden das Grab eines bereits befreiten: Es enthält das
+        /// Griff-Bruchstück seiner Waffe (nur, wenn es noch fehlt). Seltener, solange noch Helden gefangen sind.
+        /// </summary>
+        private string PickFragment(bool heroesLocked)
+        {
+            var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            var lm   = Legendary.LegendaryManager.Instance;
+            if (save == null || lm == null) return null;
+            if (_rng.Randf() >= (heroesLocked ? FragmentTombChance : FragmentTombChanceAllFree)) return null;
+            var pool = new List<string>();
+            foreach (var id in CharacterDatabase.All.Keys)
+                if (save.IsCharacterUnlocked(id) && Legendary.LegendaryCatalog.TombFragment(id) is { } f && !lm.IsKnown(f.Id))
+                    pool.Add(f.Id);
+            return pool.Count == 0 ? null : pool[_rng.RandiRange(0, pool.Count - 1)];
+        }
+
+        public const float FragmentTombChance        = 0.2f;
+        public const float FragmentTombChanceAllFree = 0.4f;
 
         private string PickCharacter()
         {

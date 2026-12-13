@@ -55,6 +55,29 @@ namespace SurvivorGame.Combat
         /// <summary>Unterstützer (Heiler, Schildträger, Totemträger …): der Spawner begrenzt ihre Anzahl.</summary>
         [Export] public bool  IsSupport        { get; set; } = false;
 
+        // ─── Aggro ───────────────────────────────────────────────────────
+        // Gegner streifen umher, bis ein Spieler zu nahe kommt (oder sie trifft). Dann jagen sie ihn,
+        // bis er weit genug weg ist. Gegnerwellen (Hunting) und der Endboss jagen immer.
+        [Export] public float AggroRange       { get; set; } = 300f;
+        [Export] public float LeashRange       { get; set; } = 950f;
+        [Export] public float WanderRadius     { get; set; } = 130f;
+        /// <summary>Gehört zu einer Gegnerwelle: rennt ohne Umweg auf den nächsten Spieler zu.</summary>
+        public bool Hunting { get; set; }
+
+        public const float PackAlertRadius = 180f;
+        public const float LeashTime       = 3f;
+
+        private Player  _aggro;
+        private float   _leash;
+        private float   _tauntTime;
+        private bool    _homeSet;
+        private Vector2 _home, _wanderTo;
+        private float   _wanderWait;
+
+        /// <summary>Jagt gerade einen Spieler (Aggro, Welle oder Boss).</summary>
+        public bool IsEngaged => _aggro != null || Hunting || IsBoss;
+        public bool IsTaunted => _tauntTime > 0f;
+
         [Signal] public delegate void EnemyDiedEventHandler(Vector2 position, int experience, int gold, bool isBoss);
 
         /// <summary>Alle lebenden Gegner (Reihenfolge beliebig).</summary>
@@ -62,6 +85,9 @@ namespace SurvivorGame.Combat
 
         /// <summary>Wird bei jedem Tod eines Gegners ausgelöst (vor dem Entfernen).</summary>
         public static event Action<EnemyBase> Killed;
+
+        /// <summary>Zusatzschaden auf nasse Gegner (legendäre Waffe Nerys, für die ganze Gruppe; pro Runde gesetzt).</summary>
+        public static float WetVulnerability { get; set; }
 
         public const int MaxBurnStacks = 5;
 
@@ -196,20 +222,22 @@ namespace SurvivorGame.Combat
             UpdateStatusEffects(dt);
             if (_dead) return;
 
-            Target = FindNearestLivingPlayer(out float distSq);
-            Vector2? goal = Abilities.SkillDecoy.FindLure(GlobalPosition) ?? Target?.GlobalPosition;
+            var nearest = FindNearestLivingPlayer(out float distSq);
+            if (!IsBoss && !Persistent && nearest != null && distSq > DespawnDistance * DespawnDistance)
+            {
+                QueueFree(); // zu weit weg – Spawner erzeugt neue Gegner in Spielernähe
+                return;
+            }
+            UpdateAggro(dt, nearest, distSq);
+            Target = _aggro;
+            Vector2? goal = Target == null ? null : Abilities.SkillDecoy.FindLure(GlobalPosition) ?? Target.GlobalPosition;
 
             if (goal == null)
             {
-                Velocity = Stationary ? Vector2.Zero : _knockback;
+                Velocity = Stationary ? Vector2.Zero : Wander(dt) + _knockback;
             }
             else
             {
-                if (!IsBoss && !Persistent && Target != null && distSq > DespawnDistance * DespawnDistance)
-                {
-                    QueueFree(); // zu weit weg – Spawner erzeugt neue Gegner in Spielernähe
-                    return;
-                }
                 Vector2 toGoal = goal.Value - GlobalPosition;
                 Velocity = Stationary ? Vector2.Zero : Steer(toGoal) + _knockback;
                 // Blick zum Ziel (auch beim Zurückweichen von Fernkämpfern und Unterstützern)
@@ -227,6 +255,89 @@ namespace SurvivorGame.Combat
             if (Target != null && ContactDamage > 0f)
                 ApplyContactDamage(dt);
             Behave(dt);
+        }
+
+        // ─── Aggro ───────────────────────────────────────────────────────
+
+        private void UpdateAggro(float dt, Player nearest, float nearestDistSq)
+        {
+            if (_tauntTime > 0f)
+            {
+                _tauntTime -= dt;
+                if (Valid(_aggro)) return;
+                _tauntTime = 0f;
+            }
+            if (Hunting || IsBoss) { _aggro = nearest; return; }
+
+            if (_aggro != null)
+            {
+                // Ziel tot, im Dorf (Ruhezone) oder abgehängt → Aggro verlieren
+                if (!Valid(_aggro) || Villages.Village.IsInside(_aggro.GlobalPosition)) { DropAggro(nearest, nearestDistSq); return; }
+                float d2 = GlobalPosition.DistanceSquaredTo(_aggro.GlobalPosition);
+                if (d2 > LeashRange * LeashRange)
+                {
+                    _leash += dt;
+                    if (_leash >= LeashTime) DropAggro(nearest, nearestDistSq);
+                }
+                else _leash = 0f;
+                // Ein anderer Spieler steht viel näher: zu ihm wechseln
+                if (nearest != null && nearest != _aggro && nearestDistSq < AggroRange * AggroRange && nearestDistSq < d2 * 0.25f)
+                    _aggro = nearest;
+                return;
+            }
+
+            float range = AggroRange * (IsElite ? 1.25f : 1f);
+            if (nearest != null && nearestDistSq < range * range) PullAggro(nearest, alertPack: true, shout: true);
+        }
+
+        private static bool Valid(Player p) => p != null && IsInstanceValid(p) && !p.IsDead;
+
+        private void DropAggro(Player nearest, float nearestDistSq)
+        {
+            _aggro = null; _leash = 0f;
+            _homeSet = false; // neues Revier, wo die Jagd endete
+            // Steht gleich ein anderer Spieler daneben, geht es mit ihm weiter
+            if (Valid(nearest) && nearestDistSq < AggroRange * AggroRange) PullAggro(nearest, alertPack: false, shout: false);
+        }
+
+        /// <summary>Gegner nimmt einen Spieler ins Visier; optional ziehen Gefährten in der Nähe mit.</summary>
+        public void PullAggro(Player p, bool alertPack = true, bool shout = false)
+        {
+            if (!Valid(p) || _dead || Stationary) return;
+            bool fresh = _aggro == null;
+            _aggro = p; _leash = 0f;
+            if (fresh && shout && _sprite != null)
+                FloatingText.Spawn(this, GlobalPosition + new Vector2(0, -(SpriteTop + 10f) * Scale.Y), "!", new Color("F90C17"));
+            if (!fresh || !alertPack) return;
+            ForEachInRange(GlobalPosition, PackAlertRadius, this, e =>
+            {
+                if (e._aggro == null && !e.Hunting && !e.IsBoss) e.PullAggro(p, alertPack: false);
+            });
+        }
+
+        /// <summary>Spott: Der Gegner muss eine Weile diesen Spieler angreifen.</summary>
+        public void Taunt(Player p, float duration)
+        {
+            if (!Valid(p) || _dead || Stationary) return;
+            _aggro = p; _leash = 0f;
+            _tauntTime = Mathf.Max(_tauntTime, duration);
+        }
+
+        /// <summary>Umherstreifen im eigenen Revier: kurzer Weg, Pause, nächster Punkt.</summary>
+        private Vector2 Wander(float dt)
+        {
+            if (!_homeSet) { _homeSet = true; _home = GlobalPosition; _wanderTo = _home; _wanderWait = (float)GD.RandRange(0.0, 3.0); }
+            Vector2 to = _wanderTo - GlobalPosition;
+            if (to.LengthSquared() < 64f)
+            {
+                _wanderWait -= dt;
+                if (_wanderWait > 0f) return Vector2.Zero;
+                _wanderTo   = _home + Vector2.FromAngle(GD.Randf() * Mathf.Tau) * GD.Randf() * WanderRadius;
+                _wanderWait = (float)GD.RandRange(1.5, 4.5);
+                return Vector2.Zero;
+            }
+            if (_sprite != null && Mathf.Abs(to.X) > 4f) _sprite.FlipH = to.X < 0;
+            return to.Normalized() * EffectiveSpeed * 0.35f;
         }
 
         // ─── Verhalten (für Unterstützer, Fernkämpfer, Totems) ───────────
@@ -310,11 +421,14 @@ namespace SurvivorGame.Combat
         public void TakeHit(float damage, DamageElement element, Player source)
         {
             if (_dead || damage < 0f) return;
+            // Nerys: nasse Gegner erleiden mehr Schaden von allen Spielern
+            if (WetVulnerability > 0f && HasMarker(DamageElement.Water)) damage *= 1f + WetVulnerability;
             ElementReactions.Process(this, element, source, ref damage);
             damage *= _vulnerability;
             if (source != null && IsInstanceValid(source))
             {
                 LastHitBy = source;
+                if (_aggro == null && !Hunting) PullAggro(source, alertPack: true);
                 source.Abilities?.NotifyDamageDealt(Mathf.Min(damage, Mathf.Max(0f, CurrentHp)));
             }
             TakeDamage(damage);

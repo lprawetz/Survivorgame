@@ -27,11 +27,13 @@ namespace SurvivorGame.UI.Menus
         private CheckButton  _healthBarsButton;
         private CheckButton  _damageNumbersButton;
         private CheckButton  _newWorldButton;
+        private CheckButton  _muteButton;
         private Button       _backButton;
         private Button       _applyButton;
 
         // Gespeicherter Stand der Lautstärken (für „Verwerfen")
         private double _savedMaster, _savedMusic, _savedSfx;
+        private bool   _savedMuted;
 
         // Vorgemerkte Anzeige-Werte
         private List<Vector2I> _sizes;
@@ -71,6 +73,11 @@ namespace SurvivorGame.UI.Menus
             Bind(_musicVolumeSlider,  Box + "MusicVolumeLabel",  "Musik",            v => { AudioSettings.Music  = v; AudioSettings.Apply("Music",  v); });
             Bind(_sfxVolumeSlider,    Box + "SFXVolumeLabel",    "Effekte",          v => { AudioSettings.Sfx    = v; AudioSettings.Apply("SFX",    v); });
 
+            // Stummschalten: wirkt sofort (Vorschau), gespeichert wird mit „Übernehmen“ wie die Regler
+            _muteButton = new CheckButton { Name = "Mute", Text = "Stummschalten", ButtonPressed = AudioSettings.Muted, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _muteButton.Toggled += on => { AudioSettings.Muted = on; AudioSettings.ApplyMute(); UpdateApplyButton(); };
+            _muteButton.MouseEntered += () => _muteButton.GrabFocus();
+
             SetupDisplay();
             SetupCombat();
             BuildTabs();
@@ -84,7 +91,7 @@ namespace SurvivorGame.UI.Menus
         }
 
         // ───────────────────────── Tabs ─────────────────────────
-        // Audio | Anzeige | Spiel. Die Elemente aus der Szene werden in Seiten umgehängt.
+        // Audio | Anzeige | Spiel | Steuerung. Die Elemente aus der Szene werden in Seiten umgehängt.
         // Wechsel per Klick, LB/RB (Gamepad) oder Q/E (Tastatur).
 
         private readonly List<Button>        _tabButtons = new();
@@ -95,8 +102,8 @@ namespace SurvivorGame.UI.Menus
         {
             var box   = GetNode<VBoxContainer>("Panel/VBoxContainer");
             var panel = GetNode<PanelContainer>("Panel");
-            panel.OffsetLeft = -280f; panel.OffsetRight = 280f;
-            panel.OffsetTop  = -190f; panel.OffsetBottom = 200f;
+            panel.OffsetLeft = -330f; panel.OffsetRight = 330f;
+            panel.OffsetTop  = -230f; panel.OffsetBottom = 230f;
 
             var tabRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
             tabRow.AddThemeConstantOverride("separation", 8);
@@ -123,6 +130,7 @@ namespace SurvivorGame.UI.Menus
             }
 
             var audio = Page("Audio");
+            audio.AddChild(_muteButton);
             foreach (var n in new[] { "MasterVolumeLabel", "MasterVolume", "MusicVolumeLabel", "MusicVolume", "SFXVolumeLabel", "SFXVolume" })
                 Move(box.GetNode(n), audio);
 
@@ -142,6 +150,9 @@ namespace SurvivorGame.UI.Menus
             hint.AddThemeFontSizeOverride("font_size", 12);
             hint.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.55f));
             game.AddChild(hint);
+
+            var controls = Page("Steuerung");
+            BuildControlsPage(controls);
 
             // Alte Überschriften weg, Tabs + Seiten rein
             foreach (var n in new[] { "AudioHeader", "DisplayHeader", "CombatHeader" })
@@ -164,6 +175,7 @@ namespace SurvivorGame.UI.Menus
 
         public override void _Input(InputEvent @event)
         {
+            if (_listen != null) { if (HandleListening(@event)) GetViewport().SetInputAsHandled(); return; }
             if (_dialog != null || _pages.Count == 0 || !@event.IsPressed() || @event.IsEcho()) return;
             int dir = @event switch
             {
@@ -177,6 +189,131 @@ namespace SurvivorGame.UI.Menus
             ShowTab(_tab + dir);
             _tabButtons[_tab].GrabFocus();
             GetViewport().SetInputAsHandled();
+        }
+
+        // ───────────────────────── Steuerung ─────────────────────────
+        // Tastenbelegung je Schema (Tastatur 1, Tastatur 2, Gamepad). Knopf drücken, dann die neue Taste;
+        // Esc bzw. Start bricht ab. Liegt die Taste schon auf einer anderen Aktion, tauschen beide.
+        // Wird sofort gespeichert (Core.InputBindings).
+
+        private BindScheme    _scheme = BindScheme.Wasd;
+        private VBoxContainer _bindRows;
+        private readonly List<Button> _schemeButtons = new();
+        private (BindScheme Scheme, GameBind Bind, Button Button)? _listen;
+        private Label _bindHint;
+
+        private void BuildControlsPage(VBoxContainer page)
+        {
+            var schemes = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            schemes.AddThemeConstantOverride("separation", 6);
+            page.AddChild(schemes);
+            foreach (BindScheme s in Enum.GetValues(typeof(BindScheme)))
+            {
+                var scheme = s;
+                var b = new Button { Text = InputBindings.SchemeName(s), ToggleMode = true, CustomMinimumSize = new Vector2(170, 0) };
+                b.AddThemeFontSizeOverride("font_size", 14);
+                b.Pressed      += () => { _scheme = scheme; RefreshBindRows(); };
+                b.MouseEntered += () => b.GrabFocus();
+                schemes.AddChild(b);
+                _schemeButtons.Add(b);
+            }
+
+            var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 210), SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+            page.AddChild(scroll);
+            _bindRows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _bindRows.AddThemeConstantOverride("separation", 4);
+            scroll.AddChild(_bindRows);
+
+            var foot = new HBoxContainer();
+            foot.AddThemeConstantOverride("separation", 10);
+            page.AddChild(foot);
+            _bindHint = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _bindHint.AddThemeFontSizeOverride("font_size", 12);
+            _bindHint.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.6f));
+            foot.AddChild(_bindHint);
+            var reset = new Button { Text = "Standard" };
+            reset.AddThemeFontSizeOverride("font_size", 14);
+            reset.Pressed      += () => { InputBindings.ResetScheme(_scheme); RefreshBindRows(); };
+            reset.MouseEntered += () => reset.GrabFocus();
+            foot.AddChild(reset);
+
+            RefreshBindRows();
+        }
+
+        private void RefreshBindRows()
+        {
+            for (int i = 0; i < _schemeButtons.Count; i++) _schemeButtons[i].SetPressedNoSignal(i == (int)_scheme);
+            foreach (Node c in _bindRows.GetChildren()) { _bindRows.RemoveChild(c); c.QueueFree(); }
+            foreach (var bind in InputBindings.BindsOf(_scheme))
+            {
+                var b = bind;
+                var row = new HBoxContainer();
+                var name = new Label { Text = InputBindings.BindName(b), SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
+                name.AddThemeFontSizeOverride("font_size", 15);
+                row.AddChild(name);
+                var key = new Button { Text = InputBindings.Label(InputBindings.Get(_scheme, b)), CustomMinimumSize = new Vector2(190, 0) };
+                key.AddThemeFontSizeOverride("font_size", 15);
+                key.Pressed      += () => StartListening(b, key);
+                key.MouseEntered += () => key.GrabFocus();
+                row.AddChild(key);
+                _bindRows.AddChild(row);
+            }
+            _bindHint.Text = _scheme == BindScheme.Pad
+                ? "Bewegen und Zielen bleiben auf den Sticks. Menüs: A bestätigt, B zurück. Gilt für alle Gamepads."
+                : "Knopf wählen, dann die neue Taste drücken (Esc bricht ab). Menüs bleiben bei Richtungstasten, Enter/Leertaste und Esc/Rücktaste.";
+        }
+
+        private void StartListening(GameBind bind, Button button)
+        {
+            _listen = (_scheme, bind, button);
+            button.Text = _scheme == BindScheme.Pad ? "Knopf drücken … (Start = Abbruch)" : "Taste drücken … (Esc = Abbruch)";
+        }
+
+        /// <summary>Wartet auf die neue Taste. true = Event verbraucht.</summary>
+        private bool HandleListening(InputEvent e)
+        {
+            if (_listen is not var (scheme, bind, button)) return false;
+            Binding? result = null;
+            bool cancel = false;
+            switch (e)
+            {
+                case InputEventKey { Pressed: true, Echo: false } k:
+                {
+                    Key code = k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode;
+                    if (code == Key.Escape) cancel = true;
+                    else if (scheme != BindScheme.Pad)
+                    {
+                        // Strg/Umschalt/Alt mit Seite merken (linke Strg ≠ rechte Strg)
+                        var loc = code is Key.Ctrl or Key.Shift or Key.Alt or Key.Meta ? k.Location : KeyLocation.Unspecified;
+                        result = Binding.K(code, loc);
+                    }
+                    break;
+                }
+                case InputEventJoypadButton { Pressed: true } jb:
+                    if (jb.ButtonIndex == JoyButton.Start) cancel = true;
+                    else if (scheme == BindScheme.Pad) result = Binding.P(jb.ButtonIndex);
+                    else if (jb.ButtonIndex == JoyButton.B) cancel = true;
+                    break;
+                case InputEventJoypadMotion jm when scheme == BindScheme.Pad && jm.AxisValue > 0.6f &&
+                                                    jm.Axis is JoyAxis.TriggerLeft or JoyAxis.TriggerRight:
+                    result = Binding.P(jm.Axis == JoyAxis.TriggerLeft ? Binding.TriggerLeft : Binding.TriggerRight);
+                    break;
+                case InputEventMouseButton:
+                    return true; // Maus beim Warten ignorieren
+                default:
+                    return e is InputEventKey or InputEventJoypadButton or InputEventJoypadMotion;
+            }
+            if (!cancel && result == null) return true;
+            _listen = null;
+            if (result is Binding r) InputBindings.Set(scheme, bind, r);
+            int index = Array.IndexOf(InputBindings.BindsOf(scheme), bind);
+            RefreshBindRows();
+            // Fokus wieder auf denselben Knopf (Gamepad-Bedienung)
+            Callable.From(() =>
+            {
+                if (index >= 0 && index < _bindRows.GetChildCount() && _bindRows.GetChild(index).GetChild(1) is Button b) b.GrabFocus();
+            }).CallDeferred();
+            return true;
         }
 
         // ───────────────────────── Anzeige ─────────────────────────
@@ -260,18 +397,22 @@ namespace SurvivorGame.UI.Menus
             _savedMaster = AudioSettings.Master;
             _savedMusic  = AudioSettings.Music;
             _savedSfx    = AudioSettings.Sfx;
+            _savedMuted  = AudioSettings.Muted;
         }
 
         private bool AudioChanged() =>
             !Mathf.IsEqualApprox(_savedMaster, AudioSettings.Master) ||
             !Mathf.IsEqualApprox(_savedMusic,  AudioSettings.Music)  ||
-            !Mathf.IsEqualApprox(_savedSfx,    AudioSettings.Sfx);
+            !Mathf.IsEqualApprox(_savedSfx,    AudioSettings.Sfx) ||
+            _savedMuted != AudioSettings.Muted;
 
         private void RevertAudio()
         {
             AudioSettings.Master = _savedMaster;
             AudioSettings.Music  = _savedMusic;
             AudioSettings.Sfx    = _savedSfx;
+            AudioSettings.Muted  = _savedMuted;
+            _muteButton?.SetPressedNoSignal(_savedMuted);
             AudioSettings.ApplyAll();
         }
 

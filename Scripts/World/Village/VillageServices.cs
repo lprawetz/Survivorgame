@@ -102,6 +102,51 @@ namespace SurvivorGame.Villages
             return ItemCatalog.SetPiece(setId, slot) != null ? new ItemInstance($"{setId}_{slot}") : null;
         }
 
+        // ─── Schmied: Verwerten ───────────────────────────────────────────
+        // Nicht mehr gebrauchte Gegenstände aus dem Rucksack zerlegen. Je nach Seltenheit gibt es
+        // Grundmaterial des Teils (Set-Teile: 1 veredeltes Material ihres Sets), dazu die Hälfte
+        // der beim Aufwerten verbrauchten Materialien zurück. Getragenes wird nicht verwertet.
+
+        public static List<(MaterialType Mat, int Amount)> SalvageYield(ItemInstance item)
+        {
+            var list = new List<(MaterialType, int)>();
+            if (item?.Def == null) return list;
+            var def = item.Def;
+            if (def.Rarity == ItemRarity.Set && !string.IsNullOrEmpty(def.SetId))
+                list.Add((ItemCatalog.SetMaterial(def.SetId), 1));
+            else
+            {
+                int n = def.Rarity switch { ItemRarity.Magic => 2, ItemRarity.Rare => 3, ItemRarity.Legendary => 5, _ => 1 };
+                list.Add((MaterialCatalog.BaseOf(def.Material), n));
+            }
+            // Aufwertung von 0 auf u kostet u·(u+1) Material – die Hälfte kommt zurück
+            int refund = item.Upgrade * (item.Upgrade + 1) / 2;
+            if (refund > 0)
+            {
+                var m = MaterialCatalog.BaseOf(def.Material);
+                int i = list.FindIndex(e => e.Item1 == m);
+                if (i >= 0) list[i] = (m, list[i].Item2 + refund); else list.Add((m, refund));
+            }
+            return list;
+        }
+
+        public static bool CanSalvage(Player p, ItemInstance item, out string reason)
+        {
+            reason = "";
+            if (item == null || p.SetManager == null || Economy == null) return false;
+            if (p.SetManager.IsWorn(item)) { reason = "wird getragen"; return false; }
+            return true;
+        }
+
+        public static bool Salvage(Player p, ItemInstance item)
+        {
+            if (!CanSalvage(p, item, out _)) return false;
+            var yield = SalvageYield(item);
+            if (!p.SetManager.RemoveFromBag(item)) return false;
+            foreach (var (m, n) in yield) AddMaterial(p, m, n);
+            return true;
+        }
+
         // ─── Materialhändler ──────────────────────────────────────────────
 
         /// <summary>Kaufpreis; das Material der Dorfkultur ist günstiger.</summary>

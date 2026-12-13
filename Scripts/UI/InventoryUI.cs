@@ -19,11 +19,12 @@ namespace SurvivorGame.UI
         {
             ProcessMode = ProcessModeEnum.Always;
             Layer       = 9;
+            AddToGroup("inventory_ui");
             _backdrop = new Panel { Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
             _backdrop.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             MenuStyle.StyleOverlay(_backdrop, 0.5f);
             AddChild(_backdrop);
-            _host = new SeatHost { Name = "Inventories", Theme = MenuStyle.Theme };
+            _host = new SeatHost { Name = "Inventories", Theme = MenuStyle.Theme, MenuSource = PauseController.Inventory, Backdrop = _backdrop };
             _host.Blocked = () => PauseController.IsPausedFor(PauseController.Menu);
             _host.AllClosed += OnAllClosed;
             AddChild(_host);
@@ -33,27 +34,36 @@ namespace SurvivorGame.UI
 
         public override void _Process(double delta)
         {
-            if (_host.Count > 0 || GetTree().Paused) return; // nur aus dem laufenden Spiel
+            if (GetTree().Paused) return; // nur aus dem laufenden Spiel
             if (Engine.GetProcessFrames() <= _closedFrame + 1) return;
             var input = PlayerInputManager.Instance;
             if (input == null) return;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
-                if (node is Player p && input.IsInventoryJustPressed(p.PlayerIndex)) { Open(); return; }
+                if (node is Player p && !_host.IsOpen(p.PlayerIndex) && input.IsInventoryJustPressed(p.PlayerIndex)) Open(p.PlayerIndex);
         }
 
-        public void Open()
+        /// <summary>Erstes Inventar-Menü im Baum (für den Wechsel aus Laden/Dorf per Tab).</summary>
+        public static InventoryUI Find(SceneTree tree) =>
+            tree?.GetFirstNodeInGroup("inventory_ui") as InventoryUI;
+
+        /// <summary>
+        /// Inventar eines Spielers öffnen (die anderen spielen weiter). Mit <paramref name="returnTo"/>
+        /// kommt man per Tab / B / „Zurück“ wieder in das Menü, aus dem man gewechselt hat.
+        /// </summary>
+        public bool Open(int playerIndex, System.Action returnTo = null, string returnLabel = null)
         {
-            if (_host.Count > 0) return;
+            if (_host.IsOpen(playerIndex)) return false;
+            if (returnTo == null && PauseController.JustLeftMenu(playerIndex)) return false;
+            bool opened = false;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
-                if (node is Player p && IsInstanceValid(p))
+                if (node is Player p && IsInstanceValid(p) && p.PlayerIndex == playerIndex)
                 {
-                    var inv = new InventoryPanel { Name = $"Inventory_P{p.PlayerIndex + 1}", Host = _host };
+                    var inv = new InventoryPanel { Name = $"Inventory_P{p.PlayerIndex + 1}", Host = _host, ReturnTo = returnTo, ReturnLabel = returnLabel };
                     inv.Open(p);
                     _host.Open(p.PlayerIndex, inv, InventoryPanel.DesignSize, inv.Close);
+                    opened = true;
                 }
-            if (_host.Count == 0) return;
-            _backdrop.Visible = true;
-            PauseController.Request(this, PauseController.Inventory);
+            return opened;
         }
 
         public override void _UnhandledInput(InputEvent e)
@@ -72,7 +82,6 @@ namespace SurvivorGame.UI
         {
             _backdrop.Visible = false;
             _closedFrame = Engine.GetProcessFrames();
-            PauseController.Release(this, PauseController.Inventory);
         }
     }
 }

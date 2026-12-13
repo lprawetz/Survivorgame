@@ -218,7 +218,8 @@ namespace SurvivorGame.UI
             {
                 if (!startButton && !escape) return; // B öffnet nichts
                 // Im Laden/Inventar schließt Esc das eigene Fenster, statt das Pausenmenü zu öffnen
-                if (PauseController.IsPausedFor(PauseController.Shop) || PauseController.IsPausedFor(PauseController.Inventory)) return;
+                int slot = PlayerInputManager.Instance?.GetSlotForEvent(@event) ?? -1;
+                if (PauseController.IsInMenu(slot, PauseController.Shop) || PauseController.IsInMenu(slot, PauseController.Inventory)) return;
             }
 
             if (_exitBox.Visible && cancel)   CloseExitBox();        // B/ESC: zurück ins Pausenmenü

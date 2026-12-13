@@ -31,7 +31,7 @@ namespace SurvivorGame.UI
             _backdrop.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             MenuStyle.StyleOverlay(_backdrop, 0.5f);
             AddChild(_backdrop);
-            _host = new SeatHost { Name = "Seats", Theme = MenuStyle.Theme };
+            _host = new SeatHost { Name = "Seats", Theme = MenuStyle.Theme, MenuSource = PauseController.Shop, Backdrop = _backdrop };
             _host.Blocked = () => PauseController.IsPausedFor(PauseController.Menu);
             _host.AllClosed += OnAllClosed;
             AddChild(_host);
@@ -39,21 +39,33 @@ namespace SurvivorGame.UI
 
         public void Open(Merchant merchant, int playerIndex)
         {
-            if (_host.Count > 0 || merchant == null || !IsInstanceValid(merchant)) return;
+            // Nur für den Spieler, der den Laden öffnet – die anderen spielen weiter
+            if (merchant == null || !IsInstanceValid(merchant) || _host.IsOpen(playerIndex)) return;
+            if (_host.Count > 0 && _merchant != merchant) return; // ein anderer Händler ist gerade offen
             // Dieselbe Taste kann „Schließen" drücken und im selben Frame als Aktiv-Taste gelten
-            if (Engine.GetProcessFrames() <= _closedFrame + 1) return;
+            if (Engine.GetProcessFrames() <= _closedFrame + 1 || PauseController.JustLeftMenu(playerIndex)) return;
 
+            OpenSeat(merchant, playerIndex);
+        }
+
+        /// <summary>Zurück aus dem Inventar (Tab): ohne die Sperren gegen Doppeldrücken.</summary>
+        internal void Reopen(Merchant merchant, int playerIndex)
+        {
+            if (merchant == null || !IsInstanceValid(merchant) || _host.IsOpen(playerIndex)) return;
+            if (_host.Count > 0 && _merchant != merchant) return;
+            OpenSeat(merchant, playerIndex);
+        }
+
+        private void OpenSeat(Merchant merchant, int playerIndex)
+        {
             _merchant = merchant;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
-                if (node is Player p && IsInstanceValid(p))
+                if (node is Player p && IsInstanceValid(p) && p.PlayerIndex == playerIndex)
                 {
                     var panel = new MerchantPanel { Ui = this, Merchant = merchant, Buyer = p, Coop = _host.IsCoop };
                     int index = p.PlayerIndex;
                     _host.Open(index, panel, DesignSize, () => CloseSeat(index));
                 }
-            if (_host.Count == 0) return;
-            _backdrop.Visible = true;
-            PauseController.Request(this, PauseController.Shop);
         }
 
         internal SeatHost Host => _host;
@@ -72,7 +84,6 @@ namespace SurvivorGame.UI
             _backdrop.Visible = false;
             _closedFrame = Engine.GetProcessFrames();
             _merchant = null;
-            PauseController.Release(this, PauseController.Shop);
         }
     }
 
@@ -80,7 +91,7 @@ namespace SurvivorGame.UI
     /// Ladenfenster eines Spielers, drei Spalten:
     ///   Angebote (Icon, Name, Preis) │ Details des gewählten Angebots + (umschaltbar) die angelegten
     ///   Teile desselben Platzes │ eigene Attribute mit ▲/▼-Vorschau „wenn ich es anlege“.
-    /// Vergleich umschalten: Schalter im Fenster oder Y / Tab (gilt pro Spieler, bleibt gemerkt).
+    /// Vergleich umschalten: Schalter im Fenster oder X / F; Y / Tab wechselt ins Inventar und zurück (gilt pro Spieler, bleibt gemerkt).
     /// Zu teure Angebote bleiben wählbar (zum Ansehen), der Kauf wird dann abgelehnt.
     /// </summary>
     public partial class MerchantPanel : PanelContainer, ISeatContent
@@ -176,7 +187,7 @@ namespace SurvivorGame.UI
             _dFlavor.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.6f));
             info.AddChild(_dFlavor);
 
-            _compareToggle = new CheckButton { Text = "Angelegtes zeigen  (Y / Tab)", ButtonPressed = Compare };
+            _compareToggle = new CheckButton { Text = $"Angelegtes zeigen  ({PlayerInputManager.Instance?.InfoLabel(Buyer.PlayerIndex) ?? "X"})", ButtonPressed = Compare };
             _compareToggle.AddThemeFontSizeOverride("font_size", 12);
             _compareToggle.Toggled += on => { CompareOn[Buyer.PlayerIndex] = on; ShowDetail(_shownIndex); };
             _compareToggle.FocusEntered += () => ShowDetail(_shownIndex); // Details bleiben stehen
@@ -224,10 +235,17 @@ namespace SurvivorGame.UI
             _status = new Label { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart };
             _status.AddThemeFontSizeOverride("font_size", 13);
             root.AddChild(_status);
-            var close = new Button { Text = "Schließen", CustomMinimumSize = new Vector2(200, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+            var foot = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            foot.AddThemeConstantOverride("separation", 12);
+            root.AddChild(foot);
+            var toInv = new Button { Text = $"Inventar  ({PlayerInputManager.Instance?.ToggleLabel(Buyer.PlayerIndex) ?? "Y"})", CustomMinimumSize = new Vector2(200, 0) };
+            toInv.Pressed += OnToggle;
+            toInv.FocusEntered += () => ShowDetail(_shownIndex);
+            foot.AddChild(toInv);
+            var close = new Button { Text = "Schließen", CustomMinimumSize = new Vector2(200, 0) };
             close.Pressed += () => Ui.CloseSeat(Buyer.PlayerIndex);
             close.FocusEntered += () => ShowDetail(_shownIndex);
-            root.AddChild(close);
+            foot.AddChild(close);
 
             Refresh();
         }
@@ -242,7 +260,17 @@ namespace SurvivorGame.UI
 
         public void OnShoulder(int direction) { }
 
-        public void OnToggle() => _compareToggle.ButtonPressed = !_compareToggle.ButtonPressed;
+        /// <summary>X / F / Num 3: Vergleich mit Angelegtem ein/aus.</summary>
+        public void OnInfo() => _compareToggle.ButtonPressed = !_compareToggle.ButtonPressed;
+
+        /// <summary>Y / Tab / Num 2: ins Inventar wechseln – von dort geht es mit derselben Taste zurück.</summary>
+        public void OnToggle()
+        {
+            var inv = InventoryUI.Find(GetTree());
+            if (inv == null) return;
+            var ui = Ui; var merchant = Merchant; int idx = Buyer.PlayerIndex;
+            if (inv.Open(idx, () => ui.Reopen(merchant, idx), "Laden")) ui.CloseSeat(idx);
+        }
 
         // ─── Angebote ─────────────────────────────────────────────────────
 

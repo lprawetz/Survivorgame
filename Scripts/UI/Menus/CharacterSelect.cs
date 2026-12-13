@@ -44,6 +44,7 @@ namespace SurvivorGame.UI.Menus
         {
             public int  Cursor; // Index in _ids
             public bool Ready;
+            public string Weapon; // legendäre Waffe (null = keine), wählbar per Hoch/Runter, wenn bereit
         }
         private readonly Picker[] _pickers = new Picker[PlayerInputManager.MaxPlayers];
 
@@ -171,7 +172,12 @@ namespace SurvivorGame.UI.Menus
             switch (action)
             {
                 case PlayerInputManager.MenuAction.Confirm:
-                    if (!picker.Ready) picker.Ready = true;
+                    if (!picker.Ready)
+                    {
+                        picker.Ready  = true;
+                        picker.Weapon = GetNodeOrNull<SaveSystem>("/root/SaveSystem")?.GetEquippedWeapon(_ids[picker.Cursor]);
+                        UpdateInfoPanel(_ids[picker.Cursor], picker.Weapon);
+                    }
                     else if (AllReady) { StartGame(); return; } // alle bereit → sofort los
                     break;
 
@@ -181,6 +187,11 @@ namespace SurvivorGame.UI.Menus
                     break;
 
                 default:
+                    if (picker.Ready && !IsResume && action is PlayerInputManager.MenuAction.Up or PlayerInputManager.MenuAction.Down)
+                    {
+                        CycleWeapon(picker, action == PlayerInputManager.MenuAction.Down ? 1 : -1);
+                        break;
+                    }
                     if (picker.Ready || IsResume) return; // bereit bzw. Spielstand = Cursor eingerastet
                     MoveCursor(picker, action);
                     UpdateInfoPanel(_ids[picker.Cursor]);
@@ -196,8 +207,8 @@ namespace SurvivorGame.UI.Menus
                 // Nur so viele Spieler wie im Spielstand; jeder übernimmt „seinen" Helden
                 if (slot >= _resume.Count) { Input_?.Leave(slot); return; }
                 int idx = _ids.IndexOf(_resume[slot].CharacterId);
-                _pickers[slot] = new Picker { Cursor = Mathf.Max(0, idx), Ready = true };
-                UpdateInfoPanel(_resume[slot].CharacterId);
+                _pickers[slot] = new Picker { Cursor = Mathf.Max(0, idx), Ready = true, Weapon = _resume[slot].WeaponId };
+                UpdateInfoPanel(_resume[slot].CharacterId, _resume[slot].WeaponId);
                 RefreshUi();
                 return;
             }
@@ -236,6 +247,29 @@ namespace SurvivorGame.UI.Menus
             if (step == 0) return;
             for (int i = picker.Cursor + step; i >= 0 && i < _ids.Count; i += step)
                 if (_unlocked[i]) { picker.Cursor = i; return; }
+        }
+
+        // ─── Legendäre Waffe ─────────────────────────────────────────────
+
+        /// <summary>Wählbare Waffen eines Charakters: „keine“ plus alle geschmiedeten.</summary>
+        private List<string> WeaponOptions(string characterId)
+        {
+            var list = new List<string> { null };
+            var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            foreach (var w in Legendary.LegendaryCatalog.ForCharacter(characterId))
+                if (save != null && save.HasWeapon(w.Id)) list.Add(w.Id);
+            return list;
+        }
+
+        private void CycleWeapon(Picker picker, int step)
+        {
+            string id = _ids[picker.Cursor];
+            var options = WeaponOptions(id);
+            if (options.Count < 2) return;
+            int i = Mathf.PosMod(options.IndexOf(picker.Weapon) + step, options.Count);
+            picker.Weapon = options[i];
+            GetNodeOrNull<SaveSystem>("/root/SaveSystem")?.SetEquippedWeapon(id, picker.Weapon);
+            UpdateInfoPanel(id, picker.Weapon);
         }
 
         // ─── Bereit / Countdown / Start ──────────────────────────────────
@@ -289,7 +323,7 @@ namespace SurvivorGame.UI.Menus
                 var list = new List<PlayerSelection>();
                 for (int i = 0; i < _pickers.Length; i++)
                     if (_pickers[i] != null)
-                        list.Add(new PlayerSelection(_ids[_pickers[i].Cursor], VariantFor(i), i));
+                        list.Add(new PlayerSelection(_ids[_pickers[i].Cursor], VariantFor(i), i, _pickers[i].Weapon));
                 GetNodeOrNull<GameState>("/root/GameState")?.SetSelections(list);
             }
             // Fortsetzen: Auswahl und Seed hat das Hauptmenü bereits aus dem Spielstand gesetzt
@@ -567,6 +601,26 @@ namespace SurvivorGame.UI.Menus
                     name.AddThemeFontSizeOverride("font_size", 13);
                     box.AddChild(name);
 
+                    // Legendäre Waffe (nur, wenn eine für diesen Charakter geschmiedet ist)
+                    if (WeaponOptions(_ids[p.Cursor]).Count > 1)
+                    {
+                        var w = Legendary.LegendaryCatalog.Weapon(p.Weapon);
+                        var weapon = new Label
+                        {
+                            Text = w != null ? $"⚔ {w.Name}" : "⚔ ohne Waffe",
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                        };
+                        weapon.AddThemeFontSizeOverride("font_size", 11);
+                        weapon.AddThemeColorOverride("font_color", w?.Accent.Lerp(Colors.White, 0.35f) ?? new Color(1f, 1f, 1f, 0.6f));
+                        box.AddChild(weapon);
+                        if (p.Ready && !IsResume)
+                        {
+                            var hint = new Label { Text = "▲▼ Waffe wechseln", HorizontalAlignment = HorizontalAlignment.Center, Modulate = new Color(1f, 1f, 1f, 0.55f) };
+                            hint.AddThemeFontSizeOverride("font_size", 10);
+                            box.AddChild(hint);
+                        }
+                    }
+
                     // Abmelden per Maus
                     int index = i;
                     var logout = new Button { Text = "Abmelden", FocusMode = FocusModeEnum.None };
@@ -579,7 +633,9 @@ namespace SurvivorGame.UI.Menus
             }
         }
 
-        private void UpdateInfoPanel(string id)
+        private void UpdateInfoPanel(string id) => UpdateInfoPanel(id, null);
+
+        private void UpdateInfoPanel(string id, string weaponId)
         {
             if (id == null || !CharacterDatabase.All.TryGetValue(id, out var data)) return;
 
@@ -587,22 +643,26 @@ namespace SurvivorGame.UI.Menus
             _roleLabel.Text        = $"Rolle: {data.Role}";
             _elementLabel.Text     = $"Element: {data.Element.ToGerman()}";
             _descriptionLabel.Text = data.Description;
-            UpdateCombatInfo(id);
+            UpdateCombatInfo(id, weaponId);
             BuildStatsGrid(data.BaseStats);
         }
 
-        private void UpdateCombatInfo(string id)
+        private void UpdateCombatInfo(string id, string weaponId)
         {
             if (_combatLabel == null) return;
-            var pool  = Abilities.AbilityCatalog.CreatePool(id);
+            var pool  = Abilities.AbilityCatalog.CreatePool(id, weaponId);
+            var weapon = Legendary.LegendaryCatalog.Weapon(weaponId);
             var trait = Abilities.CharacterTrait.Create(id);
+            var dodge = Abilities.DodgeMove.StyleOf(id);
             if (pool.Count == 0) { _combatLabel.Text = ""; return; }
 
             var starter = pool[0];
             _combatLabel.Text =
                 $"Fähigkeiten: {starter.ScalingLabel}\n" +
                 $"Startattacke: {starter.Name} – {starter.Description}" +
-                (trait != null ? $"\nMerkmal „{trait.Name}“: {trait.Description}" : "");
+                (trait != null ? $"\nMerkmal „{trait.Name}“: {trait.Description}" : "") +
+                $"\nAusweichen: {dodge.Name} – {dodge.Description} Abklingzeit {dodge.BaseCooldown:0} s." +
+                (weapon != null ? $"\nWaffe: {weapon.FullName} – {string.Join(" ", weapon.BonusTexts)}" : "");
             _combatLabel.AddThemeColorOverride("font_color", Abilities.Ability.ScalingColor(starter.ScalingAttribute).Lerp(Colors.White, 0.5f));
         }
 

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Kurze Einblendung beim Entdecken eines Ortes (Dorf, Schmiede, Turm, Schatz) in der Bildschirmmitte:
+    /// Kurze Einblendung beim Entdecken eines Ortes (Dorf, Legendäre Schmiede, Turm, Hort – keine einfachen Caches) in der Bildschirmmitte:
     /// kleine Überschrift, großer Name, zwei Zierlinien – dahinter eine kleine Effektanimation
     /// (Lichtblitz, Druckwelle, sich drehende Strahlen, Funken) in der Farbe der Entdeckung.
     /// Mehrere Funde hintereinander werden nacheinander gezeigt.

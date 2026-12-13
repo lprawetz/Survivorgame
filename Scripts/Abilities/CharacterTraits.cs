@@ -55,7 +55,7 @@ namespace SurvivorGame.Abilities
         public float ExplosionRadius = 90f;
 
         /// <summary>Stapel, ab denen ein Gegner explodiert (Feuersbrunst: 4).</summary>
-        public int Threshold => Tree.Has("ks:feuersbrunst") ? 4 : EnemyBase.MaxBurnStacks;
+        public int Threshold => Mathf.Max(2, (Tree.Has("ks:feuersbrunst") ? 4 : EnemyBase.MaxBurnStacks) - Mathf.RoundToInt(Tree.Get("w:glut_early")));
 
         public void Ignite(EnemyBase enemy)
         {
@@ -92,7 +92,7 @@ namespace SurvivorGame.Abilities
 
         private float MaxReduction => 0.4f + Tree.Get("t:stone_max");
 
-        public override float DamageReductionBonus => MaxReduction * Amount;
+        public override float DamageReductionBonus => MaxReduction * Amount + (Amount >= 0.999f ? Tree.Get("w:stone_full_dr") : 0f); // Grollmund: Bonus bei voller Steinhaut
         public override string StatusText => $"Steinhaut {Mathf.RoundToInt(100f * MaxReduction * Amount)} %";
 
         public override void Update(float dt)
@@ -133,8 +133,17 @@ namespace SurvivorGame.Abilities
         private float _healTick;
 
         private bool  Eternal  => Tree.Has("ks:ewigeflut");
-        public bool  IsFlood   => Eternal || _time % (Phase * 2f) < Phase;
-        public float PhaseLeft => Phase - _time % Phase;
+        /// <summary>Dauer der Flut (Nerys: länger), die Ebbe bleibt bei <see cref="Phase"/>.</summary>
+        private float FloodTime => Phase * (1f + Tree.Get("w:flood_dur"));
+        public bool  IsFlood   => Eternal || _time % (FloodTime + Phase) < FloodTime;
+        public float PhaseLeft
+        {
+            get
+            {
+                float t = _time % (FloodTime + Phase);
+                return t < FloodTime ? FloodTime - t : FloodTime + Phase - t;
+            }
+        }
 
         public override float  DamageMultiplier => IsFlood ? 1.25f + Tree.Get("t:flood_dmg") : 1f;
         public override string StatusText => Eternal ? "Ewige Flut" : $"{(IsFlood ? "Flut" : "Ebbe")} {Mathf.CeilToInt(PhaseLeft)} s";
@@ -174,6 +183,8 @@ namespace SurvivorGame.Abilities
 
         public override float  MoveSpeedMultiplier => 1f + (0.25f + Tree.Get("t:wind_speed")) * Momentum;
         public override float  CritBonus           => 0.15f * Momentum;
+        /// <summary>Himmelsriss: bei vollem Rückenwind laufen Abklingzeiten schneller ab.</summary>
+        public override float  HasteMultiplier     => Momentum >= 0.99f ? 1f + Tree.Get("w:wind_haste") : 1f;
         public override string StatusText          => $"Rückenwind {Mathf.RoundToInt(100f * Momentum)} %";
 
         public override void Update(float dt)
@@ -188,7 +199,7 @@ namespace SurvivorGame.Abilities
 
     /// <summary>
     /// Morvaine – Seelen: Seelen sammeln sich bis zu einer Schwelle und entladen sich dann
-    /// automatisch als Seelensturm (Todesnova + Verdammnis + kurzer Seelenrausch).
+    /// per Spezial-Taste als Seelensturm (Todesnova + Verdammnis + kurzer Seelenrausch).
     /// Danach beginnt das Sammeln von vorn; jede Entladung erhöht Schwelle und Stärke.
     /// </summary>
     public class SoulsTrait : CharacterTrait
@@ -196,16 +207,19 @@ namespace SurvivorGame.Abilities
         public override string Name        => "Seelen";
         public override string Description =>
             "Sterbende Gegner in Morvaines Nähe geben Seelen (Champions und Bosse viele). Jede Seele stärkt Diener und Flüche um 2 %. " +
-            "Ist der Vorrat voll, entlädt er sich als Seelensturm: eine Todesnova, die Gegner verdammt, und 6 s Seelenrausch. " +
-            "Jeder Sturm braucht mehr Seelen und wird stärker.";
+            "Ist der Vorrat voll, kreisen die Seelen hell um Morvaine – mit der Spezial-Taste entlädt er sie als Seelensturm: eine Todesnova, die Gegner verdammt, und 6 s Seelenrausch. " +
+            "Jeder Sturm braucht mehr Seelen und wird stärker (bis zum 9. Sturm).";
 
         public const float CollectRange  = 450f;
         public const int   BaseThreshold = 20;
-        public const int   ThresholdStep = 10;
-        public const int   MaxThreshold  = 80;
+        public const int   ThresholdStep = 15;
+        public const int   MaxThreshold  = 110;
         public const float RushDuration  = 6f;
         public const float RushHaste     = 1.3f;
-        public const float NormalChance  = 0.35f;
+        public const float NormalChance  = 0.25f;
+        // Wachstum je Sturm begrenzt: früher wuchsen Radius und Schaden endlos und leerten später das ganze Feld
+        public const int   MaxGrowthStorms = 8;
+        public const float MaxRadius       = 420f;
 
         public float Souls      { get; private set; }
         public int   StormCount { get; private set; }
@@ -217,6 +231,16 @@ namespace SurvivorGame.Abilities
         /// <summary>Löst sofort einen Seelensturm aus (Untot).</summary>
         public void ForceStorm() { if (!_storming && Owner != null && !Owner.IsDead) Storm(); }
         public bool  InRush     => _rush > 0f;
+        /// <summary>Vorrat voll: Seelensturm kann per Spezial-Taste ausgelöst werden.</summary>
+        public bool  Ready      => Souls >= Threshold;
+
+        /// <summary>Spezial-Taste: Seelensturm, wenn der Vorrat voll ist.</summary>
+        public bool TryStorm()
+        {
+            if (!Ready || _storming || Owner == null || Owner.IsDead) return false;
+            Storm();
+            return true;
+        }
 
         private float _sinceGain;
         private float _decay;
@@ -229,16 +253,17 @@ namespace SurvivorGame.Abilities
         public override float  HasteMultiplier => InRush ? RushHaste : 1f;
         public override float? Meter           => Souls / Threshold;
         public override Color  MeterColor      => InRush ? new Color(0.85f, 0.6f, 1f) : new Color(0.55f, 0.35f, 0.85f);
-        public override string StatusText      => InRush
+        public override string StatusText      => Ready && !InRush
+            ? $"Seelensturm bereit! ({PlayerInputManager.Instance?.SpecialLabel(Owner.PlayerIndex) ?? "Spezial"})"
+            : InRush
             ? $"Seelenrausch {_rush:0} s · Seelen {Mathf.FloorToInt(Souls)}/{Threshold}"
             : $"Seelen {Mathf.FloorToInt(Souls)}/{Threshold}";
 
         public void AddSouls(float amount)
         {
             if (amount <= 0f || Owner == null || Owner.IsDead) return;
-            Souls += amount;
+            Souls = Mathf.Min(Threshold, Souls + amount); // voll = bereit, mehr passt nicht hinein
             _sinceGain = 0f;
-            if (Souls >= Threshold && !_storming) Storm();
         }
 
         public override void Update(float dt)
@@ -247,7 +272,7 @@ namespace SurvivorGame.Abilities
 
             // Ohne neue Seelen verfallen sie langsam (1 Seele alle 2 s nach 5 s Pause)
             _sinceGain += dt;
-            if (_sinceGain < 5f || Souls <= 0f) return;
+            if (_sinceGain < 5f || Souls <= 0f || Ready) return; // ein voller Vorrat verfällt nicht
             _decay -= dt;
             if (_decay > 0f) return;
             _decay = 2f;
@@ -263,7 +288,7 @@ namespace SurvivorGame.Abilities
             else if (GD.Randf() < NormalChance + Tree.Get("t:soul_chance")) AddSouls(1f);
         }
 
-        /// <summary>Entladung: Todesnova um Morvaine, Verdammnis, Seelenrausch. Danach von vorn.</summary>
+        /// <summary>Entladung (Spezial-Taste oder Untot): Todesnova um Morvaine, Verdammnis, Seelenrausch. Danach von vorn.</summary>
         private void Storm()
         {
             // Erst zurücksetzen: Gegner, die durch den Sturm sterben, zählen schon für den nächsten
@@ -273,8 +298,10 @@ namespace SurvivorGame.Abilities
             _rush = RushDuration;
             _storming = true;
 
-            float radius = (260f + 20f * n) * Owner.Stats.AbilityArea;
-            float damage = (40f + 15f * n) * Owner.Stats.MagicScale * Manager.DamageMultiplier
+            int   g      = Mathf.Min(n, MaxGrowthStorms);
+            // Willenskraft vergrößert nur gedämpft (Wurzel), und nie über MaxRadius hinaus
+            float radius = Mathf.Min(MaxRadius, (220f + 12f * g) * Mathf.Sqrt(Owner.Stats.AbilityArea));
+            float damage = (35f + 8f * g) * Owner.Stats.MagicScale * Manager.DamageMultiplier
                          * Mathf.Max(0.1f, 1f + Tree.Get("t:soul_storm")) * (HalfHarvest ? 0.5f : 1f);
             Vector2 at   = Owner.GlobalPosition;
 

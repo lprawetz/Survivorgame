@@ -64,7 +64,11 @@ namespace SurvivorGame.Combat.Enemies
                 _pending.RemoveAt(i);
                 var scene = SynergyCatalog.Load(SynergyCatalog.KnochenknechtScene);
                 var knecht = EnemySpawner.Instance?.SpawnSupport(scene, pos);
-                if (knecht != null) _raised.Add(knecht);
+                if (knecht != null)
+                {
+                    _raised.Add(knecht);
+                    if (Target != null) knecht.PullAggro(Target, alertPack: false); // erhebt sich mitten im Kampf
+                }
             }
         }
 

@@ -172,7 +172,7 @@ namespace SurvivorGame.Abilities
 
         protected void Burn(EnemyBase e, int stacks, float dpsPerStack = 2.5f, float duration = 4f)
         {
-            if (Targeting.Valid(e)) e.AddBurnStacks(stacks, dpsPerStack * Owner.Stats.MagicScale * Manager.DamageMultiplier, duration, Owner);
+            if (Targeting.Valid(e)) e.AddBurnStacks(stacks, dpsPerStack * Owner.Stats.MagicScale * Manager.DamageMultiplier * (1f + Owner.Tree.Get("w:burn_dmg")), duration, Owner);
         }
 
         protected void Spawn(Node node) => GameWorld.AddToWorld(Owner, node);

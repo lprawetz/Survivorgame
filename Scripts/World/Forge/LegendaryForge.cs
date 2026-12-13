@@ -176,7 +176,8 @@ namespace SurvivorGame.Forge
 
     /// <summary>
     /// Eine Legendäre Schmiede: Steinplattform mit Runenring, Amboss und glühender Esse.
-    /// Noch ohne Funktion – zeigt in der Nähe ihren Namen und einen Hinweis auf die Bruchstücke.
+    /// An der Esse (Aktiv-Taste) werden legendäre Waffen aus ihren drei Bruchstücken neu geschmiedet
+    /// (Fenster: VillageUI, Gebäudeart Esse). Gelingt es, steigt eine Lichtsäule in der Farbe der Waffe auf.
     /// </summary>
     public partial class LegendaryForge : Node2D
     {
@@ -186,13 +187,39 @@ namespace SurvivorGame.Forge
         public string   ForgeName
         {
             get => _name;
-            set { _name = value; if (_label != null) _label.Text = value; }
+            set
+            {
+                _name = value;
+                if (_label != null) _label.Text = value;
+                if (_station != null) _station.CustomTitle = value;
+            }
         }
 
         private string _name = ForgeManager.UnknownName;
         private Label  _label;
         private Label  _hint;
         private float  _time;
+        private Villages.VillageBuilding _station;
+        private float  _celebrate;          // Restzeit des Schmiede-Effekts
+        private Color  _celebrateColor;
+        private const float CelebrateTime = 3.5f;
+
+        /// <summary>Schmiede-Effekt: Lichtsäule, Druckwellen und Funkenregen in der Farbe der Waffe.</summary>
+        public void Celebrate(Color color)
+        {
+            _celebrate = CelebrateTime;
+            _celebrateColor = color;
+            for (int i = 0; i < 3; i++)
+            {
+                int k = i;
+                float delay = k * 0.35f;
+                GetTree().CreateTimer(delay, processAlways: true).Timeout += () =>
+                {
+                    if (IsInstanceValid(this))
+                        GameWorld.AddToWorld(this, Combat.AbilityEffect.Ring(GlobalPosition, 140f + 90f * k, color, 0.7f));
+                };
+            }
+        }
 
         // Farben aus der Spielpalette
         private static readonly Color Outline   = new("1B051C");
@@ -226,15 +253,39 @@ namespace SurvivorGame.Forge
             };
             UI.MenuStyle.StyleOutlined(_hint, 11, UI.MenuStyle.TextNormal);
             AddChild(_hint);
+
+            // Bedienung wie ein Dorfgebäude (Fenster der Esse)
+            _station = new Villages.VillageBuilding { BuildingKind = Villages.VillageBuilding.Kind.Esse, CustomTitle = _name };
+            AddChild(_station);
+        }
+
+        /// <summary>Hinweis je nach Rucksack: bereit zum Schmieden, Fortschritt oder die Grundregel.</summary>
+        private static string HintText()
+        {
+            var lm = Legendary.LegendaryManager.Instance;
+            if (lm == null) return "Die Esse wartet auf die drei Bruchstücke einer legendären Waffe.";
+            var save = lm.GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            Legendary.Weapon best = null; int bestN = 0;
+            foreach (var w in Legendary.LegendaryCatalog.Weapons)
+            {
+                if (save != null && save.HasWeapon(w.Id)) continue;
+                int n = 0;
+                foreach (var f in w.Fragments) if (lm.Bag.Contains(f.Id)) n++;
+                if (n > bestN) { best = w; bestN = n; }
+            }
+            if (best == null) return "Die Esse wartet auf die drei Bruchstücke einer legendären Waffe.";
+            return bestN == 3 ? $"Die Glut erkennt {best.Name}. Tritt an die Esse." : $"{best.Name}: {bestN} von 3 Bruchstücken im Rucksack.";
         }
 
         public override void _Process(double delta)
         {
             _time += (float)delta;
+            if (_celebrate > 0f) _celebrate -= (float)delta;
             bool near = false;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
                 if (node is Player p && !p.IsDead && p.GlobalPosition.DistanceTo(GlobalPosition) < Radius + 120f) { near = true; break; }
             _hint.Visible = near;
+            if (near) _hint.Text = HintText();
             QueueRedraw();
         }
 
@@ -281,6 +332,23 @@ namespace SurvivorGame.Forge
             DrawRect(foot, Iron);
             DrawColoredPolygon(top, new Color("6A657D"));
             DrawLine(top[0], top[1], StoneLite, 2f);
+
+            // Schmiede-Effekt: Lichtsäule in der Farbe der Waffe
+            if (_celebrate > 0f)
+            {
+                float k = _celebrate / CelebrateTime;               // 1 → 0
+                float a = Mathf.Min(1f, (1f - k) * 6f) * k;
+                DrawRect(new Rect2(-34, -900, 68, 900), new Color(_celebrateColor, 0.22f * a));
+                DrawRect(new Rect2(-14, -900, 28, 900), new Color(_celebrateColor, 0.45f * a));
+                DrawRect(new Rect2(-4, -900, 8, 900), new Color(GlowHot, 0.7f * a));
+                DrawCircle(new Vector2(0, -20), 90f * (1.2f - k), new Color(_celebrateColor, 0.25f * a));
+                for (int i = 0; i < 18; i++)
+                {
+                    float t = ((1f - k) * 1.6f + i * 0.13f) % 1f;
+                    Vector2 s = new(Mathf.Sin(i * 1.7f) * (30f + 80f * t), -30f - t * 260f);
+                    DrawRect(new Rect2(s, new Vector2(3, 3)), new Color(i % 3 == 0 ? GlowHot : _celebrateColor, (1f - t) * a));
+                }
+            }
 
             // Funken über der Esse
             for (int i = 0; i < 5; i++)

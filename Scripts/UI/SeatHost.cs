@@ -38,6 +38,11 @@ namespace SurvivorGame.UI
         /// <summary>Alle Bereiche geschlossen.</summary>
         public event Action AllClosed;
 
+        /// <summary>Pausengrund der Menüs dieses Hosts (pro Spieler, siehe PauseController.SetInMenu).</summary>
+        public string MenuSource { get; set; } = Core.PauseController.Shop;
+        /// <summary>Abdunklung hinter den Menüs: nur sichtbar, solange die Zeit steht.</summary>
+        public Control Backdrop { get; set; }
+
         public int  Count => _seats.Count;
         public bool IsOpen(int player) => _seats.ContainsKey(player);
         public IEnumerable<int> OpenPlayers => _seats.Keys;
@@ -65,6 +70,7 @@ namespace SurvivorGame.UI
             seat.Marker = new SeatMarker { Host = this, SeatRef = seat };
             cell.AddChild(seat.Marker);
             _seats[player] = seat;
+            Core.PauseController.SetInMenu(this, player, MenuSource, true);
             GetViewport()?.GuiReleaseFocus();
             Layout();
             Callable.From(() => SelectFirst(player)).CallDeferred();
@@ -76,6 +82,7 @@ namespace SurvivorGame.UI
             if (!_seats.TryGetValue(player, out var seat)) return;
             _seats.Remove(player);
             if (IsInstanceValid(seat.Cell)) seat.Cell.QueueFree();
+            Core.PauseController.SetInMenu(this, player, MenuSource, false);
             Layout();
             if (notify && _seats.Count == 0) AllClosed?.Invoke();
         }
@@ -134,6 +141,8 @@ namespace SurvivorGame.UI
 
         public override void _Process(double delta)
         {
+            if (Backdrop != null && IsInstanceValid(Backdrop)) Backdrop.Visible = _seats.Count > 0 && GetTree().Paused;
+            float alpha = WindowAlpha(GetTree().Paused);
             bool relayout = false;
             foreach (var seat in _seats.Values)
             {
@@ -158,9 +167,18 @@ namespace SurvivorGame.UI
                 }
                 if (seat.Selected == null) SelectFirst(seat.Player);
                 seat.Marker.QueueRedraw();
+                if (IsInstanceValid(seat.Cell)) seat.Cell.Modulate = FadeTo(seat.Cell.Modulate, alpha, delta);
             }
             if (relayout) Layout();
         }
+
+        /// <summary>Deckkraft der Menüfenster: voll, solange die Zeit steht; durchsichtig, wenn sie läuft
+        /// (ein Mitspieler ist schon fertig) – so sieht man das Spiel und läuft trotzdem mit.</summary>
+        public static float WindowAlpha(bool paused) => paused ? 1f : 0.4f;
+
+        /// <summary>Sanft auf die Ziel-Deckkraft überblenden.</summary>
+        public static Color FadeTo(Color c, float alpha, double delta) =>
+            Mathf.IsEqualApprox(c.A, alpha) ? c : new Color(c.R, c.G, c.B, Mathf.MoveToward(c.A, alpha, (float)delta * 4f));
 
         // ─── Auswahl ──────────────────────────────────────────────────────
 
@@ -307,8 +325,7 @@ namespace SurvivorGame.UI
                 e is InputEventKey { Keycode: Key.Escape } || e is InputEventKey { PhysicalKeycode: Key.Escape })
                 return;
 
-            GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation
-            if (input == null) return;
+            if (input == null) { GetViewport().SetInputAsHandled(); return; }
 
             int slot = input.GetSlotForEvent(e);
             if (!IsCoop && _seats.Count > 0) foreach (var k in _seats.Keys) { slot = k; break; } // solo: jedes Gerät
@@ -319,6 +336,9 @@ namespace SurvivorGame.UI
                 foreach (var other in _seats.Values) if (input.IsWaitingForPad(other.Player)) { s = other; break; }
                 if (s == null) return;
             }
+            // Erst jetzt verbrauchen: Tasten eines Spielers, der in einem ANDEREN Menü (anderer Host)
+            // steckt, müssen dort ankommen
+            GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation
 
             // Schultertasten / Q,E: an den Inhalt weiterreichen (z. B. Tabs)
             if (e is InputEventJoypadButton { Pressed: true } jb && (jb.ButtonIndex == JoyButton.LeftShoulder || jb.ButtonIndex == JoyButton.RightShoulder))
@@ -326,10 +346,16 @@ namespace SurvivorGame.UI
                 (s.Content as ISeatContent)?.OnShoulder(jb.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1);
                 return;
             }
-            // Y / Tab / Num 2: Umschalter des Inhalts (z. B. Vergleich mit Angelegtem beim Händler)
+            // Y / Tab / Num 2: Umschalter des Inhalts (z. B. Laden ⇄ Inventar)
             if (PlayerInputManager.IsToggleEvent(e))
             {
                 (s.Content as ISeatContent)?.OnToggle();
+                return;
+            }
+            // X / F / Num 3: Info-Taste des Inhalts (z. B. Vergleich mit Angelegtem beim Händler)
+            if (PlayerInputManager.IsInfoEvent(e) && s.Content is ISeatContent info)
+            {
+                info.OnInfo();
                 return;
             }
 
@@ -349,8 +375,10 @@ namespace SurvivorGame.UI
     public interface ISeatContent
     {
         void OnShoulder(int direction);
-        /// <summary>Y / Tab.</summary>
+        /// <summary>Y / Tab / Num 2.</summary>
         void OnToggle() { }
+        /// <summary>X / F / Num 3.</summary>
+        void OnInfo() { }
     }
 
     /// <summary>Markierung des gewählten Buttons in Spielerfarbe (über dem Inhalt).</summary>

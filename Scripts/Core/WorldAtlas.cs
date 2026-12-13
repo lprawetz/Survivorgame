@@ -22,6 +22,8 @@ namespace SurvivorGame.Core
             public Vector2I Cell;
             public Vector2  Position;
             public string   Name;
+            /// <summary>Kennung (Horte Legendärer Gegner: „foeId@x,y“), sonst null.</summary>
+            public string   Key;
         }
 
         private const int Version = 1;
@@ -30,6 +32,13 @@ namespace SurvivorGame.Core
         public Dictionary<Vector2I, byte[]> Fog { get; } = new();
         public List<Place> Villages { get; } = new();
         public List<Place> Forges   { get; } = new();
+        /// <summary>Entdeckte Horte Legendärer Gegner.</summary>
+        public List<Place> Lairs    { get; } = new();
+        /// <summary>Besiegte Legendäre Gegner: Hort-Schlüssel → geschaffte Runden bis zur Rückkehr.</summary>
+        public Dictionary<string, int> FoeReturns { get; } = new();
+
+        /// <summary>So viele geschaffte Runden bleibt ein besiegter Legendärer Gegner weg.</summary>
+        public const int FoeReturnRuns = 4;
 
         private static WorldAtlas _current;
 
@@ -43,6 +52,8 @@ namespace SurvivorGame.Core
             foreach (var (k, v) in Fog) c.Fog[k] = (byte[])v.Clone();
             foreach (var p in Villages) c.Villages.Add(new Place { Cell = p.Cell, Position = p.Position, Name = p.Name });
             foreach (var p in Forges)   c.Forges.Add(new Place { Cell = p.Cell, Position = p.Position, Name = p.Name });
+            foreach (var p in Lairs)    c.Lairs.Add(new Place { Cell = p.Cell, Position = p.Position, Name = p.Name, Key = p.Key });
+            foreach (var (k, v) in FoeReturns) c.FoeReturns[k] = v;
             return c;
         }
 
@@ -52,6 +63,10 @@ namespace SurvivorGame.Core
             if (run == null || !run.IsRunCopy) return;
             var saved = run.RunCopy();
             saved.IsRunCopy = false;
+            // Eine geschaffte Runde vergeht: besiegte Legendäre Gegner rücken ihrer Rückkehr näher.
+            // Immer von der Arbeitskopie aus gerechnet – mehrfaches Übernehmen derselben Runde zählt einmal.
+            foreach (var key in new List<string>(saved.FoeReturns.Keys))
+                if (--saved.FoeReturns[key] <= 0) saved.FoeReturns.Remove(key);
             _current = saved;
             saved.Save();
         }
@@ -61,14 +76,18 @@ namespace SurvivorGame.Core
         {
             ["villages"] = PlacesToArray(Villages),
             ["forges"]   = PlacesToArray(Forges),
+            ["lairs"]    = PlacesToArray(Lairs),
+            ["foeReturns"] = ReturnsToDict(FoeReturns),
         };
 
         public void RestorePlaces(Godot.Collections.Dictionary d)
         {
             if (d == null || d.Count == 0) return;
-            Villages.Clear(); Forges.Clear();
+            Villages.Clear(); Forges.Clear(); Lairs.Clear(); FoeReturns.Clear();
             ReadPlaces(SessionSave.Arr(d, "villages"), Villages);
             ReadPlaces(SessionSave.Arr(d, "forges"), Forges);
+            ReadPlaces(SessionSave.Arr(d, "lairs"), Lairs);
+            ReadReturns(SessionSave.Dict(d, "foeReturns"), FoeReturns);
         }
 
         /// <summary>Atlas eines Seeds (wird beim ersten Zugriff geladen und dann behalten).</summary>
@@ -136,6 +155,8 @@ namespace SurvivorGame.Core
                 ["fog"]      = fog,
                 ["villages"] = PlacesToArray(Villages),
                 ["forges"]   = PlacesToArray(Forges),
+                ["lairs"]    = PlacesToArray(Lairs),
+                ["foeReturns"] = ReturnsToDict(FoeReturns),
             };
 
             using var file = FileAccess.OpenCompressed(PathFor(Seed), FileAccess.ModeFlags.Write, FileAccess.CompressionMode.Zstd);
@@ -169,6 +190,8 @@ namespace SurvivorGame.Core
             }
             ReadPlaces(SessionSave.Arr(root, "villages"), atlas.Villages);
             ReadPlaces(SessionSave.Arr(root, "forges"), atlas.Forges);
+            ReadPlaces(SessionSave.Arr(root, "lairs"), atlas.Lairs);
+            ReadReturns(SessionSave.Dict(root, "foeReturns"), atlas.FoeReturns);
             return atlas;
         }
 
@@ -181,6 +204,7 @@ namespace SurvivorGame.Core
                     ["cx"] = p.Cell.X, ["cy"] = p.Cell.Y,
                     ["x"]  = p.Position.X, ["y"] = p.Position.Y,
                     ["name"] = p.Name,
+                    ["key"]  = p.Key ?? "",
                 });
             return arr;
         }
@@ -196,8 +220,56 @@ namespace SurvivorGame.Core
                     Cell     = new Vector2I(SessionSave.Int(d, "cx"), SessionSave.Int(d, "cy")),
                     Position = new Vector2(SessionSave.Float(d, "x"), SessionSave.Float(d, "y")),
                     Name     = SessionSave.Str(d, "name"),
+                    Key      = SessionSave.Str(d, "key") is { Length: > 0 } k ? k : null,
                 });
             }
+        }
+
+        private static Godot.Collections.Dictionary ReturnsToDict(Dictionary<string, int> returns)
+        {
+            var d = new Godot.Collections.Dictionary();
+            foreach (var (k, v) in returns) d[k] = v;
+            return d;
+        }
+
+        private static void ReadReturns(Godot.Collections.Dictionary d, Dictionary<string, int> into)
+        {
+            foreach (var (k, v) in d)
+            {
+                int n = v.AsInt32();
+                if (n > 0) into[k.AsString()] = n;
+            }
+        }
+
+        // ─── Horte Legendärer Gegner ──────────────────────────────────────
+
+        public Place FindLair(string key) => Lairs.Find(p => p.Key == key);
+
+        public Place AddLair(Vector2I cell, Vector2 pos, string name, string key)
+        {
+            var p = FindLair(key);
+            if (p != null) return p;
+            p = new Place { Cell = cell, Position = pos, Name = name, Key = key };
+            Lairs.Add(p);
+            if (!IsRunCopy) Save();
+            return p;
+        }
+
+        /// <summary>Gegner besiegt: bleibt <see cref="FoeReturnRuns"/> geschaffte Runden weg
+        /// (+1, weil die Runde, in der er fiel, beim Übernehmen bereits abgezogen wird).</summary>
+        public void MarkFoeDefeated(string key)
+        {
+            FoeReturns[key] = FoeReturnRuns + 1;
+            if (!IsRunCopy) Save();
+        }
+
+        public bool IsFoeDefeated(string key) => FoeReturns.ContainsKey(key);
+
+        /// <summary>In wie vielen geschafften Runden der Gegner zurückkehrt (0 = er lauert dort).</summary>
+        public int FoeReturnsIn(string key)
+        {
+            if (!FoeReturns.TryGetValue(key, out int n)) return 0;
+            return IsRunCopy ? System.Math.Max(1, n - 1) : n;
         }
     }
 
