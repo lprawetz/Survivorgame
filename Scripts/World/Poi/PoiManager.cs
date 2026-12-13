@@ -352,8 +352,6 @@ namespace SurvivorGame.Poi
             var lines = CacheLoot.Give(p, Tier, Biome, this);
             for (int i = 0; i < lines.Count; i++)
                 FloatingText.Spawn(this, GlobalPosition + new Vector2(0, -40 - 22 * i), lines[i].Text, lines[i].Color);
-            if (Tier == CacheTier.Schatz)
-                UI.DiscoveryBanner.Show("Schatz gefunden", "Die Beute liegt am Boden", new Color("FDCA3A"));
             QueueRedraw();
         }
 
@@ -485,13 +483,13 @@ namespace SurvivorGame.Poi
             // Materialien: meist das der Gegend, manchmal ein anderes
             int mats = tier switch
             {
-                CacheTier.Versteck => Rng.Randf() < 0.6f ? Rng.RandiRange(1, 2) : 0,
-                CacheTier.Vorrat   => Rng.RandiRange(2, 3),
-                _                  => Rng.RandiRange(3, 5),
+                CacheTier.Versteck => Rng.Randf() < 0.35f ? 1 : 0,
+                CacheTier.Vorrat   => Rng.RandiRange(1, 2),
+                _                  => Rng.RandiRange(2, 3),
             };
             if (mats > 0)
             {
-                var all = (MaterialType[])System.Enum.GetValues(typeof(MaterialType));
+                var all = MaterialCatalog.Base; // veredeltes Material gibt es nur beim Schmied
                 var m = Rng.Randf() < 0.7f ? MaterialCatalog.ForBiome(biome) : all[Rng.RandiRange(0, all.Length - 1)];
                 if (source != null)
                     // Fällt sichtbar heraus und fliegt dann zum Spieler (wie bei Gegnern)
@@ -521,6 +519,10 @@ namespace SurvivorGame.Poi
                 p.SetManager.AddItem(item);
                 lines.Add(new Line(item.Name, item.RarityColor));
             }
+
+            // Schätze bergen ganz selten ein Bruchstück einer legendären Waffe
+            if (tier == CacheTier.Schatz)
+                Legendary.LegendaryManager.Instance?.TryDropAny((source ?? (Node2D)p).GlobalPosition, Legendary.LegendaryManager.TreasureChance);
             return lines;
         }
     }

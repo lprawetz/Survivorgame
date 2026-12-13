@@ -90,7 +90,8 @@ namespace SurvivorGame.UI.Menus
             {
                 var pd = v.AsGodotDictionary();
                 selections.Add(new Characters.PlayerSelection(
-                    SessionSave.Str(pd, "character"), SessionSave.Int(pd, "variant"), slot));
+                    SessionSave.Str(pd, "character"), SessionSave.Int(pd, "variant"), slot,
+                    SessionSave.Str(pd, "weapon") is { Length: > 0 } w ? w : null));
                 pd["index"] = slot++; // Spieler-Indizes lückenlos halten
             }
             if (selections.Count == 0) return;

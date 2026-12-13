@@ -318,6 +318,9 @@ namespace SurvivorGame.Combat
             Vector2 size = t.Root.GetCombinedMinimumSize();
             Vector2 view = t.Root.GetViewportRect().Size;
             Vector2 pos = at + new Vector2(-size.X / 2f, -size.Y - 26f);
+            // Steht der Spieler darauf: über seinen Kopf (samt „P1“-Schild), damit die Figur sichtbar bleibt
+            float head = (p.GetGlobalTransformWithCanvas() * new Vector2(0, -60f)).Y - 4f;
+            pos.Y = Mathf.Min(pos.Y, head - size.Y);
             pos.X = Mathf.Clamp(pos.X, 4f, view.X - size.X - 4f);
             pos.Y = Mathf.Clamp(pos.Y, 4f, view.Y - size.Y - 4f);
             t.Root.Position = pos.Round();
@@ -353,8 +356,10 @@ namespace SurvivorGame.Combat
             }
 
             var input = PlayerInputManager.Instance;
-            string a1 = input?.ActiveLabel(p.PlayerIndex) ?? "A";
-            string a2 = input?.LootAllLabel(p.PlayerIndex) ?? "X";
+            string a1 = input?.ActiveLabel(p.PlayerIndex);
+            string a2 = input?.LootAllLabel(p.PlayerIndex);
+            if (string.IsNullOrEmpty(a1)) a1 = "A";
+            if (string.IsNullOrEmpty(a2)) a2 = "X";
             t.Prompt.Text = nearCount > 1 ? $"[{a1}] Aufheben   [{a2}] Alle {nearCount} aufheben" : $"[{a1}] Aufheben";
         }
     }

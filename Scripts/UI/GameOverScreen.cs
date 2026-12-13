@@ -62,19 +62,19 @@ namespace SurvivorGame.UI
 
         public void ConnectTo(RoundManager roundManager)
         {
-            roundManager.AllPlayersDead += () => ShowScreen(false);
+            roundManager.AllPlayersDead += () => ShowScreen(false, roundManager.AfterVictory);
             roundManager.RoundWon       += () => ShowScreen(true);
         }
 
-        private void ShowScreen(bool won)
+        private void ShowScreen(bool won, bool afterVictory = false)
         {
             _won               = won;
             GameWorld.Instance?.EndSession(); // Spielstand verwerfen – nach einem Sieg darf man nur noch in dieser Sitzung weiterspielen
-            _title.Text        = won ? "Sieg! Der Endboss ist besiegt." : "Game Over";
+            _title.Text        = won ? "Sieg! Der Endboss ist besiegt." : afterVictory ? "Runde beendet" : "Game Over";
             _title.AddThemeColorOverride("font_shadow_color",
-                won ? new Color(MenuStyle.Accent, 0.55f) : new Color(0.85f, 0.2f, 0.2f, 0.5f));
-            _retryButton.Text  = won ? "Weiterspielen" : "Neuer Versuch";
-            _memories.Text     = MemorySummary();
+                won || afterVictory ? new Color(MenuStyle.Accent, 0.55f) : new Color(0.85f, 0.2f, 0.2f, 0.5f));
+            _retryButton.Text  = won ? "Weiterspielen" : afterVictory ? "Neue Runde" : "Neuer Versuch";
+            _memories.Text     = (afterVictory ? "Der Sieg über die Gewitterschwinge zählt – niemand kehrt ins Grab der Helden zurück.\n" : "") + MemorySummary();
             _backdrop.Visible  = true;
             PauseController.Request(this, PauseController.GameOver);
             _retryButton.GrabFocus();

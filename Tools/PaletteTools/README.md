@@ -44,7 +44,7 @@ Optionen:
 - `-OutlineSkipL`: vorhandene dunkle Ränder nicht doppelt umranden
 - `-Map "EBDF9E=Tuerkis_4"`: Quellfarbe fest auf eine Palettenfarbe setzen, auch auf eine sonst gesperrte (z. B. zum Umfärben von Rissen)
 
-Presets: `Skarnyx`.
+Presets: `Skarnyx`, `Vehyr`, `Morvaine` (Robe per `-Map` fest auf Tod-Violett).
 
 ## Palette neu erzeugen
 

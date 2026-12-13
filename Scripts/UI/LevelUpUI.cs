@@ -42,7 +42,8 @@ namespace SurvivorGame.UI
         private class BuildStrip
         {
             public readonly AbilityChip[] Chips = new AbilityChip[Abilities.AbilityManager.SlotCount];
-            public RichTextLabel Attrs;
+            public HBoxContainer Attrs;
+            public readonly Dictionary<StatAttribute, (Label Value, Label Plus)> AttrLabels = new();
         }
 
         private class AbilityChip
@@ -61,6 +62,10 @@ namespace SurvivorGame.UI
             public int            Selected;
             public bool           Done;
             public BuildStrip     Strip;
+            public System.Action  ToggleAttributes; // nur bei vollen Fähigkeitsplätzen gesetzt
+            public PanelContainer Info;             // Fenster „Deine Fähigkeiten“ über dem Bereich
+            public VBoxContainer  InfoList;
+            public bool           InfoOpen;
         }
 
         public override void _Ready()
@@ -167,17 +172,12 @@ namespace SurvivorGame.UI
             style.ContentMarginTop = style.ContentMarginBottom = 10;
             v.Root.AddThemeStyleboxOverride("panel", style);
             v.Root.CustomMinimumSize = SeatSize();
-            // Feste Größe: Ein Bereich wird nie kleiner (z. B. bei „Fertig“), sonst verrutschen die anderen
-            var root = v.Root;
-            root.Resized += () =>
-            {
-                Vector2 min = root.CustomMinimumSize;
-                if (root.Size.X > min.X + 0.5f || root.Size.Y > min.Y + 0.5f)
-                    root.CustomMinimumSize = new Vector2(Mathf.Max(min.X, root.Size.X), Mathf.Max(min.Y, root.Size.Y));
-            };
+            // Feste Grundgröße (SeatSize): Ein Bereich wird bei „Fertig“ nicht kleiner, sonst verrutschen die anderen.
+            // Kein „wächst nur“ über Resized: umbrechende Labels melden beim Aufbau kurz riesige Höhen.
             v.Box = new VBoxContainer();
             v.Box.AddThemeConstantOverride("separation", 8);
             v.Root.AddChild(v.Box);
+            BuildInfoWindow(v);
             _views[playerIndex] = v;
             // In Spielerreihenfolge einsortieren
             _grid.AddChild(v.Root);
@@ -191,6 +191,7 @@ namespace SurvivorGame.UI
         {
             foreach (Node c in v.Box.GetChildren()) { v.Box.RemoveChild(c); c.QueueFree(); }
             v.Items.Clear();
+            v.ToggleAttributes = null;
             v.Selected = 0;
         }
 
@@ -240,7 +241,7 @@ namespace SurvivorGame.UI
 
         private Vector2 CardSize() => PlayerCount() switch
         {
-            1 => new Vector2(250, 210),
+            1 => new Vector2(250, 226),
             2 => new Vector2(172, 230),
             _ => new Vector2(172, 168),
         };
@@ -285,28 +286,254 @@ namespace SurvivorGame.UI
             // Bei vollen Plätzen: direkt Attribute zeigen (pro Spieler gespeichert)
             if (_system.SlotsFull(playerIndex))
             {
-                var toggle = new CheckBox
+                // Nur per Taste umschaltbar (nicht anwählbar, nicht klickbar) – damit es beim
+                // schnellen Wählen nicht versehentlich ausgelöst wird
+                var (pill, refresh) = AttributeToggle(playerIndex, small);
+                v.Box.AddChild(pill);
+                v.ToggleAttributes = () =>
                 {
-                    Text = "Volle Fähigkeitsplätze: direkt Attribute zeigen",
-                    ButtonPressed = GameplaySettings.GetLevelUpAttributes(playerIndex),
-                    FocusMode = Control.FocusModeEnum.None,
-                    SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
-                };
-                toggle.AddThemeFontSizeOverride("font_size", small ? 11 : 13);
-                toggle.Toggled += on =>
-                {
+                    bool on = !GameplaySettings.GetLevelUpAttributes(playerIndex);
                     GameplaySettings.SetLevelUpAttributes(playerIndex, on);
+                    refresh(on);
                     _system.ApplyAttributePreference(playerIndex, on);
                 };
-                v.Box.AddChild(toggle);
-                var item = new Item { Row = 2, Visual = toggle, Activate = () => toggle.ButtonPressed = !toggle.ButtonPressed };
-                item.Highlight = on => toggle.Modulate = on ? CoopCamera.GetPlayerColor(playerIndex).Lerp(Colors.White, 0.5f) : Colors.White;
-                AddItem(v, item);
             }
 
             // Startmarkierung: erste Karte (sonst erste Aktion)
             int first = v.Items.FindIndex(it => it.Row == 0);
             Select(v, first >= 0 ? first : 0);
+        }
+
+        // ─── Info-Fenster „Deine Fähigkeiten“ ────────────────────────────
+
+        /// <summary>Kleine Tastenkappe („X“, „Tab“ …) für Hinweise.</summary>
+        private static Control KeyCap(string text, int fontSize)
+        {
+            var cap = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            var style = new StyleBoxFlat
+            {
+                BgColor = new Color(MenuStyle.TextNormal, 0.12f),
+                BorderColor = new Color(MenuStyle.TextNormal, 0.55f),
+                ContentMarginLeft = 5, ContentMarginRight = 5, ContentMarginTop = 0, ContentMarginBottom = 1,
+            };
+            style.SetBorderWidthAll(1);
+            style.BorderWidthBottom = 2;
+            style.SetCornerRadiusAll(4);
+            cap.AddThemeStyleboxOverride("panel", style);
+            var key = new Label { Text = text, MouseFilter = Control.MouseFilterEnum.Ignore };
+            key.AddThemeFontSizeOverride("font_size", fontSize);
+            key.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
+            cap.AddChild(key);
+            return cap;
+        }
+
+        /// <summary>
+        /// Fenster über dem ganzen Spieler-Bereich (zweites Kind des PanelContainers, liegt also darüber).
+        /// Inhalt in einem ScrollContainer: ändert die Größe des Bereichs nie.
+        /// </summary>
+        private void BuildInfoWindow(SeatView v)
+        {
+            bool small = PlayerCount() > 1;
+            Color pc = small ? CoopCamera.GetPlayerColor(v.Player) : MenuStyle.Accent;
+            v.Info = new PanelContainer { Visible = false, MouseFilter = Control.MouseFilterEnum.Stop };
+            var style = MenuStyle.WindowBox(pc);
+            style.BgColor = new Color(0.02f, 0.06f, 0.08f, 1f);
+            style.ContentMarginLeft = style.ContentMarginRight = 14;
+            style.ContentMarginTop = style.ContentMarginBottom = 10;
+            v.Info.AddThemeStyleboxOverride("panel", style);
+
+            var outer = new VBoxContainer();
+            outer.AddThemeConstantOverride("separation", 6);
+            v.Info.AddChild(outer);
+
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 6);
+            outer.AddChild(head);
+            var title = new Label { Text = "Deine Fähigkeiten", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            MenuStyle.StyleTitle(title, small ? 18 : 22);
+            head.AddChild(title);
+            head.AddChild(KeyCap(PlayerInputManager.Instance?.InfoLabel(v.Player) ?? "X", small ? 10 : 11));
+            var close = new Label { Text = "schließen", VerticalAlignment = VerticalAlignment.Center };
+            close.AddThemeFontSizeOverride("font_size", small ? 11 : 12);
+            close.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.7f));
+            head.AddChild(close);
+
+            var scroll = new ScrollContainer
+            {
+                SizeFlagsVertical = Control.SizeFlags.ExpandFill,
+                HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            };
+            outer.AddChild(scroll);
+            v.InfoList = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            v.InfoList.AddThemeConstantOverride("separation", small ? 6 : 8);
+            scroll.AddChild(v.InfoList);
+
+            v.Root.AddChild(v.Info);
+        }
+
+        private void SetInfoOpen(SeatView v, bool open)
+        {
+            v.InfoOpen = open;
+            if (open) RefreshInfo(v);
+            v.Info.Visible = open;
+        }
+
+        /// <summary>Je Platz: Name, Stufe, Skalierung, Beschreibung, aktuelle Werte und Meisterschaft.</summary>
+        private void RefreshInfo(SeatView v)
+        {
+            if (v.InfoList == null) return;
+            foreach (Node c in v.InfoList.GetChildren()) { v.InfoList.RemoveChild(c); c.QueueFree(); }
+            var mgr = FindPlayer(v.Player)?.Abilities;
+            if (mgr == null) return;
+            bool small = PlayerCount() > 1;
+            int fs = small ? 11 : 13;
+
+            for (int i = 0; i < mgr.Slots.Length; i++)
+            {
+                var a = mgr.Slots[i];
+                var box = new PanelContainer();
+                var bs = new StyleBoxFlat { BgColor = new Color(0f, 0.03f, 0.05f, 0.6f), BorderColor = new Color(MenuStyle.AccentDim, 0.7f) };
+                bs.SetBorderWidthAll(1);
+                bs.SetCornerRadiusAll(4);
+                bs.ContentMarginLeft = bs.ContentMarginRight = 10;
+                bs.ContentMarginTop = bs.ContentMarginBottom = small ? 4 : 6;
+                box.AddThemeStyleboxOverride("panel", bs);
+                var lines = new VBoxContainer();
+                lines.AddThemeConstantOverride("separation", 1);
+                box.AddChild(lines);
+                v.InfoList.AddChild(box);
+
+                var top = new HBoxContainer();
+                top.AddThemeConstantOverride("separation", 6);
+                lines.AddChild(top);
+                var no = new Label { Text = $"{i + 1}" };
+                no.AddThemeFontSizeOverride("font_size", fs);
+                no.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.4f));
+                top.AddChild(no);
+
+                if (a == null)
+                {
+                    var free = new Label { Text = "Freier Platz" };
+                    free.AddThemeFontSizeOverride("font_size", fs + 1);
+                    free.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.45f));
+                    top.AddChild(free);
+                    continue;
+                }
+
+                var name = new Label { Text = a.Name, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                name.AddThemeFontSizeOverride("font_size", fs + 2);
+                name.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
+                top.AddChild(name);
+                var lvl = new Label { Text = a.IsMaxed ? $"Stufe {a.Level} (max.)" : $"Stufe {a.Level} / {Abilities.Ability.MaxLevel}" };
+                lvl.AddThemeFontSizeOverride("font_size", fs);
+                lvl.AddThemeColorOverride("font_color", MenuStyle.Accent);
+                top.AddChild(lvl);
+
+                var scaling = new Label { Text = a.ScalingLabel };
+                scaling.AddThemeFontSizeOverride("font_size", fs - 1);
+                scaling.AddThemeColorOverride("font_color", Abilities.Ability.ScalingColor(a.ScalingAttribute));
+                lines.AddChild(scaling);
+
+                lines.AddChild(Wrapped(a.Description, fs, MenuStyle.TextNormal));
+                string stats = StatsLine(a);
+                if (stats.Length > 0) lines.AddChild(Wrapped(stats, fs - 1, new Color(MenuStyle.TextNormal, 0.7f)));
+
+                if (a.Mastery > 0)
+                {
+                    var m = a.Mastery == 1 ? a.MasteryA : a.MasteryB;
+                    lines.AddChild(Wrapped($"★ {m.Name}: {m.Description}", fs - 1, new Color("F5A3C7")));
+                }
+                else if (a.IsMaxed)
+                    lines.AddChild(Wrapped($"Meisterschaft offen: {a.MasteryA.Name} oder {a.MasteryB.Name}", fs - 1, new Color("F5A3C7")));
+            }
+        }
+
+        private static Label Wrapped(string text, int fontSize, Color color)
+        {
+            var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            l.AddThemeFontSizeOverride("font_size", fontSize);
+            l.AddThemeColorOverride("font_color", color);
+            return l;
+        }
+
+        /// <summary>Aktuelle Werte in Kurzform: „Schaden 24 · Abklingzeit 1,8 s · Anzahl 3 …“.</summary>
+        private static string StatsLine(Abilities.Ability a)
+        {
+            var s = a.GetStats(a.Level, a.Mastery);
+            var parts = new List<string>();
+            if (s.Damage   > 0f) parts.Add($"Schaden {s.Damage:0.#}");
+            if (s.Cooldown > 0f) parts.Add($"Abklingzeit {s.Cooldown:0.#}\u00A0s");
+            if (s.Count    > 0f) parts.Add($"Anzahl {s.Count:0}");
+            if (s.Radius   > 0f) parts.Add($"Fläche {s.Radius:0}");
+            if (s.Duration > 0f) parts.Add($"Dauer {s.Duration:0.#}\u00A0s");
+            if (s.Pierce   > 0f) parts.Add($"Durchschlag {s.Pierce:0}");
+            if (a.ExtraLabel != null && s.Extra != 0f)
+                parts.Add(a.ExtraIsPercent ? $"{a.ExtraLabel} {s.Extra * 100f:0.#}\u00A0%" : $"{a.ExtraLabel} {s.Extra:0.#}");
+            return string.Join("  ·  ", parts);
+        }
+
+        /// <summary>
+        /// Schalter-Anzeige „[Y] Attribute direkt zeigen  AN/AUS“: Tastenkappe, Text und Zustand.
+        /// Reine Anzeige – umgeschaltet wird nur über die Umschalt-Taste des Spielers.
+        /// </summary>
+        private (Control Root, System.Action<bool> Refresh) AttributeToggle(int playerIndex, bool small)
+        {
+            int fs = small ? 11 : 13;
+            var pill = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+            var style = new StyleBoxFlat
+            {
+                BgColor = new Color(0.02f, 0.06f, 0.08f, 0.85f),
+                BorderColor = MenuStyle.AccentDim,
+                ContentMarginLeft = 6, ContentMarginRight = 10, ContentMarginTop = 3, ContentMarginBottom = 3,
+            };
+            style.SetBorderWidthAll(1);
+            style.SetCornerRadiusAll(10);
+            pill.AddThemeStyleboxOverride("panel", style);
+
+            var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            row.AddThemeConstantOverride("separation", 8);
+            pill.AddChild(row);
+
+            // Tastenkappe
+            var cap = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            var capStyle = new StyleBoxFlat
+            {
+                BgColor = new Color(MenuStyle.TextNormal, 0.12f),
+                BorderColor = new Color(MenuStyle.TextNormal, 0.55f),
+                ContentMarginLeft = 5, ContentMarginRight = 5, ContentMarginTop = 0, ContentMarginBottom = 1,
+            };
+            capStyle.SetBorderWidthAll(1);
+            capStyle.BorderWidthBottom = 2;
+            capStyle.SetCornerRadiusAll(4);
+            cap.AddThemeStyleboxOverride("panel", capStyle);
+            var key = new Label { Text = PlayerInputManager.Instance?.ToggleLabel(playerIndex) ?? "Y", MouseFilter = Control.MouseFilterEnum.Ignore };
+            key.AddThemeFontSizeOverride("font_size", fs);
+            key.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
+            cap.AddChild(key);
+            row.AddChild(cap);
+
+            var text = new Label { Text = "Volle Plätze: Attribute direkt zeigen", VerticalAlignment = VerticalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            text.AddThemeFontSizeOverride("font_size", fs);
+            row.AddChild(text);
+
+            // Kleiner Schiebeschalter + AN/AUS
+            var knob = new ToggleKnob { CustomMinimumSize = new Vector2(small ? 24 : 28, small ? 12 : 14), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+            row.AddChild(knob);
+            var state = new Label { VerticalAlignment = VerticalAlignment.Center, CustomMinimumSize = new Vector2(small ? 24 : 28, 0), MouseFilter = Control.MouseFilterEnum.Ignore };
+            state.AddThemeFontSizeOverride("font_size", fs);
+            row.AddChild(state);
+
+            void Refresh(bool on)
+            {
+                state.Text = on ? "AN" : "AUS";
+                state.AddThemeColorOverride("font_color", on ? MenuStyle.Accent : new Color(MenuStyle.TextNormal, 0.5f));
+                text.AddThemeColorOverride("font_color", on ? MenuStyle.TextNormal : new Color(MenuStyle.TextNormal, 0.65f));
+                style.BorderColor = on ? MenuStyle.Accent : MenuStyle.AccentDim;
+                knob.On = on;
+                knob.QueueRedraw();
+            }
+            Refresh(GameplaySettings.GetLevelUpAttributes(playerIndex));
+            return (pill, Refresh);
         }
 
         private void AddItem(SeatView v, Item item)
@@ -478,17 +705,44 @@ namespace SurvivorGame.UI
                 strip.Chips[i] = chip;
             }
 
-            strip.Attrs = new RichTextLabel
+            // Einfache Labels (ein RichTextLabel misst beim Aufbau mit Breite 0 und wird riesig hoch)
+            strip.Attrs = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            strip.Attrs.AddThemeConstantOverride("separation", small ? 10 : 16);
+            foreach (StatAttribute at in System.Enum.GetValues(typeof(StatAttribute)))
             {
-                BbcodeEnabled = true, FitContent = true, ScrollActive = false,
-                AutowrapMode = TextServer.AutowrapMode.Off, MouseFilter = Control.MouseFilterEnum.Ignore,
-            };
-            strip.Attrs.AddThemeFontSizeOverride("normal_font_size", small ? 11 : 12);
-            strip.Attrs.AddThemeColorOverride("default_color", MenuStyle.TextNormal);
+                var cell = new HBoxContainer();
+                cell.AddThemeConstantOverride("separation", 3);
+                var name = new Label { Text = ItemInfo.Short(at) };
+                name.AddThemeFontSizeOverride("font_size", small ? 11 : 12);
+                name.AddThemeColorOverride("font_color", ItemInfo.AttributeColor(at));
+                cell.AddChild(name);
+                var value = new Label();
+                value.AddThemeFontSizeOverride("font_size", small ? 11 : 12);
+                value.AddThemeColorOverride("font_color", MenuStyle.TextNormal);
+                cell.AddChild(value);
+                var plus = new Label();
+                plus.AddThemeFontSizeOverride("font_size", small ? 11 : 12);
+                plus.AddThemeColorOverride("font_color", ItemInfo.Better);
+                cell.AddChild(plus);
+                strip.Attrs.AddChild(cell);
+                strip.AttrLabels[at] = (value, plus);
+            }
             wrap.AddChild(strip.Attrs);
+
+            // Hinweis auf die Info-Taste, rechts neben den Attributen (kostet keine Höhe)
+            var infoHint = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            infoHint.AddThemeConstantOverride("separation", 4);
+            infoHint.AddChild(KeyCap(PlayerInputManager.Instance?.InfoLabel(v.Player) ?? "X", small ? 10 : 11));
+            var infoText = new Label { Text = "Details", VerticalAlignment = VerticalAlignment.Center };
+            infoText.AddThemeFontSizeOverride("font_size", small ? 11 : 12);
+            infoText.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.7f));
+            infoHint.AddChild(infoText);
+            strip.Attrs.AddChild(new Control { CustomMinimumSize = new Vector2(small ? 4 : 10, 0) });
+            strip.Attrs.AddChild(infoHint);
 
             v.Strip = strip;
             UpdateStrip(v, null);
+            if (v.InfoOpen) RefreshInfo(v); // Fähigkeiten können sich seit dem letzten Öffnen geändert haben
             return wrap;
         }
 
@@ -562,16 +816,11 @@ namespace SurvivorGame.UI
             }
 
             // Attribute: „INT 12 · STR 8 …“, bei einer Attribut-Karte mit +N
-            var parts = new List<string>();
-            foreach (StatAttribute at in System.Enum.GetValues(typeof(StatAttribute)))
+            foreach (var (at, (value, plus)) in v.Strip.AttrLabels)
             {
-                string col = ItemInfo.AttributeColor(at).ToHtml(false);
-                string s = $"[color=#{col}]{ItemInfo.Short(at)}[/color] {player.Stats.Get(at)}";
-                if (offer != null && offer.Kind == OfferKind.Attribute && offer.Attribute == at)
-                    s += $" [color=#{ItemInfo.Better.ToHtml(false)}]+{at.PointsPerPick()}[/color]";
-                parts.Add(s);
+                value.Text = player.Stats.Get(at).ToString();
+                plus.Text = offer != null && offer.Kind == OfferKind.Attribute && offer.Attribute == at ? $"+{at.PointsPerPick()}" : "";
             }
-            v.Strip.Attrs.Text = "[center]" + string.Join("   ", parts) + "[/center]";
         }
 
         private void Move(SeatView v, PlayerInputManager.MenuAction action)
@@ -639,6 +888,25 @@ namespace SurvivorGame.UI
 
             GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation – wir steuern selbst
             if (input == null) return;
+
+            // Umschalt-Taste: „Attribute direkt zeigen“ (nur im eigenen Bereich)
+            if (PlayerInputManager.IsToggleEvent(e))
+            {
+                int ts = input.GetSlotForEvent(e);
+                if (PlayerCount() <= 1) ts = _views.Count > 0 ? FirstKey() : ts;
+                if (_views.TryGetValue(ts, out var tv) && !tv.Done && !tv.InfoOpen) tv.ToggleAttributes?.Invoke();
+                return;
+            }
+
+            // Info-Taste: Details der gelernten Fähigkeiten ein-/ausblenden (auch beim Warten)
+            if (PlayerInputManager.IsInfoEvent(e))
+            {
+                int s = input.GetSlotForEvent(e);
+                if (PlayerCount() <= 1) s = _views.Count > 0 ? FirstKey() : s;
+                if (_views.TryGetValue(s, out var iv)) SetInfoOpen(iv, !iv.InfoOpen);
+                return;
+            }
+
             var action = input.ReadMenuAction(e);
             if (action == PlayerInputManager.MenuAction.None) return;
 
@@ -651,6 +919,13 @@ namespace SurvivorGame.UI
                 foreach (var other in _views.Values)
                     if (!other.Done && input.IsWaitingForPad(other.Player)) { v = other; break; }
                 if (v == null) return;
+            }
+
+            // Offenes Info-Fenster verdeckt die Karten: dann nicht blind wählen, B schließt es
+            if (v.InfoOpen)
+            {
+                if (action == PlayerInputManager.MenuAction.Cancel) SetInfoOpen(v, false);
+                return;
             }
 
             switch (action)
@@ -729,6 +1004,23 @@ namespace SurvivorGame.UI
                 else if (i < _preview) DrawRect(r, _color);
                 else                   DrawRect(r, new Color(MenuStyle.TextNormal, 0.18f));
             }
+        }
+    }
+
+    /// <summary>Kleiner Schiebeschalter für die Level-Up-Schalteranzeige.</summary>
+    public partial class ToggleKnob : Control
+    {
+        public bool On;
+
+        public override void _Draw()
+        {
+            var r = new Rect2(Vector2.Zero, Size);
+            var track = new StyleBoxFlat { BgColor = On ? new Color(MenuStyle.Accent, 0.55f) : new Color(MenuStyle.TextNormal, 0.15f) };
+            track.SetCornerRadiusAll((int)(Size.Y / 2f));
+            DrawStyleBox(track, r);
+            float d = Size.Y - 4f;
+            var c = new Vector2(On ? Size.X - 2f - d / 2f : 2f + d / 2f, Size.Y / 2f);
+            DrawCircle(c, d / 2f, On ? MenuStyle.TitleColor : new Color(MenuStyle.TextNormal, 0.55f));
         }
     }
 }

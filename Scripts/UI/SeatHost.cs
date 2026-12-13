@@ -28,6 +28,7 @@ namespace SurvivorGame.UI
             public Control    Selected;
             public Control    Cell;
             public SeatMarker Marker;
+            public Vector2    LaidOut;
         }
 
         private readonly SortedDictionary<int, Seat> _seats = new();
@@ -37,13 +38,18 @@ namespace SurvivorGame.UI
         /// <summary>Alle Bereiche geschlossen.</summary>
         public event Action AllClosed;
 
+        /// <summary>Pausengrund der Menüs dieses Hosts (pro Spieler, siehe PauseController.SetInMenu).</summary>
+        public string MenuSource { get; set; } = Core.PauseController.Shop;
+        /// <summary>Abdunklung hinter den Menüs: nur sichtbar, solange die Zeit steht.</summary>
+        public Control Backdrop { get; set; }
+
         public int  Count => _seats.Count;
         public bool IsOpen(int player) => _seats.ContainsKey(player);
         public IEnumerable<int> OpenPlayers => _seats.Keys;
 
         public override void _Ready()
         {
-            SetAnchorsPreset(LayoutPreset.FullRect);
+            SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); // mit Offsets: sonst bleibt die Größe 0 (im Baum gesetzt)
             MouseFilter = MouseFilterEnum.Ignore;
             ProcessMode = ProcessModeEnum.Always;
             Resized += Layout;
@@ -64,6 +70,7 @@ namespace SurvivorGame.UI
             seat.Marker = new SeatMarker { Host = this, SeatRef = seat };
             cell.AddChild(seat.Marker);
             _seats[player] = seat;
+            Core.PauseController.SetInMenu(this, player, MenuSource, true);
             GetViewport()?.GuiReleaseFocus();
             Layout();
             Callable.From(() => SelectFirst(player)).CallDeferred();
@@ -75,6 +82,7 @@ namespace SurvivorGame.UI
             if (!_seats.TryGetValue(player, out var seat)) return;
             _seats.Remove(player);
             if (IsInstanceValid(seat.Cell)) seat.Cell.QueueFree();
+            Core.PauseController.SetInMenu(this, player, MenuSource, false);
             Layout();
             if (notify && _seats.Count == 0) AllClosed?.Invoke();
         }
@@ -104,7 +112,8 @@ namespace SurvivorGame.UI
             if (!IsInsideTree()) return;
             var players = GamePlayers();
             int n = Mathf.Max(1, players.Count);
-            Vector2 area = Size;
+            // Sicherheitsnetz: ohne gültige Größe den ganzen Bildschirm nehmen (sonst negative Skalierung = unsichtbar)
+            Vector2 area = Size.X >= 100f && Size.Y >= 100f ? Size : GetViewportRect().Size;
             int cols = n == 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
             Vector2 cellSize = new(area.X / cols, area.Y / rows);
             const float pad = 8f;
@@ -114,19 +123,41 @@ namespace SurvivorGame.UI
                 int slot = Mathf.Max(0, players.IndexOf(seat.Player));
                 int cx = n == 1 ? 0 : slot % 2, cy = n <= 2 ? 0 : slot / 2;
                 var avail = cellSize - new Vector2(pad * 2, pad * 2);
-                float s = Mathf.Min(1f, Mathf.Min(avail.X / seat.DesignSize.X, avail.Y / seat.DesignSize.Y));
-                Vector2 size = seat.DesignSize * s;
+                Vector2 design = EffectiveSize(seat);
+                seat.LaidOut = design;
+                float s = Mathf.Clamp(Mathf.Min(avail.X / design.X, avail.Y / design.Y), 0.2f, 1f);
+                Vector2 size = design * s;
                 seat.Cell.Position = new Vector2(cx * cellSize.X, cy * cellSize.Y) + (cellSize - size) / 2f;
                 seat.Cell.Size = size;
                 seat.Content.Scale = new Vector2(s, s);
-                seat.Content.Size = seat.DesignSize;
+                seat.Content.Position = Vector2.Zero;
+                seat.Content.Size = design;
             }
         }
 
+        /// <summary>Sollgröße, mindestens so groß wie der Inhalt verlangt.</summary>
+        private static Vector2 EffectiveSize(Seat seat) =>
+            IsInstanceValid(seat.Content) ? seat.DesignSize.Max(seat.Content.GetCombinedMinimumSize()) : seat.DesignSize;
+
         public override void _Process(double delta)
         {
+            if (Backdrop != null && IsInstanceValid(Backdrop)) Backdrop.Visible = _seats.Count > 0 && GetTree().Paused;
+            float alpha = WindowAlpha(GetTree().Paused);
+            bool relayout = false;
             foreach (var seat in _seats.Values)
             {
+                // Inhalte wachsen beim Aufbau kurz (Textfelder messen erst bei 0 Breite) und schrumpfen
+                // nicht von selbst zurück → jedes Bild auf die Sollgröße festhalten
+                if (IsInstanceValid(seat.Content))
+                {
+                    Vector2 want = EffectiveSize(seat);
+                    if (!want.IsEqualApprox(seat.LaidOut)) relayout = true;
+                    else if (!seat.Content.Size.IsEqualApprox(want) || seat.Content.Position != Vector2.Zero)
+                    {
+                        seat.Content.Size = want;
+                        seat.Content.Position = Vector2.Zero;
+                    }
+                }
                 if (seat.Selected != null && (!IsInstanceValid(seat.Selected) || !seat.Selected.IsVisibleInTree() || IsDisabled(seat.Selected)))
                 {
                     var old = seat.Selected;
@@ -136,8 +167,18 @@ namespace SurvivorGame.UI
                 }
                 if (seat.Selected == null) SelectFirst(seat.Player);
                 seat.Marker.QueueRedraw();
+                if (IsInstanceValid(seat.Cell)) seat.Cell.Modulate = FadeTo(seat.Cell.Modulate, alpha, delta);
             }
+            if (relayout) Layout();
         }
+
+        /// <summary>Deckkraft der Menüfenster: voll, solange die Zeit steht; durchsichtig, wenn sie läuft
+        /// (ein Mitspieler ist schon fertig) – so sieht man das Spiel und läuft trotzdem mit.</summary>
+        public static float WindowAlpha(bool paused) => paused ? 1f : 0.4f;
+
+        /// <summary>Sanft auf die Ziel-Deckkraft überblenden.</summary>
+        public static Color FadeTo(Color c, float alpha, double delta) =>
+            Mathf.IsEqualApprox(c.A, alpha) ? c : new Color(c.R, c.G, c.B, Mathf.MoveToward(c.A, alpha, (float)delta * 4f));
 
         // ─── Auswahl ──────────────────────────────────────────────────────
 
@@ -284,8 +325,7 @@ namespace SurvivorGame.UI
                 e is InputEventKey { Keycode: Key.Escape } || e is InputEventKey { PhysicalKeycode: Key.Escape })
                 return;
 
-            GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation
-            if (input == null) return;
+            if (input == null) { GetViewport().SetInputAsHandled(); return; }
 
             int slot = input.GetSlotForEvent(e);
             if (!IsCoop && _seats.Count > 0) foreach (var k in _seats.Keys) { slot = k; break; } // solo: jedes Gerät
@@ -296,6 +336,9 @@ namespace SurvivorGame.UI
                 foreach (var other in _seats.Values) if (input.IsWaitingForPad(other.Player)) { s = other; break; }
                 if (s == null) return;
             }
+            // Erst jetzt verbrauchen: Tasten eines Spielers, der in einem ANDEREN Menü (anderer Host)
+            // steckt, müssen dort ankommen
+            GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation
 
             // Schultertasten / Q,E: an den Inhalt weiterreichen (z. B. Tabs)
             if (e is InputEventJoypadButton { Pressed: true } jb && (jb.ButtonIndex == JoyButton.LeftShoulder || jb.ButtonIndex == JoyButton.RightShoulder))
@@ -303,11 +346,16 @@ namespace SurvivorGame.UI
                 (s.Content as ISeatContent)?.OnShoulder(jb.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1);
                 return;
             }
-            // Y / Tab: Umschalter des Inhalts (z. B. Vergleich mit Angelegtem beim Händler)
-            if ((e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Y }) ||
-                (e is InputEventKey { Pressed: true, Echo: false } tabKey && (tabKey.Keycode == Key.Tab || tabKey.PhysicalKeycode == Key.Tab)))
+            // Y / Tab / Num 2: Umschalter des Inhalts (z. B. Laden ⇄ Inventar)
+            if (PlayerInputManager.IsToggleEvent(e))
             {
                 (s.Content as ISeatContent)?.OnToggle();
+                return;
+            }
+            // X / F / Num 3: Info-Taste des Inhalts (z. B. Vergleich mit Angelegtem beim Händler)
+            if (PlayerInputManager.IsInfoEvent(e) && s.Content is ISeatContent info)
+            {
+                info.OnInfo();
                 return;
             }
 
@@ -327,8 +375,10 @@ namespace SurvivorGame.UI
     public interface ISeatContent
     {
         void OnShoulder(int direction);
-        /// <summary>Y / Tab.</summary>
+        /// <summary>Y / Tab / Num 2.</summary>
         void OnToggle() { }
+        /// <summary>X / F / Num 3.</summary>
+        void OnInfo() { }
     }
 
     /// <summary>Markierung des gewählten Buttons in Spielerfarbe (über dem Inhalt).</summary>
@@ -340,7 +390,7 @@ namespace SurvivorGame.UI
         public override void _Ready()
         {
             MouseFilter = MouseFilterEnum.Ignore;
-            SetAnchorsPreset(LayoutPreset.FullRect);
+            SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); // mit Offsets: sonst bleibt die Größe 0 (im Baum gesetzt)
             ZIndex = 10;
         }
 

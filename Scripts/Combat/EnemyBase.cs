@@ -46,6 +46,38 @@ namespace SurvivorGame.Combat
         /// <summary>Gegner weiter als diese Distanz von allen Spielern werden entfernt.</summary>
         [Export] public float DespawnDistance  { get; set; } = 2600f;
 
+        /// <summary>Bewegt sich nicht (Totems). Kein Rückstoß, kein Wippen, kein Spiegeln.</summary>
+        [Export] public bool  Stationary       { get; set; } = false;
+
+        /// <summary>Beschworen (z. B. Knochenknechte): kein Gold, keine Materialien, keine Gegenstände.</summary>
+        [Export] public bool  Summoned         { get; set; } = false;
+
+        /// <summary>Unterstützer (Heiler, Schildträger, Totemträger …): der Spawner begrenzt ihre Anzahl.</summary>
+        [Export] public bool  IsSupport        { get; set; } = false;
+
+        // ─── Aggro ───────────────────────────────────────────────────────
+        // Gegner streifen umher, bis ein Spieler zu nahe kommt (oder sie trifft). Dann jagen sie ihn,
+        // bis er weit genug weg ist. Gegnerwellen (Hunting) und der Endboss jagen immer.
+        [Export] public float AggroRange       { get; set; } = 300f;
+        [Export] public float LeashRange       { get; set; } = 950f;
+        [Export] public float WanderRadius     { get; set; } = 130f;
+        /// <summary>Gehört zu einer Gegnerwelle: rennt ohne Umweg auf den nächsten Spieler zu.</summary>
+        public bool Hunting { get; set; }
+
+        public const float PackAlertRadius = 180f;
+        public const float LeashTime       = 3f;
+
+        private Player  _aggro;
+        private float   _leash;
+        private float   _tauntTime;
+        private bool    _homeSet;
+        private Vector2 _home, _wanderTo;
+        private float   _wanderWait;
+
+        /// <summary>Jagt gerade einen Spieler (Aggro, Welle oder Boss).</summary>
+        public bool IsEngaged => _aggro != null || Hunting || IsBoss;
+        public bool IsTaunted => _tauntTime > 0f;
+
         [Signal] public delegate void EnemyDiedEventHandler(Vector2 position, int experience, int gold, bool isBoss);
 
         /// <summary>Alle lebenden Gegner (Reihenfolge beliebig).</summary>
@@ -53,6 +85,9 @@ namespace SurvivorGame.Combat
 
         /// <summary>Wird bei jedem Tod eines Gegners ausgelöst (vor dem Entfernen).</summary>
         public static event Action<EnemyBase> Killed;
+
+        /// <summary>Zusatzschaden auf nasse Gegner (legendäre Waffe Nerys, für die ganze Gruppe; pro Runde gesetzt).</summary>
+        public static float WetVulnerability { get; set; }
 
         public const int MaxBurnStacks = 5;
 
@@ -85,6 +120,15 @@ namespace SurvivorGame.Combat
         private readonly float[] _markers = new float[6]; // je DamageElement
         private float   _statusRedraw;
 
+        // Synergien durch Unterstützer-Gegner (siehe Scripts/Combat/Enemies)
+        private float   _shield;
+        private float   _shieldTime;
+        private float   _rallySpeed  = 1f;
+        private float   _rallyDamage = 1f;
+        private float   _rallyTime;
+        private float   _bobTime;
+        private float   _orbitSign = 1f;
+
         // Schadenszahlen: Schaden über Zeit (Brand) wird gesammelt und gebündelt angezeigt
         private float   _dotDamage;
         private float   _dotFlush;
@@ -100,6 +144,14 @@ namespace SurvivorGame.Combat
         public bool   IsBurning   => _burnStacks > 0 || _burnTime > 0f;
         public bool   IsDoomed    => _doomTime > 0f;
         public bool   CanReact    => _reactionCooldown <= 0f;
+        public float  ShieldAmount => _shield;
+        public bool   IsRallied   => _rallyTime > 0f;
+
+        protected Sprite2D Sprite => _sprite;
+        /// <summary>Tempo inklusive Verlangsamung und Antreiben (Blutpfahl).</summary>
+        protected float EffectiveSpeed => MovementSpeed * _slowFactor * _rallySpeed;
+        /// <summary>Schadensfaktor aus Schwächung und Antreiben (für Geschosse).</summary>
+        protected float DamageMultiplier => _weakenFactor * _rallyDamage;
 
         /// <summary>Spieler, der zuletzt getroffen hat (für Lebensraub, Seelen usw.).</summary>
         public Player LastHitBy { get; private set; }
@@ -151,6 +203,8 @@ namespace SurvivorGame.Combat
             AddToGroup("enemy");
             if (IsBoss) AddToGroup("boss");
             Active.Add(this);
+            _orbitSign = GD.Randf() < 0.5f ? -1f : 1f;
+            _bobTime   = GD.Randf() * Mathf.Tau;
 
             _sprite = GetNodeOrNull<Sprite2D>("Sprite2D");
             if (_sprite != null) _sprite.Modulate = Tint;
@@ -168,25 +222,29 @@ namespace SurvivorGame.Combat
             UpdateStatusEffects(dt);
             if (_dead) return;
 
-            Target = FindNearestLivingPlayer(out float distSq);
-            Vector2? goal = Abilities.SkillDecoy.FindLure(GlobalPosition) ?? Target?.GlobalPosition;
+            var nearest = FindNearestLivingPlayer(out float distSq);
+            if (!IsBoss && !Persistent && nearest != null && distSq > DespawnDistance * DespawnDistance)
+            {
+                QueueFree(); // zu weit weg – Spawner erzeugt neue Gegner in Spielernähe
+                return;
+            }
+            UpdateAggro(dt, nearest, distSq);
+            Target = _aggro;
+            Vector2? goal = Target == null ? null : Abilities.SkillDecoy.FindLure(GlobalPosition) ?? Target.GlobalPosition;
 
             if (goal == null)
             {
-                Velocity = _knockback;
+                Velocity = Stationary ? Vector2.Zero : Wander(dt) + _knockback;
             }
             else
             {
-                if (!IsBoss && !Persistent && Target != null && distSq > DespawnDistance * DespawnDistance)
-                {
-                    QueueFree(); // zu weit weg – Spawner erzeugt neue Gegner in Spielernähe
-                    return;
-                }
-                Vector2 direction = (goal.Value - GlobalPosition).Normalized();
-                Velocity = direction * MovementSpeed * _slowFactor + _knockback;
-                if (_sprite != null && Mathf.Abs(direction.X) > 0.1f) _sprite.FlipH = direction.X < 0;
+                Vector2 toGoal = goal.Value - GlobalPosition;
+                Velocity = Stationary ? Vector2.Zero : Steer(toGoal) + _knockback;
+                // Blick zum Ziel (auch beim Zurückweichen von Fernkämpfern und Unterstützern)
+                if (_sprite != null && !Stationary && Mathf.Abs(toGoal.X) > 4f) _sprite.FlipH = toGoal.X < 0;
             }
             MoveAndSlide();
+            UpdateBob(dt);
 
             // Dörfer sind tabu: Gegner werden aus dem Bannkreis geschoben
             Vector2 pos = GlobalPosition;
@@ -194,8 +252,138 @@ namespace SurvivorGame.Combat
 
             _knockback = _knockback.MoveToward(Vector2.Zero, 1400f * dt);
 
-            if (Target != null)
+            if (Target != null && ContactDamage > 0f)
                 ApplyContactDamage(dt);
+            Behave(dt);
+        }
+
+        // ─── Aggro ───────────────────────────────────────────────────────
+
+        private void UpdateAggro(float dt, Player nearest, float nearestDistSq)
+        {
+            if (_tauntTime > 0f)
+            {
+                _tauntTime -= dt;
+                if (Valid(_aggro)) return;
+                _tauntTime = 0f;
+            }
+            if (Hunting || IsBoss) { _aggro = nearest; return; }
+
+            if (_aggro != null)
+            {
+                // Ziel tot, im Dorf (Ruhezone) oder abgehängt → Aggro verlieren
+                if (!Valid(_aggro) || Villages.Village.IsInside(_aggro.GlobalPosition)) { DropAggro(nearest, nearestDistSq); return; }
+                float d2 = GlobalPosition.DistanceSquaredTo(_aggro.GlobalPosition);
+                if (d2 > LeashRange * LeashRange)
+                {
+                    _leash += dt;
+                    if (_leash >= LeashTime) DropAggro(nearest, nearestDistSq);
+                }
+                else _leash = 0f;
+                // Ein anderer Spieler steht viel näher: zu ihm wechseln
+                if (nearest != null && nearest != _aggro && nearestDistSq < AggroRange * AggroRange && nearestDistSq < d2 * 0.25f)
+                    _aggro = nearest;
+                return;
+            }
+
+            float range = AggroRange * (IsElite ? 1.25f : 1f);
+            if (nearest != null && nearestDistSq < range * range) PullAggro(nearest, alertPack: true, shout: true);
+        }
+
+        private static bool Valid(Player p) => p != null && IsInstanceValid(p) && !p.IsDead;
+
+        private void DropAggro(Player nearest, float nearestDistSq)
+        {
+            _aggro = null; _leash = 0f;
+            _homeSet = false; // neues Revier, wo die Jagd endete
+            // Steht gleich ein anderer Spieler daneben, geht es mit ihm weiter
+            if (Valid(nearest) && nearestDistSq < AggroRange * AggroRange) PullAggro(nearest, alertPack: false, shout: false);
+        }
+
+        /// <summary>Gegner nimmt einen Spieler ins Visier; optional ziehen Gefährten in der Nähe mit.</summary>
+        public void PullAggro(Player p, bool alertPack = true, bool shout = false)
+        {
+            if (!Valid(p) || _dead || Stationary) return;
+            bool fresh = _aggro == null;
+            _aggro = p; _leash = 0f;
+            if (fresh && shout && _sprite != null)
+                FloatingText.Spawn(this, GlobalPosition + new Vector2(0, -(SpriteTop + 10f) * Scale.Y), "!", new Color("F90C17"));
+            if (!fresh || !alertPack) return;
+            ForEachInRange(GlobalPosition, PackAlertRadius, this, e =>
+            {
+                if (e._aggro == null && !e.Hunting && !e.IsBoss) e.PullAggro(p, alertPack: false);
+            });
+        }
+
+        /// <summary>Spott: Der Gegner muss eine Weile diesen Spieler angreifen.</summary>
+        public void Taunt(Player p, float duration)
+        {
+            if (!Valid(p) || _dead || Stationary) return;
+            _aggro = p; _leash = 0f;
+            _tauntTime = Mathf.Max(_tauntTime, duration);
+        }
+
+        /// <summary>Umherstreifen im eigenen Revier: kurzer Weg, Pause, nächster Punkt.</summary>
+        private Vector2 Wander(float dt)
+        {
+            if (!_homeSet) { _homeSet = true; _home = GlobalPosition; _wanderTo = _home; _wanderWait = (float)GD.RandRange(0.0, 3.0); }
+            Vector2 to = _wanderTo - GlobalPosition;
+            if (to.LengthSquared() < 64f)
+            {
+                _wanderWait -= dt;
+                if (_wanderWait > 0f) return Vector2.Zero;
+                _wanderTo   = _home + Vector2.FromAngle(GD.Randf() * Mathf.Tau) * GD.Randf() * WanderRadius;
+                _wanderWait = (float)GD.RandRange(1.5, 4.5);
+                return Vector2.Zero;
+            }
+            if (_sprite != null && Mathf.Abs(to.X) > 4f) _sprite.FlipH = to.X < 0;
+            return to.Normalized() * EffectiveSpeed * 0.35f;
+        }
+
+        // ─── Verhalten (für Unterstützer, Fernkämpfer, Totems) ───────────
+
+        /// <summary>Gewünschte Geschwindigkeit Richtung Ziel (Standard: direkt drauf zu).</summary>
+        protected virtual Vector2 Steer(Vector2 toGoal) =>
+            toGoal.LengthSquared() < 1f ? Vector2.Zero : toGoal.Normalized() * EffectiveSpeed;
+
+        /// <summary>Wird jeden Physik-Frame aufgerufen, solange der Gegner lebt.</summary>
+        protected virtual void Behave(float dt) { }
+
+        /// <summary>
+        /// Abstand halten: weiter weg als max → annähern, näher als min → zurückweichen,
+        /// dazwischen langsam seitlich kreisen.
+        /// </summary>
+        protected Vector2 KeepDistance(Vector2 toGoal, float min, float max)
+        {
+            float d = toGoal.Length();
+            if (d < 1f) return Vector2.Zero;
+            Vector2 dir = toGoal / d;
+            if (d > max) return dir * EffectiveSpeed;
+            if (d < min) return -dir * EffectiveSpeed * 0.9f;
+            return dir.Orthogonal() * EffectiveSpeed * 0.35f * _orbitSign;
+        }
+
+        /// <summary>Leichtes Wippen beim Laufen, damit die Einzelbild-Sprites lebendig wirken.</summary>
+        private void UpdateBob(float dt)
+        {
+            if (_sprite == null || IsBoss || Stationary) return;
+            bool moving = Velocity.LengthSquared() > 25f;
+            _bobTime += dt * (moving ? 11f : 2.5f);
+            float amp = moving ? 2f : 0.6f;
+            _sprite.Position = new Vector2(0f, -Mathf.Round(Mathf.Abs(Mathf.Sin(_bobTime)) * amp));
+        }
+
+        /// <summary>Alle lebenden Gegner im Umkreis (ohne den aufrufenden), rückwärts sicher iteriert.</summary>
+        public static void ForEachInRange(Vector2 center, float radius, EnemyBase except, Action<EnemyBase> action)
+        {
+            float r2 = radius * radius;
+            for (int i = Active.Count - 1; i >= 0; i--)
+            {
+                if (i >= Active.Count) continue;
+                var e = Active[i];
+                if (e == except || e._dead || !IsInstanceValid(e)) continue;
+                if (e.GlobalPosition.DistanceSquaredTo(center) <= r2) action(e);
+            }
         }
 
         // Zielt auf den nächsten lebenden Spieler (Coop-fähig, Geister werden ignoriert)
@@ -223,7 +411,7 @@ namespace SurvivorGame.Combat
             {
                 _contactCooldown = 1.0f; // 1 Treffer pro Sekunde
                 if (_blindTime > 0f && GD.Randf() < 0.5f) return; // Dampf: verfehlt
-                Target.TakeDamage(ContactDamage * _weakenFactor, this);
+                Target.TakeDamage(ContactDamage * _weakenFactor * _rallyDamage, this);
             }
         }
 
@@ -233,11 +421,14 @@ namespace SurvivorGame.Combat
         public void TakeHit(float damage, DamageElement element, Player source)
         {
             if (_dead || damage < 0f) return;
+            // Nerys: nasse Gegner erleiden mehr Schaden von allen Spielern
+            if (WetVulnerability > 0f && HasMarker(DamageElement.Water)) damage *= 1f + WetVulnerability;
             ElementReactions.Process(this, element, source, ref damage);
             damage *= _vulnerability;
             if (source != null && IsInstanceValid(source))
             {
                 LastHitBy = source;
+                if (_aggro == null && !Hunting) PullAggro(source, alertPack: true);
                 source.Abilities?.NotifyDamageDealt(Mathf.Min(damage, Mathf.Max(0f, CurrentHp)));
             }
             TakeDamage(damage);
@@ -248,6 +439,15 @@ namespace SurvivorGame.Combat
         private void ApplyDamage(float damage, bool flash)
         {
             if (_dead || damage <= 0f) return;
+            // Borkenschild fängt Schaden ab, bevor es an die Lebenspunkte geht
+            if (_shield > 0f)
+            {
+                float absorbed = Mathf.Min(_shield, damage);
+                _shield -= absorbed;
+                damage  -= absorbed;
+                if (_shield <= 0f) _statusRedraw = 0f;
+                if (damage <= 0f) { if (flash) Flash(new Color(1.6f, 1.25f, 0.6f)); return; }
+            }
             CurrentHp -= damage;
             if (flash) Flash();
             ShowDamage(damage, direct: flash);
@@ -286,7 +486,45 @@ namespace SurvivorGame.Combat
         {
             if (_dead) return;
             if (source != null) LastHitBy = source;
+            _shield = 0f; // Hinrichtung geht durch jeden Schild
             ApplyDamage(CurrentHp + 1f, flash: true);
+        }
+
+        // ─── Synergien ────────────────────────────────────────────────────
+
+        /// <summary>Schild, der Schaden abfängt (stärkster Wert zählt, nicht stapelnd).</summary>
+        public void GrantShield(float amount, float duration)
+        {
+            if (_dead || amount <= 0f) return;
+            _shield     = Mathf.Max(_shield, amount);
+            _shieldTime = Mathf.Max(_shieldTime, duration);
+            _statusRedraw = 0f;
+        }
+
+        /// <summary>Antreiben (Blutpfahl): schneller und härter, solange es aufgefrischt wird.</summary>
+        public void ApplyRally(float speedMul, float damageMul, float duration)
+        {
+            if (_dead) return;
+            _rallySpeed  = Mathf.Max(_rallySpeed, speedMul);
+            _rallyDamage = Mathf.Max(_rallyDamage, damageMul);
+            _rallyTime   = Mathf.Max(_rallyTime, duration);
+        }
+
+        /// <summary>Heilt den Gegner (höchstens bis MaxHp). Gibt die tatsächliche Heilung zurück.</summary>
+        public float Heal(float amount)
+        {
+            if (_dead || amount <= 0f) return 0f;
+            float before = CurrentHp;
+            CurrentHp = Mathf.Min(MaxHp, CurrentHp + amount);
+            float healed = CurrentHp - before;
+            if (healed >= 1f)
+            {
+                Flash(new Color(0.7f, 1.6f, 0.6f));
+                FloatingText.SpawnDamage(this, GlobalPosition + new Vector2(0, -(SpriteTop + 4f) * Scale.Y),
+                                         healed, new Color(0.62f, 0.9f, 0.3f));
+                if (Core.GameplaySettings.ShowEnemyHealthBars) QueueRedraw();
+            }
+            return healed;
         }
 
         // ─── Statuseffekte ────────────────────────────────────────────────
@@ -397,6 +635,20 @@ namespace SurvivorGame.Combat
                 _vulnerabilityTime -= dt;
                 if (_vulnerabilityTime <= 0f) _vulnerability = 1f;
             }
+            if (_shieldTime > 0f)
+            {
+                _shieldTime -= dt;
+                if (_shieldTime <= 0f) { _shield = 0f; _statusRedraw = 0f; }
+            }
+            if (_rallyTime > 0f)
+            {
+                _rallyTime -= dt;
+                if (_rallyTime <= 0f)
+                {
+                    _rallySpeed = 1f; _rallyDamage = 1f;
+                    if (_sprite != null && _flashTime <= 0f) _sprite.Modulate = Tint;
+                }
+            }
             if (_blindTime > 0f)        _blindTime        -= dt;
             if (_doomTime > 0f)         _doomTime         -= dt;
             if (_reactionCooldown > 0f) _reactionCooldown -= dt;
@@ -409,6 +661,8 @@ namespace SurvivorGame.Combat
                 _flashTime -= dt;
                 if (_flashTime <= 0f && _sprite != null) _sprite.Modulate = Tint;
             }
+            if (_flashTime <= 0f && _sprite != null && _rallyTime > 0f)
+                _sprite.Modulate = Tint * new Color(1.15f, 0.9f, 0.88f); // leicht gerötet, solange angetrieben
 
             // Statusanzeige nur gelegentlich neu zeichnen
             _statusRedraw -= dt;
@@ -419,10 +673,12 @@ namespace SurvivorGame.Combat
             }
         }
 
-        private void Flash()
+        private void Flash() => Flash(new Color(3f, 3f, 3f));
+
+        private void Flash(Color color)
         {
             if (_sprite == null || _flashTime > 0f) return;
-            _sprite.Modulate = new Color(3f, 3f, 3f);
+            _sprite.Modulate = color;
             _flashTime = 0.06f;
         }
 
@@ -434,6 +690,7 @@ namespace SurvivorGame.Combat
             int gold = GoldReward;
             // Nicht jeder normale Gegner trägt Gold (Champions und Bosse immer) – sonst explodiert das Gold
             if (!IsElite && !IsBoss && GD.Randf() >= GoldDropChance) gold = 0;
+            if (Summoned) gold = 0; // Beschworene tragen nichts
             // Kein Farmen aus der Ruhezone heraus
             if (LastHitBy != null && IsInstanceValid(LastHitBy) && Villages.Village.IsInside(LastHitBy.GlobalPosition))
             { xp = 0; gold = 0; }
@@ -548,6 +805,15 @@ namespace SurvivorGame.Combat
                 DrawCircle(new Vector2(14, -26), 3f, new Color(0.35f, 0.7f, 1f, 0.9f));
             if (IsDoomed)
                 DrawArc(new Vector2(0, -2), 18f, 0f, Mathf.Tau, 20, new Color(0.7f, 0.45f, 1f, 0.8f), 1.5f);
+
+            // Borkenschild: bernsteinfarbene Schale um den Körper (Bernstein_3), dünner, je weniger übrig ist
+            if (_shield > 0f)
+            {
+                float r = SpriteTop * 0.85f;
+                float w = 1f + 2f * Mathf.Clamp(_shield / Mathf.Max(1f, MaxHp * 0.3f), 0f, 1f);
+                DrawCircle(new Vector2(0, 2), r, new Color(0.906f, 0.635f, 0.012f, 0.10f));
+                DrawArc(new Vector2(0, 2), r, 0f, Mathf.Tau, 28, new Color(0.906f, 0.635f, 0.012f, 0.75f), w);
+            }
 
             // Lebensbalken (Option) – nur bei verletzten Gegnern; der Endboss hat seinen Balken im HUD
             if (Core.GameplaySettings.ShowEnemyHealthBars && !IsBoss && !_dead && CurrentHp < MaxHp)

@@ -1,7 +1,8 @@
-// Neuer Weltboden (Probe: Wiese & Wald) im Stil der Stilprobe.
-// Biom je Kachel aus biome_tex (R = Wiese, G = Wald), Grenzen mit Pinselstrich-Rauschen verschoben.
-// Alle Farben sind exakt Palettenfarben (Rampenstufen, kein Dithering). Kacheln anderer Biome
-// werden verworfen – dort bleibt die alte Kachelgrafik sichtbar.
+// Weltboden im Stil der Stilprobe – alle Biome.
+// biome_tex (1 Pixel je Kachel, nächster Nachbar): R = Biom-Index + 1 (0 = nicht geladen), G = Wald, B = Wasser.
+// biome_soft ist dieselbe Textur weich gefiltert: G = Waldanteil, B = Wasseranteil (für Ufer und Waldrand).
+// Biomgrenzen werden mit Pinselstrich-Rauschen verschoben. Alle Farben sind exakt Palettenfarben
+// (Rampenstufen, kein Dithering). Wasser und Lava bewegen sich in ganzen Schritten (Pixel-Look).
 shader_type canvas_item;
 
 uniform sampler2D biome_tex : filter_nearest, repeat_disable;
@@ -12,14 +13,150 @@ uniform float tile_px = 64.0;
 
 varying vec2 world_pos;
 
-// Rampen (Palette B)
-const vec3 MEADOW[6] = vec3[6](vec3(0.012,0.325,0.184), vec3(0.067,0.431,0.145), vec3(0.259,0.506,0.086),
-                               vec3(0.404,0.580,0.047), vec3(0.616,0.690,0.200), vec3(0.812,0.824,0.424));
-const vec3 FOREST[5] = vec3[5](vec3(0.008,0.216,0.157), vec3(0.012,0.325,0.184), vec3(0.067,0.431,0.145),
-                               vec3(0.259,0.506,0.086), vec3(0.404,0.580,0.047));
-const vec3 LITTER[5] = vec3[5](vec3(0.133,0.094,0.063), vec3(0.373,0.188,0.161), vec3(0.333,0.329,0.243),
-                               vec3(0.506,0.271,0.188), vec3(0.451,0.439,0.345));
-const vec3 FLOWERS[4] = vec3[4](vec3(0.988,0.953,0.851), vec3(1.0,0.925,0.584), vec3(0.965,0.867,0.765), vec3(0.988,0.953,0.851));
+// Palette B (65 Farben, Reihenfolge wie Survivorgame_Palette.gpl)
+const vec3 PAL[65] = vec3[65](
+	vec3(0.106,0.020,0.110), // 0 Neutral_1
+	vec3(0.200,0.125,0.224), // 1 Neutral_2
+	vec3(0.306,0.255,0.357), // 2 Neutral_3
+	vec3(0.416,0.396,0.490), // 3 Neutral_4
+	vec3(0.616,0.545,0.490), // 4 Neutral_5
+	vec3(0.788,0.737,0.655), // 5 Neutral_6
+	vec3(0.988,0.953,0.851), // 6 Neutral_7
+	vec3(0.008,0.216,0.157), // 7 Gras_1
+	vec3(0.012,0.325,0.184), // 8 Gras_2
+	vec3(0.067,0.431,0.145), // 9 Gras_3
+	vec3(0.259,0.506,0.086), // 10 Gras_4
+	vec3(0.404,0.580,0.047), // 11 Gras_5
+	vec3(0.616,0.690,0.200), // 12 Gras_6
+	vec3(0.812,0.824,0.424), // 13 Gras_7
+	vec3(0.224,0.224,0.161), // 14 Stein_1
+	vec3(0.333,0.329,0.243), // 15 Stein_2
+	vec3(0.451,0.439,0.345), // 16 Stein_3
+	vec3(0.086,0.122,0.188), // 17 Kuehlgrau_1
+	vec3(0.180,0.243,0.325), // 18 Kuehlgrau_2
+	vec3(0.314,0.400,0.478), // 19 Kuehlgrau_3
+	vec3(0.373,0.188,0.161), // 20 Erde_1
+	vec3(0.506,0.271,0.188), // 21 Erde_2
+	vec3(0.624,0.373,0.227), // 22 Erde_3
+	vec3(0.729,0.506,0.314), // 23 Erde_4
+	vec3(0.812,0.671,0.467), // 24 Erde_5
+	vec3(0.659,0.357,0.020), // 25 Bernstein_1
+	vec3(0.792,0.498,0.031), // 26 Bernstein_2
+	vec3(0.906,0.635,0.012), // 27 Bernstein_3
+	vec3(0.992,0.792,0.227), // 28 Bernstein_4
+	vec3(1.000,0.925,0.584), // 29 Bernstein_5
+	vec3(0.678,0.196,0.008), // 30 Feuer_1
+	vec3(0.796,0.322,0.016), // 31 Feuer_2
+	vec3(0.918,0.443,0.020), // 32 Feuer_3
+	vec3(0.996,0.592,0.188), // 33 Feuer_4
+	vec3(0.345,0.031,0.106), // 34 Gefahr_1
+	vec3(0.557,0.004,0.133), // 35 Gefahr_2
+	vec3(0.773,0.020,0.125), // 36 Gefahr_3
+	vec3(0.976,0.047,0.090), // 37 Gefahr_4
+	vec3(1.000,0.624,0.635), // 38 Gefahr_5
+	vec3(0.741,0.467,0.420), // 39 Haut_1
+	vec3(0.843,0.604,0.522), // 40 Haut_2
+	vec3(0.918,0.737,0.635), // 41 Haut_3
+	vec3(0.965,0.867,0.765), // 42 Haut_4
+	vec3(0.110,0.118,0.365), // 43 Wasser_1
+	vec3(0.122,0.204,0.553), // 44 Wasser_2
+	vec3(0.102,0.318,0.741), // 45 Wasser_3
+	vec3(0.133,0.475,0.863), // 46 Wasser_4
+	vec3(0.271,0.635,0.925), // 47 Wasser_5
+	vec3(0.525,0.792,0.957), // 48 Wasser_6
+	vec3(0.027,0.412,0.482), // 49 Tuerkis_1
+	vec3(0.012,0.569,0.616), // 50 Tuerkis_2
+	vec3(0.051,0.733,0.753), // 51 Tuerkis_3
+	vec3(0.239,0.886,0.867), // 52 Tuerkis_4
+	vec3(0.651,0.969,0.922), // 53 Tuerkis_5
+	vec3(0.486,0.592,0.639), // 54 Wind_1
+	vec3(0.588,0.722,0.765), // 55 Wind_2
+	vec3(0.710,0.831,0.859), // 56 Wind_3
+	vec3(0.839,0.929,0.933), // 57 Wind_4
+	vec3(0.145,0.039,0.231), // 58 Tod_1
+	vec3(0.282,0.043,0.380), // 59 Tod_2
+	vec3(0.443,0.094,0.514), // 60 Tod_3
+	vec3(0.608,0.184,0.616), // 61 Tod_4
+	vec3(0.788,0.357,0.729), // 62 Tod_5
+	vec3(0.933,0.635,0.831), // 63 Tod_6
+	vec3(0.133,0.094,0.063) // 64 Tiefbraun_1
+);
+
+// Rampen als Palettenindizes (dunkel → hell), Startposition und Länge siehe R_*
+const int RAMPS[110] = int[110](
+	8,9,10,11,12,13,      // R_MEADOW   0  Gras_2..7
+	7,8,9,10,11,          // R_FOREST   6  Gras_1..5
+	64,20,15,21,16,       // R_LITTER  11  Laub/Erde
+	15,16,23,24,5,        // R_SAND    16  Halbwüste
+	21,22,23,24,5,        // R_DESERT  21  Erde_2..5, Neutral_6
+	14,15,16,12,          // R_DRY     26  trockene Halme
+	64,14,7,15,8,9,       // R_SWAMP   30  Schlamm, Moos
+	17,7,18,              // R_MURK    36  Sumpfwasser
+	43,44,45,46,          // R_WATER   39  Wasser_1..4
+	45,46,47,             // R_SHALLOW 43  Wasser_3..5
+	54,55,48,56,57,       // R_ICE     46  Wind/Wasser_6
+	55,56,57,6,           // R_SNOW    51  Wind_2..4, Neutral_7
+	2,15,3,16,4,5,        // R_ROCK    55  Fels (warmes Olivgrau)
+	0,64,1,14,2,          // R_BASALT  61
+	30,31,32,27,28,29,    // R_LAVA    66  Feuer → Bernstein
+	1,2,3,4,5,            // R_ASH     72  Neutral_2..6
+	64,20,1,21,15,        // R_SCAR    77  verbrannte Erde
+	3,16,4,5,42,          // R_BONE    82  gebleichter Boden
+	18,19,54,55,56,       // R_TOMB    87  heller Stein
+	19,15,16,54,55,       // R_COLD    92  Kältesteppe
+	10,16,11,12,13,       // R_HIGH    97  Hochweide
+	23,24,5,6,            // R_BEACH  102  Sand am Ufer
+	18,19,54,55           // R_GRAVEL 106  Kiesel
+);
+const int R_MEADOW = 0;
+const int R_FOREST = 6;
+const int R_LITTER = 11;
+const int R_SAND = 16;
+const int R_DESERT = 21;
+const int R_DRY = 26;
+const int R_SWAMP = 30;
+const int R_MURK = 36;
+const int R_WATER = 39;
+const int R_SHALLOW = 43;
+const int R_ICE = 46;
+const int R_SNOW = 51;
+const int R_ROCK = 55;
+const int R_BASALT = 61;
+const int R_LAVA = 66;
+const int R_ASH = 72;
+const int R_SCAR = 77;
+const int R_BONE = 82;
+const int R_TOMB = 87;
+const int R_COLD = 92;
+const int R_HIGH = 97;
+const int R_BEACH = 102;
+const int R_GRAVEL = 106;
+
+// Biome (Reihenfolge wie BiomeType)
+const int B_WATER = 0;
+const int B_FROZEN = 1;
+const int B_SWAMP = 2;
+const int B_MEADOW = 3;
+const int B_FOREST = 4;
+const int B_MOUNTAIN = 5;
+const int B_DESERT = 6;
+const int B_ICEWASTE = 7;
+const int B_ICEMOUNT = 8;
+const int B_VOLCANO = 9;
+const int B_SEMIDESERT = 10;
+const int B_HIGHLAND = 11;
+const int B_WETMEADOW = 12;
+const int B_FROSTCOAST = 13;
+const int B_ASHPLAIN = 14;
+const int B_ASHSNOW = 15;
+const int B_GLACIER = 16;
+const int B_SCARRED = 17;
+const int B_COLDSTEPPE = 18;
+const int B_ISLAND = 19;
+const int B_DRAGON = 20;
+const int B_TOMB = 21;
+
+const int FLOWERS[4] = int[4](6, 29, 42, 62); // Neutral_7, Bernstein_5, Haut_4, Tod_5
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p)
@@ -39,9 +176,20 @@ float fbm(vec2 p, int oct)
 	return v / n;
 }
 bool at(vec2 a, vec2 b) { return abs(a.x - b.x) < 0.5 && abs(a.y - b.y) < 0.5; }
-vec3 meadow(float s) { return MEADOW[int(round(clamp(s, 0.0, 1.0) * 5.0))]; }
-vec3 forest(float s) { return FOREST[int(round(clamp(s, 0.0, 1.0) * 4.0))]; }
-vec3 litter(float s) { return LITTER[int(round(clamp(s, 0.0, 1.0) * 4.0))]; }
+vec3 ramp(int off, int n, float s) { return PAL[RAMPS[off + int(round(clamp(s, 0.0, 1.0) * float(n - 1)))]]; }
+int rampLen(int off)
+{
+	if (off == R_MEADOW || off == R_SWAMP || off == R_ROCK || off == R_LAVA) return 6;
+	if (off == R_DRY || off == R_WATER || off == R_SNOW || off == R_BEACH || off == R_GRAVEL) return 4;
+	if (off == R_MURK || off == R_SHALLOW) return 3;
+	return 5;
+}
+vec3 rp(int off, float s) { return ramp(off, rampLen(off), s); }
+
+// Dünne Linien (Risse, Lavaadern): Abstand zur 0,5-Höhenlinie eines Rauschfelds
+float ridge(vec2 p, float freq, float seed) { return abs(fbm(p * freq + seed, 3) - 0.5); }
+// Riss: dünne Linie, aber nur abschnittsweise sichtbar
+bool crack(vec2 p, float freq, float seed, float w) { return ridge(p, freq, seed) < w && fbm(p * 0.011 + seed * 3.7, 2) > 0.52; }
 
 void vertex()
 {
@@ -54,6 +202,7 @@ void fragment()
 	float sa = 0.9394;                                     // cos(-0.35): Strichrichtung leicht schräg
 	float sb = -0.3429;                                    // sin(-0.35)
 	vec2 uv = vec2(p.x * sa - p.y * sb, p.x * sb + p.y * sa);
+	float t6 = floor(TIME * 6.0) / 6.0;                    // Animation in Stufen (Pixel-Look)
 
 	// Biomgrenze: Kachel an einer mit Rauschen verschobenen Position
 	vec2 warp = vec2(fbm(uv * vec2(0.010, 0.05), 3), fbm(uv * vec2(0.010, 0.05) + 31.7, 3)) - 0.5;
@@ -61,58 +210,254 @@ void fragment()
 	vec2 tile = floor(bp / tile_px) - biome_origin;
 	if (tile.x < 0.0 || tile.y < 0.0 || tile.x >= biome_size || tile.y >= biome_size) discard;
 	vec4 b = texture(biome_tex, (tile + 0.5) / biome_size);
-	bool is_forest = b.g > 0.5;
-	if (!is_forest && b.r < 0.5) discard;                  // anderes Biom: alte Grafik
+	int id = int(round(b.r * 255.0)) - 1;
+	if (id < 0) discard;                                   // Chunk noch nicht geladen: alte Grafik
+	vec4 soft = texture(biome_soft, (bp / tile_px - biome_origin) / biome_size);
 	float forest_w = texture(biome_soft, (p / tile_px - biome_origin) / biome_size).g; // weicher Waldanteil
+	float water_w = soft.b;                                // weicher Wasseranteil an der Grenze
 
 	float big = fbm(p * 0.004, 3);                          // große helle/dunkle Flächen
 	float strokes = fbm(uv * vec2(0.035, 0.16), 3);         // lange Pinselstriche
 	float fine = fbm(uv * vec2(0.11, 0.5), 2);
+	float s = 0.5 + (big - 0.5) * 0.34 + (strokes - 0.5) * 0.11 + (fine - 0.5) * 0.05;
 	vec3 col;
-	if (!is_forest)
+	int blades = -1;          // Rampe der Grashalme (−1 = keine)
+	float bladeChance = 0.85;
+	bool flowers = false;
+	bool frozen = id == B_FROZEN || id == B_ICEWASTE || id == B_ICEMOUNT || id == B_FROSTCOAST || id == B_GLACIER || id == B_ASHSNOW;
+	bool wet = id == B_WATER || id == B_FROZEN;
+
+	if (id == B_MEADOW || id == B_ISLAND || id == B_WETMEADOW)
 	{
-		float s = 0.52 + (big - 0.5) * 0.36 + (strokes - 0.5) * 0.10 + (fine - 0.5) * 0.05 - 0.12 * smoothstep(0.05, 0.6, forest_w);
-		col = meadow(s);
+		float ss = s + 0.02 - 0.12 * smoothstep(0.05, 0.6, forest_w);
+		if (id == B_ISLAND) ss += 0.08;
+		if (id == B_WETMEADOW) ss -= 0.10;
+		col = rp(R_MEADOW, ss);
+		blades = R_MEADOW; flowers = forest_w < 0.2 && id != B_WETMEADOW;
+		if (id == B_ISLAND && fbm(p * 0.012 + 3.0, 3) > 0.66) { col = rp(R_BEACH, s + 0.1); blades = -1; flowers = false; }
+		if (id == B_WETMEADOW)
+		{
+			float pud = fbm(uv * vec2(0.018, 0.05) + 5.0, 3);
+			if (pud > 0.64) { col = pud > 0.67 ? rp(R_SHALLOW, 0.2 + (fine - 0.5) * 0.8 + step(0.95, hash(floor(p / vec2(6.0, 2.0)) + t6)) * 0.6) : rp(R_SWAMP, 0.55); blades = -1; }
+		}
 	}
-	else
+	else if (id == B_FOREST)
 	{
-		float s = 0.46 + (big - 0.5) * 0.30 + (strokes - 0.5) * 0.12 + (fine - 0.5) * 0.05;
-		col = forest(s);
+		float ss = s - 0.04 + (big - 0.5) * -0.04 + (strokes - 0.5) * 0.01;
+		col = rp(R_FOREST, ss);
 		float lit = fbm(uv * vec2(0.02, 0.07) + 11.0, 3);   // Laub- und Erdflecken
-		if (lit > 0.60) col = litter(s + (lit - 0.60) * 0.8 - 0.05);
+		if (lit > 0.60) col = rp(R_LITTER, ss + (lit - 0.60) * 0.8 - 0.05);
+		blades = R_FOREST;
+	}
+	else if (id == B_HIGHLAND)
+	{
+		col = rp(R_HIGH, s);
+		if (fbm(p * 0.01 + 8.0, 3) > 0.63) col = rp(R_ROCK, s + 0.1 + (fine - 0.5) * 0.4);
+		else { blades = R_HIGH; flowers = true; }
+	}
+	else if (id == B_SEMIDESERT)
+	{
+		col = rp(R_SAND, s);
+		if (strokes > 0.55) { col = rp(R_DRY, s - 0.1 + (fine - 0.5) * 0.5); }
+		blades = R_DRY; bladeChance = 0.45;
+	}
+	else if (id == B_DESERT)
+	{
+		// Dünen: geschwungene Bänder, Lichtseite oben links, dazu feine Windrippel
+		float dune = fract((p.y * 0.85 + p.x * 0.35 + (fbm(p * 0.003, 3) - 0.5) * 260.0) / 150.0);
+		float ds = 0.55 + (dune < 0.55 ? 0.12 : -0.14) + (big - 0.5) * 0.25;
+		float rip = fract((p.y + p.x * 0.4 + fbm(p * 0.02, 2) * 18.0) / 7.0);
+		if (rip < 0.16) ds -= 0.18;
+		col = rp(R_DESERT, ds + (strokes - 0.5) * 0.08);
+		vec2 pc = floor(p / 48.0);                          // vereinzelte Kiesel
+		vec2 pp = pc * 48.0 + floor(vec2(hash(pc + 1.3), hash(pc + 2.7)) * 44.0) + 2.5;
+		if (hash(pc + 9.1) < 0.12) { if (at(p, pp) || at(p, pp + vec2(1.0, 0.0))) col = PAL[16]; else if (at(p, pp + vec2(0.0, 1.0)) || at(p, pp + vec2(1.0, 1.0))) col = PAL[21]; }
+	}
+	else if (id == B_SWAMP)
+	{
+		col = rp(R_SWAMP, s - 0.05 + (strokes - 0.5) * 0.15);
+		blades = R_SWAMP;
+		float pool = fbm(uv * vec2(0.012, 0.03) + 2.0, 3);
+		if (pool > 0.58)
+		{
+			col = rp(R_MURK, 0.5 + (fine - 0.5) * 0.9);
+			blades = -1;
+			if (pool < 0.60) col = PAL[64];                 // dunkler Schlammrand
+			vec2 lc = floor(p / 36.0);                      // Seerosenblätter
+			vec2 lp = lc * 36.0 + 8.0 + vec2(hash(lc + 0.3), hash(lc + 0.9)) * 20.0;
+			vec2 d = (p - lp) / vec2(5.0, 3.0);
+			if (hash(lc + 4.4) < 0.3 && dot(d, d) < 1.0 && !(d.x > 0.2 && abs(d.y) < 0.35)) col = d.y < -0.3 ? PAL[10] : PAL[9];
+			// Blasen steigen in Stufen auf
+			vec2 bc = floor(p / 28.0);
+			vec2 bpx = bc * 28.0 + floor(vec2(hash(bc + 3.3), hash(bc + 5.5)) * 24.0) + 2.5;
+			if (hash(bc + floor(TIME * 1.5)) < 0.08 && at(p, bpx)) col = PAL[19];
+		}
+	}
+	else if (id == B_WATER)
+	{
+		float deep = smoothstep(0.55, 0.95, water_w);
+		float ws = 0.30 + deep * -0.15 + (big - 0.5) * 0.45 + (strokes - 0.5) * 0.12;
+		col = rp(R_WATER, ws + 0.25);
+		// Lichtstreifen: kurze Wellenkämme, die langsam wandern
+		vec2 wv = vec2(p.x + t6 * 9.0, p.y);
+		vec2 wc = floor(wv / vec2(26.0, 9.0));
+		vec2 wo = wv - wc * vec2(26.0, 9.0);
+		float wlen = 6.0 + floor(hash(wc + 1.1) * 10.0);
+		if (hash(wc + 7.3 + floor(t6 * 0.5)) < 0.35 && abs(wo.y - 4.0 - floor(hash(wc + 2.2) * 3.0)) < 0.5 && wo.x > 4.0 && wo.x < 4.0 + wlen)
+			col = rp(R_WATER, ws + 0.55);
+		if (water_w < 0.78) col = rp(R_SHALLOW, 0.35 + (fine - 0.5) * 0.6 + (0.78 - water_w) * 1.6);
+		// Schaum an der Uferkante, in Stufen pulsierend
+		float foam = 0.56 + 0.025 * sin(TIME * 1.4 + (p.x + p.y) * 0.02);
+		if (water_w < foam && fbm(p * 0.15 + vec2(t6 * 0.7, 0.0), 2) > 0.38) col = water_w < foam - 0.03 ? PAL[6] : PAL[48];
+	}
+	else if (id == B_FROZEN)
+	{
+		col = rp(R_ICE, 0.55 + (big - 0.5) * 0.5 + (strokes - 0.5) * 0.25);
+		if (crack(p, 0.006, 3.0, 0.005) || crack(p * vec2(1.0, 2.2), 0.004, 9.0, 0.004)) col = PAL[19]; // Risse
+		else if (fbm(uv * vec2(0.03, 0.12) + 4.0, 3) > 0.64) col = rp(R_SNOW, 0.8);                       // Schneeverwehungen
+		else if (fine > 0.72) col = PAL[57];                                                               // Glanz
+	}
+	else if (id == B_ICEWASTE || id == B_FROSTCOAST || id == B_GLACIER)
+	{
+		col = rp(R_SNOW, 0.62 + (big - 0.5) * 0.55 + (strokes - 0.5) * 0.2);
+		if (id == B_FROSTCOAST && fbm(p * 0.03 + 6.0, 3) > 0.63) col = rp(R_GRAVEL, s + (fine - 0.5) * 0.8);
+		if (id == B_GLACIER)
+		{
+			if (fbm(p * 0.008 + 2.0, 3) > 0.56) col = rp(R_ICE, 0.55 + (fine - 0.5) * 0.6);
+			if (crack(p * vec2(1.0, 2.5), 0.005, 4.0, 0.005)) col = PAL[45];                               // Gletscherspalten
+		}
+		if (hash(p) < 0.004 + 0.003 * sin(TIME * 3.0 + p.x)) col = PAL[6];                                // Glitzern
+	}
+	else if (id == B_ICEMOUNT)
+	{
+		col = rp(R_SNOW, 0.55 + (big - 0.5) * 0.5 + (strokes - 0.5) * 0.2);
+		float rock = fbm(p * 0.009 + 12.0, 3);
+		if (rock > 0.60) col = rock > 0.62 ? rp(R_TOMB, s - 0.1 + (fine - 0.5) * 0.5) : PAL[18];
+	}
+	else if (id == B_MOUNTAIN)
+	{
+		col = rp(R_ROCK, s + 0.02 + (strokes - 0.5) * 0.15);
+		if (crack(p, 0.007, 1.0, 0.007)) col = rp(R_ROCK, s - 0.35);                                         // Risse
+		else if (fbm(uv * vec2(0.05, 0.2) + 3.0, 2) > 0.66) col = rp(R_ROCK, s + 0.3);                     // Lichtkanten
+		vec2 gc = floor(p / 10.0);                                                                          // Geröll
+		vec2 gp = gc * 10.0 + floor(vec2(hash(gc + 0.5), hash(gc + 1.5)) * 8.0) + 0.5;
+		if (hash(gc + 2.5) < 0.18 && (at(p, gp) || at(p, gp + vec2(1.0, 0.0)))) col = rp(R_ROCK, s + 0.35);
+		else if (hash(gc + 2.5) < 0.18 && at(p, gp + vec2(0.0, 1.0))) col = rp(R_ROCK, s - 0.3);
+		if (fbm(p * 0.01 + 20.0, 3) > 0.62) { blades = R_DRY; bladeChance = 0.5; }
+	}
+	else if (id == B_VOLCANO || id == B_SCARRED)
+	{
+		bool scar = id == B_SCARRED;
+		col = scar ? rp(R_SCAR, s + (strokes - 0.5) * 0.2) : rp(R_BASALT, s - 0.05 + (strokes - 0.5) * 0.25);
+		float vein = ridge(p, scar ? 0.008 : 0.005, 7.0);
+		float width = scar ? 0.010 : 0.022 + 0.01 * fbm(p * 0.01, 2);
+		float flow = fbm(vec2(p.x * 0.03 - t6 * 0.6, p.y * 0.03), 2);
+		if (vein < width * 0.55) col = rp(R_LAVA, 0.55 + (flow - 0.5) * 1.4 + (width * 0.55 - vein) / width * 0.8);
+		else if (vein < width) col = rp(R_LAVA, 0.05 + (flow - 0.5) * 0.4);
+		else if (vein < width * 1.6 && !scar) col = PAL[20];                                                     // Glutsaum
+		vec2 ec = floor(p / 30.0);                                                                          // Funken
+		vec2 ep = ec * 30.0 + floor(vec2(hash(ec + 0.2), hash(ec + 0.8)) * 28.0) + 0.5 - vec2(0.0, mod(floor(TIME * 8.0 + hash(ec) * 40.0), 40.0));
+		if (!scar && hash(ec + 6.0) < 0.12 && at(p, ep)) col = PAL[28];
+		if (scar && vein > width && fbm(p * 0.01 + 4.0, 3) > 0.6) { blades = R_DRY; bladeChance = 0.35; }
+	}
+	else if (id == B_ASHPLAIN || id == B_ASHSNOW)
+	{
+		col = rp(R_ASH, s - 0.08 + (strokes - 0.5) * 0.3);
+		if (id == B_ASHSNOW && fbm(uv * vec2(0.02, 0.06) + 9.0, 3) > 0.52) col = rp(R_SNOW, 0.45 + (big - 0.5) * 0.6);
+		else if (crack(p, 0.009, 2.0, 0.005)) col = PAL[1];
+		vec2 ec = floor(p / 40.0);
+		vec2 ep = ec * 40.0 + floor(vec2(hash(ec + 0.2), hash(ec + 0.8)) * 38.0) + 0.5;
+		if (id == B_ASHPLAIN && hash(ec + 3.0) < 0.10 && at(p, ep)) col = hash(ec + floor(TIME * 2.0)) < 0.5 ? PAL[32] : PAL[31]; // Glutreste
+	}
+	else if (id == B_COLDSTEPPE)
+	{
+		col = rp(R_COLD, s + (strokes - 0.5) * 0.15);
+		if (fbm(uv * vec2(0.025, 0.08) + 1.0, 3) > 0.62) col = rp(R_SNOW, 0.5 + (fine - 0.5) * 0.4);
+		else { blades = R_DRY; bladeChance = 0.6; }
+	}
+	else if (id == B_DRAGON)
+	{
+		col = rp(R_BONE, s + (strokes - 0.5) * 0.18);
+		if (crack(p, 0.008, 5.0, 0.004)) col = PAL[3];
+		vec2 fc = floor(p / 44.0);                                                                          // Knochensplitter
+		vec2 fp = fc * 44.0 + floor(vec2(hash(fc + 0.4), hash(fc + 1.4)) * 36.0) + 0.5;
+		float fl = 3.0 + floor(hash(fc + 2.4) * 4.0);
+		if (hash(fc + 3.4) < 0.22)
+		{
+			vec2 d = p - fp;
+			if (d.y == 0.0 && d.x >= 0.0 && d.x < fl) col = PAL[6];
+			else if (d.y == 1.0 && d.x >= 0.0 && d.x < fl) col = PAL[3];
+		}
+		if (fbm(p * 0.01 + 30.0, 3) > 0.64) { blades = R_DRY; bladeChance = 0.4; }
+	}
+	else if (id == B_TOMB)
+	{
+		// Steinplatten in versetzten Reihen, Fugen mit Moos, glimmende Runen
+		vec2 cs = vec2(40.0, 26.0);
+		float row = floor(p.y / cs.y);
+		vec2 q = vec2(p.x + mod(row, 2.0) * cs.x * 0.5, p.y);
+		vec2 cell = floor(q / cs);
+		vec2 o = q - cell * cs;
+		float stone = hash(cell + 0.5);
+		col = rp(R_TOMB, 0.35 + stone * 0.35 + (fine - 0.5) * 0.25 + (o.y < 3.0 ? 0.15 : 0.0));
+		if (o.x < 2.0 || o.y < 2.0) col = fbm(p * 0.06, 2) > 0.55 ? PAL[8] : PAL[17];
+		// Überwachsen: Zwischen den Plattenresten wächst dunkles Moosgras
+		float over = fbm(p * 0.007 + 40.0, 3) + (stone - 0.5) * 0.12;
+		if (over > 0.56)
+		{
+			col = rp(R_FOREST, s - 0.08);
+			blades = R_FOREST;
+			if (over < 0.58) col = PAL[17];
+		}
+		float rune = hash(cell + 9.0);
+		if (rune < 0.10 && over <= 0.56 && o.x > 12.0 && o.x < 28.0 && o.y > 8.0 && o.y < 20.0)
+		{
+			vec2 r = floor((o - vec2(12.0, 8.0)) / 2.0);
+			if (hash(r + cell * 3.1) < 0.35) col = (sin(TIME * 2.0 + rune * 60.0) > 0.0) ? PAL[52] : PAL[51];
+		}
+	}
+	else col = rp(R_MEADOW, s);
+
+	// Ufer: Land neben Wasser bekommt einen Sandsaum, nasser Sand direkt an der Kante
+	if (!wet && !frozen && water_w > 0.20)
+	{
+		col = rp(R_BEACH, 0.35 + (fine - 0.5) * 0.5 + (big - 0.5) * 0.3 - (water_w > 0.38 ? 0.35 : 0.0));
+		blades = -1; flowers = false;
 	}
 
 	// Grashalme: je 16×16-Zelle höchstens ein kurzer Strich, dunkler Fuß, helle Spitze
-	vec2 cell = floor(p / 16.0);
-	float h = hash(cell + 3.1);
-	if (h < 0.85)
+	if (blades >= 0)
 	{
-		vec2 root = cell * 16.0 + vec2(2.0 + floor(hash(cell + 7.7) * 11.0), 7.0 + floor(hash(cell + 1.9) * 9.0)) + 0.5;
-		float len = 3.0 + floor(hash(cell + 5.3) * 4.0);
-		float lean = (hash(cell + 9.1) - 0.3) * 0.8;
-		float k = root.y - p.y;
-		if (k >= 0.0 && k < len && abs(p.x - (root.x + round(lean * k))) < 0.5)
+		vec2 cell = floor(p / 16.0);
+		float h = hash(cell + 3.1);
+		if (h < bladeChance)
 		{
-			float t = k / (len - 1.0);
-			float s = 0.30 + 0.50 * t + (big - 0.5) * 0.25;
-			col = is_forest ? forest(s) : meadow(s);
+			vec2 root = cell * 16.0 + vec2(2.0 + floor(hash(cell + 7.7) * 11.0), 7.0 + floor(hash(cell + 1.9) * 9.0)) + 0.5;
+			float len = 3.0 + floor(hash(cell + 5.3) * 4.0);
+			float lean = (hash(cell + 9.1) - 0.3) * 0.8;
+			float k = root.y - p.y;
+			if (k >= 0.0 && k < len && abs(p.x - (root.x + round(lean * k))) < 0.5)
+			{
+				float t = k / (len - 1.0);
+				col = rp(blades, 0.30 + 0.50 * t + (big - 0.5) * 0.25);
+			}
 		}
 	}
 
-	// Blumen in kleinen Gruppen, nur auf der Wiese
-	if (!is_forest)
+	// Blumen in kleinen Gruppen
+	if (flowers)
 	{
 		vec2 gc = floor(p / 150.0);
-		if (hash(gc + 0.7) < 0.45 && forest_w < 0.2)
+		if (hash(gc + 0.7) < 0.45)
 		{
 			vec2 center = gc * 150.0 + 30.0 + vec2(hash(gc + 2.2), hash(gc + 4.4)) * 90.0;
-			vec3 fc = FLOWERS[int(hash(gc + 6.6) * 3.99)];
+			vec3 fc = PAL[FLOWERS[int(hash(gc + 6.6) * 3.99)]];
 			for (int n = 0; n < 7; n++)
 			{
 				vec2 fp = floor(center + (vec2(hash(gc + float(n) * 1.37), hash(gc + float(n) * 2.71)) - 0.5) * vec2(28.0, 16.0)) + 0.5;
 				bool wide = hash(gc + float(n) * 3.33) < 0.4;
 				if (at(p, fp) || (wide && at(p, fp + vec2(1.0, 0.0)))) col = fc;
-				else if (at(p, fp + vec2(0.0, 1.0))) col = MEADOW[1];
+				else if (at(p, fp + vec2(0.0, 1.0))) col = PAL[8];
 			}
 		}
 	}

@@ -33,6 +33,12 @@ namespace SurvivorGame.Abilities
         public bool      TriggerOnEnter;
         public bool      Subtle;               // dezent zeichnen (Auren)
         public bool      AboveEntities;
+        /// <summary>Element der Bending-Effekte (null = Element des Besitzers).</summary>
+        public DamageElement? FxElement;
+
+        private DamageElement _el;
+        private float _ambientTimer;
+        private bool  Instant => Duration >= 0f && Duration <= 0.5f && TickInterval <= 0f && !TriggerOnEnter;
 
         public Action<SkillZone, List<EnemyBase>> OnTick;
         public Action<SkillZone, List<Player>>    OnPlayerTick;
@@ -52,12 +58,21 @@ namespace SurvivorGame.Abilities
             if (Follow != null && GodotObject.IsInstanceValid(Follow)) GlobalPosition = Follow.GlobalPosition;
             if (!TriggerOnEnter && TickInterval <= 0f) Tick(); // Sofortwirkung (Explosion)
             _tickTimer = TickInterval;
+
+            // Elementarbending: Einschläge zerstieben nach außen, bleibende Flächen sammeln ihr Element erst ein.
+            _el = ElementFx.Resolve(FxElement, Owner);
+            if (Instant)
+                ElementFx.Dissolve(this, GlobalPosition, _el, Radius * 0.4f, Mathf.Clamp((int)(Radius / 3f), 10, 36), Radius * 2.2f);
+            else if (!Subtle && Shape == ZoneShape.Circle)
+                ElementFx.Gather(this, GlobalPosition, _el, Radius * 1.2f, Mathf.Clamp((int)(Radius / 6f), 6, 20), 0.25f);
         }
 
         public void Close()
         {
             if (_closed) return;
             _closed = true;
+            if (!Instant && Duration > 0.5f && IsInsideTree() && Shape == ZoneShape.Circle)
+                ElementFx.Scatter(this, GlobalPosition, _el, CurrentRadius, Mathf.Clamp((int)(CurrentRadius / 5f), 6, 24));
             OnEnd?.Invoke(this);
             QueueFree();
         }
@@ -91,7 +106,32 @@ namespace SurvivorGame.Abilities
             }
 
             if (Duration >= 0f && Age >= Duration) { Close(); return; }
+            UpdateAmbient(dt);
             QueueRedraw();
+        }
+
+        /// <summary>Bleibende Flächen halten ihr Element sichtbar in Bewegung (Glut, Tropfen, Schlieren, Irrlichter).</summary>
+        private void UpdateAmbient(float dt)
+        {
+            if (Instant || _el == DamageElement.None) return;
+            _ambientTimer -= dt;
+            if (_ambientTimer > 0f) return;
+            _ambientTimer = Subtle ? 0.2f : 0.05f;
+
+            float r = CurrentRadius;
+            if (r < 4f) return;
+            int n = 1 + (int)(r / 60f);
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 at = Shape switch
+                {
+                    ZoneShape.Ring => Vector2.FromAngle(GD.Randf() * Mathf.Tau) * r,                   // auf der Wellenfront
+                    ZoneShape.Cone => Vector2.FromAngle(Direction.Angle() + (GD.Randf() * 2f - 1f) * HalfAngle) * r * GD.Randf(),
+                    ZoneShape.Line => Direction.Normalized() * r * GD.Randf() + Direction.Orthogonal().Normalized() * Width * (GD.Randf() - 0.5f),
+                    _              => Vector2.FromAngle(GD.Randf() * Mathf.Tau) * r * Mathf.Sqrt(GD.Randf()),
+                };
+                ElementFx.Scatter(this, GlobalPosition + at, _el, 0f, 1);
+            }
         }
 
         private void Tick()

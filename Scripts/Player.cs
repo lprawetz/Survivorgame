@@ -3,6 +3,7 @@ using SurvivorGame.Characters;
 using SurvivorGame.Combat;
 using SurvivorGame.Core;
 using AbilityManager = SurvivorGame.Abilities.AbilityManager;
+using DodgeMove = SurvivorGame.Abilities.DodgeMove;
 
 namespace SurvivorGame
 {
@@ -19,6 +20,10 @@ namespace SurvivorGame
         [Export] public string CharacterId  { get; set; } = SaveSystem.MainCharacterId;
         [Export] public int    PlayerIndex  { get; set; } = 0;
         [Export] public int    VariantIndex { get; set; } = 0; // 0–3, bestimmt Tint + Variantenname
+        /// <summary>Ausgerüstete legendäre Waffe (null = keine). Nur gültig, wenn geschmiedet und passend zum Charakter.</summary>
+        [Export] public string WeaponId     { get; set; }
+
+        public Legendary.Weapon Weapon { get; private set; }
 
         [Export] public float ReviveRange    { get; set; } = 40f;
         [Export] public float ReviveDuration { get; set; } = 3.0f;
@@ -89,6 +94,8 @@ namespace SurvivorGame
             (NearbyTomb != null && IsInstanceValid(NearbyTomb) && NearbyTomb.WantsActiveKey);
 
         public AbilityManager Abilities { get; private set; }
+        /// <summary>Ausweich-Move (B / Strg) mit eigener Abklingzeit, je Charakter verschieden.</summary>
+        public DodgeMove Dodge { get; private set; }
         public SetManager SetManager { get; private set; }
 
         /// <summary>Bewegt sich die Figur gerade aktiv (Eingabe vorhanden)?</summary>
@@ -158,6 +165,11 @@ namespace SurvivorGame
             Abilities = new AbilityManager { Name = "Abilities" };
             AddChild(Abilities);
             Abilities.Setup(this);
+            Dodge = new DodgeMove { Name = "Dodge", Caster = this };
+            AddChild(Dodge);
+            // Morvaine: kreisende Seelen + Spezial-Taste für den Seelensturm
+            if (Abilities.Trait is SurvivorGame.Abilities.SoulsTrait)
+                AddChild(new SurvivorGame.Abilities.SoulOrbit { Name = "SoulOrbit", Caster = this });
         }
 
         private void LoadCharacterData()
@@ -196,6 +208,14 @@ namespace SurvivorGame
             var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
             if (save == null) return;
             Tree = Progression.SkillTreeBonuses.Build(CharacterId, save.GetTreeRanks(CharacterId));
+            // Legendäre Waffe: nur, wenn geschmiedet und für diesen Charakter
+            var weapon = Legendary.LegendaryCatalog.Weapon(WeaponId);
+            if (weapon != null && weapon.CharacterId == CharacterId && save.HasWeapon(weapon.Id))
+            {
+                Weapon = weapon;
+                Tree   = Tree.With(weapon.Bonuses);
+            }
+            else WeaponId = null;
             // Startattribute: wie Ausrüstung nicht als Level-Punkte speichern (kommen beim Laden neu)
             foreach (var (attr, amount) in Tree.Attributes()) ChangeAttribute(attr, amount);
             _currentHp = _maxHp;
@@ -259,6 +279,36 @@ namespace SurvivorGame
                     48, Colors.White, 4f);
         }
 
+        // ─── Folgen (Spieler im Menü, während die Zeit weiterläuft) ───────
+
+        private const float FollowStart = 110f; // ab diesem Abstand loslaufen …
+        private const float FollowStop  = 70f;  // … und hier wieder stehen bleiben
+        private bool _following;
+
+        /// <summary>
+        /// Richtung zum nächsten lebenden Mitspieler, der nicht im Menü ist (Länge 0 oder 1).
+        /// Gelaufen wird mit normaler Laufgeschwindigkeit; steht der Anführer, bleibt man neben ihm stehen.
+        /// </summary>
+        private Vector2 FollowLeaderDirection()
+        {
+            // Im Dorf bleibt man vor seinem Gebäude stehen (jeder kauft unabhängig ein, keine Gefahr)
+            if (Villages.Village.IsInside(GlobalPosition)) { _following = false; return Vector2.Zero; }
+            Player leader = null; float best = float.MaxValue;
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+            {
+                if (node is not Player p || p == this || !IsInstanceValid(p) || p.IsDead) continue;
+                if (PauseController.IsInMenu(p.PlayerIndex)) continue;
+                float d = GlobalPosition.DistanceSquaredTo(p.GlobalPosition);
+                if (d < best) { best = d; leader = p; }
+            }
+            if (leader == null) { _following = false; return Vector2.Zero; }
+            Vector2 to = leader.GlobalPosition - GlobalPosition;
+            float dist = to.Length();
+            if (dist > FollowStart) _following = true;
+            else if (dist < FollowStop) _following = false;
+            return _following ? to / dist : Vector2.Zero;
+        }
+
         public override void _PhysicsProcess(double delta)
         {
             float dt = (float)delta;
@@ -280,6 +330,9 @@ namespace SurvivorGame
 
             Vector2 direction = PlayerInputManager.Instance?.GetMovement(PlayerIndex)
                                 ?? Input.GetVector("left_p1", "right_p1", "up_p1", "down_p1");
+            // Im Menü, während die anderen weiterspielen: dem nächsten freien Mitspieler hinterherlaufen
+            if (PauseController.IsInMenu(PlayerIndex)) direction = FollowLeaderDirection();
+            else _following = false;
 
             IsMoving = direction != Vector2.Zero;
             if (IsMoving)
@@ -296,7 +349,11 @@ namespace SurvivorGame
                 else if (faceX < 0) _sprite.FlipH = true;
             }
 
-            if (_dashTimeLeft > 0f)
+            if (Dodge?.Rooted == true)
+            {
+                Velocity = ExternalPull; // Rusk als Stein: reglos
+            }
+            else             if (_dashTimeLeft > 0f)
             {
                 _dashTimeLeft -= dt;
                 Velocity = _dashVelocity;
@@ -342,7 +399,7 @@ namespace SurvivorGame
             if (IsDead || _invulnerableTime > 0f) return;
             if (Villages.Village.IsInside(GlobalPosition)) return; // Ruhezone: im Dorf kein Schaden
 
-            // Ausdauer: Chance, dem Treffer ganz auszuweichen (zusätzlich zu Fähigkeiten wie dem Böenschild)
+            // Beweglichkeit: Chance, dem Treffer ganz auszuweichen (zusätzlich zu Fähigkeiten wie dem Böenschild)
             if (_stats.DodgeChance > 0f && GD.Randf() < _stats.DodgeChance)
             {
                 FloatingText.Spawn(this, GlobalPosition, "Ausgewichen", new Color("D6EDEE"));
@@ -446,6 +503,10 @@ namespace SurvivorGame
         {
             if (TryCheatDeath()) return;
 
+            // Nach dem Sieg über den Endboss zählt ein Tod nicht mehr: kein Extraleben wird verbraucht,
+            // niemand kehrt ins Grab der Helden zurück – die Figur fällt nur bis zur Wiederbelebung.
+            if (GameWorld.Instance?.RunWon == true) { EnterDeadState(); return; }
+
             // Nebencharaktere verbrauchen zuerst ein Extraleben (Lore). Die Hauptfigur hat keine.
             var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
             if (save != null && save.ConsumeExtraLife(CharacterId))
@@ -493,6 +554,7 @@ namespace SurvivorGame
                 ["index"]      = PlayerIndex,
                 ["character"]  = CharacterId,
                 ["variant"]    = VariantIndex,
+                ["weapon"]     = WeaponId ?? "",
                 ["x"]          = GlobalPosition.X,
                 ["y"]          = GlobalPosition.Y,
                 ["hp"]         = _currentHp,
@@ -588,6 +650,17 @@ namespace SurvivorGame
             EmitSignal(SignalName.HpChanged, _currentHp, _maxHp);
         }
 
+        /// <summary>Für eine Weile keinen Schaden nehmen (z. B. beim Ausweichen).</summary>
+        public void GrantInvulnerability(float seconds) => _invulnerableTime = Mathf.Max(_invulnerableTime, seconds);
+
+        private Color? _dodgeTint;
+        /// <summary>Färbung während eines Ausweich-Moves (Stein, Schatten); null = normal.</summary>
+        public void SetDodgeTint(Color? tint)
+        {
+            _dodgeTint = tint;
+            if (!IsDead) ApplyAliveTint();
+        }
+
         /// <summary>Kurzer Sprint in eine Richtung (Kollisionen werden respektiert).</summary>
         public void StartDash(Vector2 direction, float distance, float duration)
         {
@@ -610,7 +683,7 @@ namespace SurvivorGame
         private void ApplyAliveTint()
         {
             if (_sprite != null)
-                _sprite.Modulate = CharacterData.GetVariantTint(VariantIndex);
+                _sprite.Modulate = _dodgeTint ?? CharacterData.GetVariantTint(VariantIndex);
         }
 
         private void FlashSprite(Color color)

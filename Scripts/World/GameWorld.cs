@@ -36,6 +36,7 @@ namespace SurvivorGame
         public Progression.MemoryTracker Memories { get; private set; }
         public SurvivorGame.Forge.ForgeManager Forges { get; private set; }
         public SurvivorGame.Poi.PoiManager     Pois   { get; private set; }
+        public SurvivorGame.Legendary.LegendaryManager Legendary { get; private set; }
 
         /// <summary>Dauerhaftes Wissen über diese Welt (aufgedeckte Karte, entdeckte Orte).</summary>
         public WorldAtlas Atlas { get; private set; }
@@ -96,6 +97,7 @@ namespace SurvivorGame
             VillageSystem = new SurvivorGame.Villages.VillageManager { Name = "VillageManager" };
             AddChild(VillageSystem);
             AddChild(new VillageUI { Name = "VillageUI" });
+            AddChild(new InventoryUI { Name = "InventoryUI" });
             VillageSystem.Announcement += hud.ShowMessage;
 
             // Legendäre Schmieden und Einblendung beim Entdecken von Orten
@@ -106,6 +108,11 @@ namespace SurvivorGame
             // Caches (Verstecke mit Beute) und Türme (decken die Karte im Umkreis auf)
             Pois = new SurvivorGame.Poi.PoiManager { Name = "PoiManager" };
             AddChild(Pois);
+
+            // Legendäre Gegner (Horte), Bruchstück-Rucksack und -Drops
+            Legendary = new SurvivorGame.Legendary.LegendaryManager { Name = "LegendaryManager" };
+            AddChild(Legendary);
+            AddChild(new SurvivorGame.Legendary.FragmentBagHud { Name = "FragmentBagHud" });
 
             // Musik je Biom mit Überblendung beim Biomwechsel
             AddChild(new BiomeMusic { Name = "BiomeMusic" });
@@ -120,6 +127,7 @@ namespace SurvivorGame
             spawner.BossDefeated  += () => Memories.AwardAll(Progression.MemoryTracker.BossReward, "Gewitterschwinge besiegt");
 
             spawner.DropCollected += Experience.OnDropCollected;
+            spawner.Announcement  += hud.ShowMessage;
             spawner.BossDefeated  += round.OnBossDefeated;
             Experience.LevelUp    += levelUp.OnPlayerLevelUp;
             levelUpUi.ConnectTo(levelUp);
@@ -162,6 +170,9 @@ namespace SurvivorGame
         {
             _runWon = true;
             WorldAtlas.CommitRun(Atlas); // Aufgedecktes und entdeckte Orte bleiben für alle weiteren Runden
+            if (Legendary != null && Legendary.Bag.Count > 0)
+                VillageSystem?.EmitSignal(SurvivorGame.Villages.VillageManager.SignalName.Announcement,
+                    "Bruchstücke im Rucksack gehen am Rundenende verloren – legt sie in eine Dorftruhe!", 7f);
             // Boss besiegt: Man darf noch weiterspielen, aber wer die Runde verlässt, beendet sie endgültig
             // (kein „Fortsetzen“ im Hauptmenü mehr).
             EndSession();
@@ -216,6 +227,7 @@ namespace SurvivorGame
                 ["pois"]       = Pois?.CaptureState() ?? new Godot.Collections.Dictionary(),
                 ["levelUps"]   = _levelUp?.CaptureState() ?? new Godot.Collections.Array(),
                 ["memories"]   = Memories?.CaptureState() ?? new Godot.Collections.Dictionary(),
+                ["legendary"]  = Legendary?.CaptureState() ?? new Godot.Collections.Dictionary(),
             };
         }
 
@@ -244,6 +256,7 @@ namespace SurvivorGame
             _runWon = SessionSave.Bool(SessionSave.Dict(data, "world"), "won");
             HeroTombs.RestoreState(SessionSave.Dict(data, "tomb"));
             Memories?.RestoreState(SessionSave.Dict(data, "memories"));
+            Legendary?.RestoreState(SessionSave.Dict(data, "legendary"));
 
             // Offene Level-Up-Auswahlen erst zeigen, wenn alles steht
             var levelUps = SessionSave.Arr(data, "levelUps");
@@ -290,6 +303,7 @@ namespace SurvivorGame
                 player.CharacterId    = sel.CharacterId;
                 player.VariantIndex   = sel.VariantIndex;
                 player.PlayerIndex    = sel.PlayerIndex;
+                player.WeaponId       = sel.WeaponId;
                 player.GlobalPosition = spawn + Vector2.FromAngle(Mathf.Tau * i / selections.Count) *
                                         (selections.Count > 1 ? 60f : 0f);
                 Entities.AddChild(player);

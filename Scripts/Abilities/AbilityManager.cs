@@ -30,7 +30,7 @@ namespace SurvivorGame.Abilities
             Trait = CharacterTrait.Create(owner.CharacterId);
             Trait?.Attach(owner, this);
 
-            Pool.AddRange(AbilityCatalog.CreatePool(owner.CharacterId));
+            Pool.AddRange(AbilityCatalog.CreatePool(owner.CharacterId, owner.WeaponId));
             if (Pool.Count > 0) Learn(Pool[0], 0, 1, 0);
 
             EnemyBase.Killed += OnEnemyKilled;

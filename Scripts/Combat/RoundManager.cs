@@ -8,6 +8,8 @@ namespace SurvivorGame.Combat
     ///   - Alle Spieler tot → AllPlayersDead (Game Over). Nebencharaktere, die dabei ohne
     ///     Extraleben gefallen sind, kehren laut Lore in ein Grab der Helden zurück.
     ///   - Endboss besiegt → alle toten Spieler werden wiederbelebt, RoundWon wird gesendet.
+    ///   - Fallen alle nach dem Bosssieg (Weiterspielen), zählt das nicht als Tod: Niemand kehrt
+    ///     ins Grab zurück; AllPlayersDead meldet nur das Rundenende (AfterVictory = true).
     /// </summary>
     public partial class RoundManager : Node
     {
@@ -15,6 +17,9 @@ namespace SurvivorGame.Combat
         [Signal] public delegate void RoundWonEventHandler();
 
         private bool  _roundOver;
+
+        /// <summary>Alle sind gefallen, nachdem der Endboss schon besiegt war – kein echter Tod.</summary>
+        public bool AfterVictory { get; private set; }
         private float _checkCooldown;
 
         public override void _Ready() => AddToGroup("round_manager");
@@ -30,8 +35,9 @@ namespace SurvivorGame.Combat
 
             if (AreAllPlayersDead())
             {
-                _roundOver = true;
-                ReturnFallenCompanionsToTomb();
+                _roundOver   = true;
+                AfterVictory = GameWorld.Instance?.RunWon == true;
+                if (!AfterVictory) ReturnFallenCompanionsToTomb();
                 EmitSignal(SignalName.AllPlayersDead);
             }
         }

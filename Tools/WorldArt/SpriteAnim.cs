@@ -9,6 +9,9 @@ using System.Drawing.Imaging;
 //   Laufen  (6 Bilder): Wippen, leichte Vorlage, abwechselnd linkes/rechtes Bein angehoben.
 //   Treffer (2 Bilder): Rückstoß nach hinten und leicht gestaucht.
 //
+// Stil „Schweben“ (Figuren ohne Beine, z. B. Morvaine): Stand und Laufen heben/senken die ganze Figur,
+// beim Laufen weht der Saum nach hinten (unterer Teil wird nach unten zunehmend verschoben).
+//
 // Reihenfolge im Sheet: Stand 0–3, Laufen 4–9, Treffer 10–11 (alle gleich groß wie das Original).
 public static class SpriteAnim
 {
@@ -23,8 +26,9 @@ public static class SpriteAnim
         public int LiftL, LiftR; // Beine anheben
         public int ShiftX;     // ganze Figur (Rückstoß)
         public int Squash;     // Zeilen, die oben weggestaucht werden
-        public Frame(int breath = 0, int bob = 0, int lean = 0, int liftL = 0, int liftR = 0, int shiftX = 0, int squash = 0)
-        { BreathUp = breath; Bob = bob; Lean = lean; LiftL = liftL; LiftR = liftR; ShiftX = shiftX; Squash = squash; }
+        public int Sway;       // Saum: unterste Zeile so viele px nach hinten, darüber linear weniger
+        public Frame(int breath = 0, int bob = 0, int lean = 0, int liftL = 0, int liftR = 0, int shiftX = 0, int squash = 0, int sway = 0)
+        { BreathUp = breath; Bob = bob; Lean = lean; LiftL = liftL; LiftR = liftR; ShiftX = shiftX; Squash = squash; Sway = sway; }
     }
 
     static readonly Frame[] Frames =
@@ -38,8 +42,22 @@ public static class SpriteAnim
         new Frame(shiftX: -2, squash: 2), new Frame(shiftX: -1, squash: 1),
     };
 
-    public static Bitmap Build(Bitmap src, out string info)
+    static readonly Frame[] HoverFrames =
     {
+        // Stand: langsames Auf und Ab, Saum schwingt leicht nach
+        new Frame(), new Frame(bob: -1), new Frame(bob: -2, sway: 1), new Frame(bob: -1, sway: 1),
+        // Laufen: Gleiten mit Vorlage, Saum weht nach hinten und flattert
+        new Frame(bob: -1, lean: 1, sway: 2), new Frame(bob: -2, lean: 1, sway: 3), new Frame(bob: -2, lean: 1, sway: 4),
+        new Frame(bob: -1, lean: 1, sway: 3), new Frame(bob: 0, lean: 1, sway: 2), new Frame(bob: 0, lean: 1, sway: 3),
+        // Treffer
+        new Frame(shiftX: -2, squash: 2), new Frame(shiftX: -1, squash: 1),
+    };
+
+    public static Bitmap Build(Bitmap src, out string info) { return Build(src, out info, false); }
+
+    public static Bitmap Build(Bitmap src, out string info, bool hover)
+    {
+        Frame[] frames = hover ? HoverFrames : Frames;
         int W = src.Width, H = src.Height;
         Color[,] px = new Color[W, H];
         int top = H, bottom = -1, left = W, right = -1;
@@ -67,12 +85,13 @@ public static class SpriteAnim
         long sx = 0, n = 0;
         for (int y = legTop; y <= bottom; y++) for (int x = 0; x < W; x++) if (px[x, y].A >= 128) { sx += x; n++; }
         int mid = n > 0 ? (int)(sx / n) : W / 2;
+        int skirtTop = top + (int)(h * 0.55);   // ab hier weht der Saum (Schweben)
         info = string.Format("Figur y {0}–{1}, Hüfte {2}, Beine ab {3}, Mitte x {4}", top, bottom, hip, legTop, mid);
 
         Bitmap sheet = new Bitmap(W * FrameCount, H, PixelFormat.Format32bppArgb);
         for (int f = 0; f < FrameCount; f++)
         {
-            Frame fr = Frames[f];
+            Frame fr = frames[f];
             for (int y = 0; y < H; y++)
                 for (int x = 0; x < W; x++)
                 {
@@ -89,6 +108,9 @@ public static class SpriteAnim
                     if (fr.BreathUp > 0 && oy < hip) oy = Math.Min(hip, oy + fr.BreathUp);
                     // Vorlage: Oberkörper in Blickrichtung (nach rechts; im Spiel gespiegelt)
                     if (fr.Lean != 0 && oy < hip - (hip - top) / 3) ox -= fr.Lean;
+                    // Saum nach hinten (Blickrichtung rechts → nach links), nach unten zunehmend
+                    if (fr.Sway != 0 && oy > skirtTop)
+                        ox += (int)Math.Round(fr.Sway * (oy - skirtTop) / (double)(bottom - skirtTop));
                     // Beine anheben: Pixel der Beinhälfte kommen von weiter unten
                     if (oy >= legTop - 2)
                     {

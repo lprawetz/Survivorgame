@@ -8,13 +8,13 @@ using SurvivorGame.Characters;
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Inventar im Pausenmenü, Diablo-Stil, in drei Spalten (passt in 1152 × 648):
+    /// Inventar (InventoryUI: Steuerkreuz oben / I), Diablo-Stil, in drei Spalten (passt in 1152 × 648):
     ///   - Links die Figur mit 8 Plätzen; belegten Platz wählen = ablegen. Darunter nur das aktive Set.
     ///   - Mitte der Rucksack (wählen = anlegen) und die Sets als kompakte Zeilen (wählen = ganzes Set anlegen).
     ///   - Rechts Attribute (mit ▲▼-Vorschau), Materialien und eine Detailkarte zum gewählten Element.
     /// Im Koop gibt es oben eine Spielerauswahl. Komplett im Code aufgebaut, mit Gamepad/Tastatur bedienbar.
     /// </summary>
-    public partial class InventoryPanel : PanelContainer
+    public partial class InventoryPanel : PanelContainer, ISeatContent
     {
         public event Action Closed;
 
@@ -157,7 +157,7 @@ namespace SurvivorGame.UI
             _infoAction.AddThemeColorOverride("font_color", MenuStyle.Accent);
             info.AddChild(_infoAction);
 
-            _backButton = new Button { Text = "Zurück", CustomMinimumSize = new Vector2(180, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+            _backButton = new Button { Text = ReturnTo != null ? $"Zurück: {ReturnLabel ?? "Laden"}" : "Zurück", CustomMinimumSize = new Vector2(180, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
             _backButton.Pressed += Close;
             _backButton.FocusEntered += () => ShowInfo(null, "");
             if (_player != null) Rebuild(null);
@@ -193,8 +193,23 @@ namespace SurvivorGame.UI
             if (IsInsideTree()) Rebuild(null);
         }
 
+        /// <summary>Gewechselt aus Laden/Dorf: dorthin zurück (Tab / B / „Zurück“). Sonst null.</summary>
+        public Action ReturnTo { get; set; }
+        /// <summary>Name des Menüs, in das ReturnTo zurückführt (für den Button).</summary>
+        public string ReturnLabel { get; set; }
+
+        public void OnShoulder(int direction) { }
+
+        /// <summary>Y / Tab: zurück in das Menü, aus dem man gewechselt hat.</summary>
+        public void OnToggle() { if (ReturnTo != null) Close(); }
+
         public void Close()
         {
+            // Erst das alte Menü wieder öffnen, dann dieses schließen: so verlässt der Spieler
+            // zwischendurch kein Menü (die Zeit läuft nicht kurz an, „gerade verlassen“ sperrt nichts)
+            var back = ReturnTo;
+            ReturnTo = null;
+            back?.Invoke();
             if (_player != null) Host?.Close(_player.PlayerIndex);
             Closed?.Invoke();
         }
@@ -459,6 +474,13 @@ namespace SurvivorGame.UI
         /// <summary>Attributänderung, wenn der Gegenstand angelegt (Rucksack) bzw. abgelegt (getragen) würde.</summary>
         private Dictionary<StatAttribute, int> PreviewDelta(ItemInstance item) => ItemInfo.EquipDelta(_player?.SetManager, item);
 
+        /// <summary>Ausdauer: Name und Abklingzeit des eigenen Ausweich-Moves.</summary>
+        private string DodgeText(CharacterStats s)
+        {
+            var move = SurvivorGame.Abilities.DodgeMove.StyleOf(_player?.CharacterId);
+            return $"{move.Name} alle {move.BaseCooldown / s.DodgeCooldownDivisor:0.#} s  (je Punkt 3 % schneller, höchstens doppelt so schnell)";
+        }
+
         /// <summary>Details eines Attributs im Infofeld: Herkunft der Punkte und was sie gerade bewirken.</summary>
         private void ShowAttributeInfo(StatAttribute a)
         {
@@ -475,10 +497,10 @@ namespace SurvivorGame.UI
             {
                 StatAttribute.Intelligence => $"Schaden magischer Fähigkeiten ×{s.MagicScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nFür alle: Erfahrung +{s.XpBonus * 100f:0.#} % (0,5 % je Punkt, höchstens 25 %)  ·  Sammelradius +{s.PickupBonus:0} px  ·  Set-Fähigkeit +{s.Intelligence} %",
                 StatAttribute.Strength     => $"Schaden physischer Fähigkeiten ×{s.PhysicalScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nFür alle: Leben +{s.Strength * 3} (3 je Punkt)  ·  Rückstoß +{(s.KnockbackScale - 1f) * 100f:0} % (1 % je Punkt)",
-                StatAttribute.Agility      => $"Krit-Chance {s.CritChance * 100f:0} %  (2 % je Punkt)\nAbklingzeiten ÷{s.AbilityHaste:0.00}  (3 % je Punkt)",
+                StatAttribute.Agility      => $"Krit-Chance {s.CritChance * 100f:0} %  (2 % je Punkt)  ·  Abklingzeiten ÷{s.AbilityHaste:0.00}  (3 % je Punkt)\nAusweichchance {s.DodgeChance * 100f:0.#} %  (0,3 % je Punkt, höchstens 20 %)",
                 StatAttribute.Constitution => $"Leben +{s.Constitution * 15} (15 je Punkt)  ·  Regeneration {s.HpRegen:0.0}/s\nSchadensreduktion {s.DamageReduction * 100f:0} %  (2 % je Punkt, höchstens 40 %)",
                 StatAttribute.Willpower    => $"Fläche ×{s.AbilityArea:0.00}  ·  Dauer ×{s.AbilityDuration:0.00}\nSet-Fähigkeit: Stärke ×{s.AbilityPower:0.00}, Abklingzeit −{s.AbilityCooldownReduction * 100f:0} %",
-                _                          => $"Bewegungstempo {s.MoveSpeed:0}  (80 + 10 je Punkt)  ·  Ausweichen {s.DodgeChance * 100f:0.#} %  (0,5 % je Punkt, höchstens 20 %)\nGeschosse +{s.ExtraProjectiles}  (+1 je {CharacterStats.PointsPerProjectile} Punkte, höchstens +{CharacterStats.MaxExtraProjectiles})" +
+                _                          => $"Bewegungstempo {s.MoveSpeed:0}  (80 + 10 je Punkt)  ·  {DodgeText(s)}\nGeschosse +{s.ExtraProjectiles}  (+1 je {CharacterStats.PointsPerProjectile} Punkte, höchstens +{CharacterStats.MaxExtraProjectiles})" +
                                               (s.ExtraProjectiles < CharacterStats.MaxExtraProjectiles ? $"  ·  nächstes bei {(s.ExtraProjectiles + 1) * CharacterStats.PointsPerProjectile}" : ""),
             };
             _infoStats.Text = effect;
@@ -522,8 +544,19 @@ namespace SurvivorGame.UI
             };
             if (item == null)
             {
-                btn.Text = emptyText ?? "";
-                btn.AddThemeFontSizeOverride("font_size", 11);
+                // Eigenes Label statt Button-Text: die Innenränder des Buttons schnitten „Brust“/„Füße“ ab
+                var label = new Label
+                {
+                    Text                = emptyText ?? "",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment   = VerticalAlignment.Center,
+                    AutowrapMode        = TextServer.AutowrapMode.WordSmart, // „Ring rechts“ → zwei Zeilen
+                    MouseFilter         = Control.MouseFilterEnum.Ignore,
+                };
+                label.AddThemeFontSizeOverride("font_size", 11);
+                btn.AddChild(label);
+                label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+                label.OffsetLeft = 4; label.OffsetRight = -4;
                 btn.Modulate = new Color(1f, 1f, 1f, 0.55f);
                 return btn;
             }

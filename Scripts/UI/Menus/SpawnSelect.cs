@@ -60,7 +60,7 @@ namespace SurvivorGame.UI.Menus
 
             var seed = new Label
             {
-                Text = $"Welt {_atlas.Seed}  ·  {_atlas.Villages.Count} Dörfer  ·  {_atlas.Forges.Count} Legendäre Schmieden entdeckt",
+                Text = $"Welt {_atlas.Seed}  ·  {_atlas.Villages.Count} Dörfer  ·  {_atlas.Forges.Count} Legendäre Schmieden  ·  {_atlas.Lairs.Count} Horte entdeckt",
                 HorizontalAlignment = HorizontalAlignment.Center,
                 AnchorRight = 1f, OffsetTop = 54f, OffsetBottom = 74f,
             };
@@ -70,7 +70,7 @@ namespace SurvivorGame.UI.Menus
             var frame = new Panel
             {
                 AnchorRight = 1f, AnchorBottom = 1f,
-                OffsetLeft = 40f, OffsetRight = -40f, OffsetTop = 82f, OffsetBottom = -112f,
+                OffsetLeft = 40f, OffsetRight = -40f, OffsetTop = 82f, OffsetBottom = -146f,
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             frame.AddThemeStyleboxOverride("panel", MenuStyle.WindowBox());
@@ -79,13 +79,20 @@ namespace SurvivorGame.UI.Menus
             _view = new SpawnMapView
             {
                 AnchorRight = 1f, AnchorBottom = 1f,
-                OffsetLeft = 46f, OffsetRight = -46f, OffsetTop = 88f, OffsetBottom = -118f,
+                OffsetLeft = 46f, OffsetRight = -46f, OffsetTop = 88f, OffsetBottom = -152f,
                 Atlas = _atlas, Options = _options,
             };
             _view.OptionClicked += i => { if (i == _selected && !_view.Flight) StartRun(); else { SetFlight(false, snap: false); Select(i); } };
             _view.DragStarted += () => SetFlight(true);
             _view.OptionActivated += i => { Select(i); StartRun(); };
             AddChild(_view);
+
+            // Glossar der Kartensymbole unter der Karte
+            AddChild(new SpawnMapLegend
+            {
+                AnchorTop = 1f, AnchorBottom = 1f, AnchorRight = 1f,
+                OffsetLeft = 46f, OffsetRight = -46f, OffsetTop = -144f, OffsetBottom = -110f,
+            });
 
             var bottom = new VBoxContainer
             {
@@ -573,6 +580,20 @@ namespace SurvivorGame.UI.Menus
                 if (showNames) DrawLabel(font, p + new Vector2(0, 12f * iconScale + 10f), f.Name, 12, new Color("FDCA3A"));
             }
 
+            // Horte Legendärer Gegner mit Status
+            foreach (var l in Atlas?.Lairs ?? new List<WorldAtlas.Place>())
+            {
+                Vector2 p = TileToScreen(WorldToTile(l.Position));
+                if (!new Rect2(Vector2.Zero, Size).Grow(40f).HasPoint(p)) continue;
+                bool defeated = Atlas.IsFoeDefeated(l.Key);
+                Minimap.DrawLairIcon(this, p, iconScale, _time, defeated);
+                if (!showNames) continue;
+                DrawLabel(font, p + new Vector2(0, 12f * iconScale + 10f), l.Name, 12, defeated ? new Color("9D8B7D") : new Color("FF9FA2"));
+                int n = Atlas.FoeReturnsIn(l.Key);
+                string status = !defeated ? "lauert hier" : n == 1 ? "besiegt · kehrt in 1 Runde zurück" : $"besiegt · kehrt in {n} Runden zurück";
+                DrawLabel(font, p + new Vector2(0, 12f * iconScale + 25f), status, 11, new Color(MenuStyle.TextNormal, 0.7f));
+            }
+
             // Startpunkte
             for (int i = 0; i < Options.Count; i++)
             {
@@ -588,7 +609,7 @@ namespace SurvivorGame.UI.Menus
                     DrawArc(p, 13f * iconScale + 3f * pulse, 0f, Mathf.Tau, 40, MenuStyle.Accent, 2f);
                 }
 
-                if (o.Spawn == null) DrawCenterIcon(p, iconScale);
+                if (o.Spawn == null) DrawCenterIcon(this, p, iconScale);
                 else Minimap.DrawVillageIcon(this, p, iconScale);
 
                 if (showNames || sel)
@@ -614,7 +635,7 @@ namespace SurvivorGame.UI.Menus
         }
 
         /// <summary>Zentraler Spawn: heller Stern.</summary>
-        private void DrawCenterIcon(Vector2 p, float scale)
+        public static void DrawCenterIcon(CanvasItem c, Vector2 p, float scale)
         {
             var pts = new Vector2[10];
             for (int i = 0; i < 10; i++)
@@ -622,12 +643,12 @@ namespace SurvivorGame.UI.Menus
                 float r = (i % 2 == 0 ? 7.5f : 3.2f) * scale;
                 pts[i] = p + Vector2.FromAngle(-Mathf.Pi / 2f + Mathf.Tau * i / 10f) * r;
             }
-            DrawCircle(p, 8.5f * scale, new Color(Outline, 0.7f));
-            DrawColoredPolygon(pts, new Color("FCF3D9")); // Neutral_7
+            c.DrawCircle(p, 8.5f * scale, new Color(Outline, 0.7f));
+            c.DrawColoredPolygon(pts, new Color("FCF3D9")); // Neutral_7
             var outline = new Vector2[11];
             pts.CopyTo(outline, 0);
             outline[10] = pts[0];
-            DrawPolyline(outline, Outline, 1.2f);
+            c.DrawPolyline(outline, Outline, 1.2f);
         }
 
         private void DrawLabel(Font font, Vector2 center, string text, int size, Color color)
@@ -636,6 +657,71 @@ namespace SurvivorGame.UI.Menus
             var pos = new Vector2(center.X - s.X / 2f, center.Y);
             DrawStringOutline(font, pos, text, HorizontalAlignment.Left, -1, size, 4, Outline);
             DrawString(font, pos, text, HorizontalAlignment.Left, -1, size, color);
+        }
+    }
+
+    /// <summary>
+    /// Glossar unter der Karte: jedes Kartensymbol mit kurzer Erklärung, mittig in einer Zeile.
+    /// Nutzt dieselben Zeichenroutinen wie Karte und Minimap, damit die Symbole exakt gleich aussehen.
+    /// </summary>
+    public partial class SpawnMapLegend : Control
+    {
+        private const float IconScale = 1.6f;
+        private const int   FontSize  = 12;
+        private const float IconW     = 30f;   // Platz für das Symbol
+        private const float Gap       = 26f;   // Abstand zwischen den Einträgen
+
+        private static readonly Color Outline = new("1B051C");
+        private float _time;
+
+        private static readonly (string Text, System.Action<CanvasItem, Vector2, float> Draw)[] Entries =
+        {
+            ("Zentrum der Welt · Startpunkt", (c, p, t) => SpawnMapView.DrawCenterIcon(c, p, IconScale)),
+            ("Dorf · Startpunkt",             (c, p, t) => Minimap.DrawVillageIcon(c, p, IconScale)),
+            ("Legendäre Schmiede",            (c, p, t) => Minimap.DrawForgeIcon(c, p, IconScale, t)),
+            ("Hort · Gegner lauert",          (c, p, t) => Minimap.DrawLairIcon(c, p, IconScale * 0.85f, t, false)),
+            ("Hort · besiegt",                (c, p, t) => Minimap.DrawLairIcon(c, p, IconScale * 0.85f, t, true)),
+            ("Gewählter Startpunkt",          (c, p, t) =>
+            {
+                c.DrawArc(p, 11f, 0f, Mathf.Tau, 32, Outline, 4f);
+                c.DrawArc(p, 11f, 0f, Mathf.Tau, 32, MenuStyle.Accent, 2f);
+            }),
+        };
+
+        public override void _Ready() => MouseFilter = MouseFilterEnum.Ignore;
+
+        public override void _Process(double delta)
+        {
+            _time += (float)delta;
+            QueueRedraw(); // Schmiede und Hort pulsieren wie auf der Karte
+        }
+
+        public override void _Draw()
+        {
+            var font = ThemeDB.FallbackFont;
+            float total = -Gap;
+            var widths = new float[Entries.Length];
+            for (int i = 0; i < Entries.Length; i++)
+            {
+                widths[i] = IconW + font.GetStringSize(Entries[i].Text, HorizontalAlignment.Left, -1, FontSize).X;
+                total += widths[i] + Gap;
+            }
+
+            // Hintergrundleiste wie das Kartenfenster, nur dezenter
+            var bar = new Rect2(Size.X / 2f - total / 2f - 16f, 2f, total + 32f, Size.Y - 4f);
+            DrawRect(bar, new Color(0.02f, 0.07f, 0.10f, 0.75f));
+            DrawRect(bar, new Color(MenuStyle.Accent, 0.35f), false, 1f);
+
+            float x = Size.X / 2f - total / 2f, cy = Size.Y / 2f;
+            float textY = cy + font.GetAscent(FontSize) / 2f - 2f;
+            for (int i = 0; i < Entries.Length; i++)
+            {
+                Entries[i].Draw(this, new Vector2(x + IconW / 2f - 2f, cy), _time);
+                var pos = new Vector2(x + IconW, textY);
+                DrawStringOutline(font, pos, Entries[i].Text, HorizontalAlignment.Left, -1, FontSize, 4, Outline);
+                DrawString(font, pos, Entries[i].Text, HorizontalAlignment.Left, -1, FontSize, new Color(MenuStyle.TextNormal, 0.9f));
+                x += widths[i] + Gap;
+            }
         }
     }
 }

@@ -184,10 +184,73 @@ namespace SurvivorGame.Core
             return refund;
         }
 
+        // ─── Legendäre Waffen ─────────────────────────────────────────────
+
+        /// <summary>Geschmiedete legendäre Waffen (Waffen-IDs, dauerhaft für ihren Charakter).</summary>
+        public HashSet<string> LegendaryWeapons { get; private set; } = new();
+
+        /// <summary>Zuletzt ausgerüstete Waffe je Charakter ("" = keine).</summary>
+        public Dictionary<string, string> EquippedWeapons { get; private set; } = new();
+
+        /// <summary>Dorftruhen: ein gemeinsamer Speicher für Bruchstücke je Welt (Seed).</summary>
+        public Dictionary<int, List<string>> ChestFragments { get; private set; } = new();
+
+        public bool HasWeapon(string weaponId) => weaponId != null && LegendaryWeapons.Contains(weaponId);
+
+        public void UnlockWeapon(string weaponId)
+        {
+            if (string.IsNullOrEmpty(weaponId) || !LegendaryWeapons.Add(weaponId)) return;
+            SaveGame();
+        }
+
+        public string GetEquippedWeapon(string characterId) =>
+            EquippedWeapons.TryGetValue(characterId, out var w) && HasWeapon(w) ? w : null;
+
+        public void SetEquippedWeapon(string characterId, string weaponId)
+        {
+            EquippedWeapons[characterId] = weaponId ?? "";
+            SaveGame();
+        }
+
+        /// <summary>Inhalt der Dorftruhen der aktuellen Welt (Kopie).</summary>
+        public List<string> GetChest() =>
+            ChestFragments.TryGetValue(WorldSeed, out var list) ? new List<string>(list) : new List<string>();
+
+        public bool ChestContains(string fragmentId) =>
+            ChestFragments.TryGetValue(WorldSeed, out var list) && list.Contains(fragmentId);
+
+        /// <summary>Legt ein Bruchstück in die Truhen dieser Welt (zählt sofort, wird gleich gespeichert).</summary>
+        public void ChestAdd(string fragmentId)
+        {
+            if (!ChestFragments.TryGetValue(WorldSeed, out var list)) ChestFragments[WorldSeed] = list = new();
+            if (list.Contains(fragmentId)) return;
+            list.Add(fragmentId);
+            SaveGame();
+        }
+
+        public bool ChestRemove(string fragmentId)
+        {
+            if (!ChestFragments.TryGetValue(WorldSeed, out var list) || !list.Remove(fragmentId)) return false;
+            SaveGame();
+            return true;
+        }
+
         // ─── Speichern / Laden ────────────────────────────────────────────
 
         public void SaveGame()
         {
+            var weaponsRaw = new Godot.Collections.Array();
+            foreach (var w in LegendaryWeapons) weaponsRaw.Add(w);
+            var equippedRaw = new Godot.Collections.Dictionary();
+            foreach (var kv in EquippedWeapons) equippedRaw[kv.Key] = kv.Value;
+            var chestRaw = new Godot.Collections.Dictionary();
+            foreach (var (seed, list) in ChestFragments)
+            {
+                var arr = new Godot.Collections.Array();
+                foreach (var id in list) arr.Add(id);
+                chestRaw[((uint)seed).ToString()] = arr;
+            }
+
             var memoriesRaw = new Godot.Collections.Dictionary();
             foreach (var kv in Memories) memoriesRaw[kv.Key] = kv.Value;
             var treesRaw = new Godot.Collections.Dictionary();
@@ -212,6 +275,9 @@ namespace SurvivorGame.Core
                 ["memories"]           = memoriesRaw,
                 ["skillTrees"]         = treesRaw,
                 ["treeVersion"]        = TreeVersion,
+                ["legendaryWeapons"]   = weaponsRaw,
+                ["equippedWeapons"]    = equippedRaw,
+                ["chests"]             = chestRaw,
             };
 
             using var file = FileAccess.Open(SAVE_PATH, FileAccess.ModeFlags.Write);
@@ -269,6 +335,18 @@ namespace SurvivorGame.Core
             foreach (var kv in GetDict(root, "memories"))
                 if (kv.Value.VariantType is Variant.Type.Int or Variant.Type.Float)
                     Memories[kv.Key.AsString()] = kv.Value.AsInt32();
+            if (root.ContainsKey("legendaryWeapons") && root["legendaryWeapons"].VariantType == Variant.Type.Array)
+                foreach (var w in root["legendaryWeapons"].AsGodotArray()) LegendaryWeapons.Add(w.AsString());
+            foreach (var kv in GetDict(root, "equippedWeapons"))
+                EquippedWeapons[kv.Key.AsString()] = kv.Value.AsString();
+            foreach (var kv in GetDict(root, "chests"))
+            {
+                if (kv.Value.VariantType != Variant.Type.Array || !uint.TryParse(kv.Key.AsString(), out uint seed)) continue;
+                var list = new List<string>();
+                foreach (var id in kv.Value.AsGodotArray()) list.Add(id.AsString());
+                ChestFragments[(int)seed] = list;
+            }
+
             int treeVersion = GetInt(root, "treeVersion");
             if (treeVersion >= TreeVersion)
             {
@@ -318,6 +396,9 @@ namespace SurvivorGame.Core
             WorldSeed             = 0;
             Memories              = new();
             TreeLearned           = new();
+            LegendaryWeapons      = new();
+            EquippedWeapons       = new();
+            ChestFragments        = new();
         }
 
         // ─── Hilfsmethoden ────────────────────────────────────────────────

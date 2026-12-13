@@ -21,3 +21,26 @@ Neu erzeugen:
 ```powershell
 .\Tools\PaletteTools\Convert-Portrait.ps1 -Source Assets/Characters/Death/Morvaine_portrait.jpg -Output Assets/Characters/Death/Morvaine_portrait_pixel.png -Preset Morvaine
 ```
+
+## Sprite (96×96)
+
+Vorlage: `Assets/Characters/Death/Morvaine_draft.png` (KI-Sprite, 67 Farben), im Spiel: `Assets/Characters/Death/Morvaine_sprite.png`.
+Vergleich `06_Sprite_Vergleich.png`, von links: Vorlage, Standard-Abgleich, Robe kräftig (Tod_1–4), **gewählte Fassung**.
+
+- Im reinen Abgleich wird die gedeckte Lavendel-Robe der Vorlage grau (Kühlgrau_2, Neutral_2/3). Auch mit gesperrtem Neutral_3/4 bleibt das so.
+- Deshalb werden die Robenfarben nach Helligkeit fest zugeordnet (`-Map`): dunkel → Tod_1, Mitte → Neutral_2, Falten → Tod_2, Lichter → Tod_3.
+- Die Variante „kräftig“ (Mitte Tod_2, Lichter Tod_3/Tod_4) wirkte zu grell magenta. Eine Variante mit Neutral_4 in den Lichtern ergab graue Streifen.
+- Erlaubt: Neutral_1–2, Kühlgrau_1–3 (Umhang), Wind_1–4 (Gesicht, Hände, Kette), Tod_1–6, Gefahr_1, Erde_1–2 + Tiefbraun_1 (Gürtel). Es werden 15 Farben verwendet. Türkis und Gras sind gesperrt.
+
+```powershell
+.\Tools\PaletteTools\Convert-Sprite.ps1 -Source Assets/Characters/Death/Morvaine_draft.png -Output Assets/Characters/Death/Morvaine_sprite.png -Preset Morvaine
+```
+
+### Animation
+
+`Assets/Characters/Death/Morvaine_sprite_anim.png` (12 Bilder, gleiche Aufteilung wie bei Rusk), Vorschau: `Docs/Animationen/Morvaine_sprite_anim_vorschau.png`.
+Morvaine schwebt und hat keine Beine, deshalb gibt es den Stil `-Schweben`. Beim Stehen hebt und senkt sich die Figur um bis zu 2 px. Beim Laufen gleitet sie mit leichter Vorlage, und der Saum weht nach hinten (unterste Zeile bis 4 px, nach oben linear weniger). Der Treffer ist derselbe wie bei Rusk.
+
+```powershell
+.\Tools\WorldArt\New-SpriteAnim.ps1 -Sprite Assets\Characters\Death\Morvaine_sprite.png -Schweben
+```

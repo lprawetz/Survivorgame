@@ -87,6 +87,16 @@ namespace SurvivorGame.Villages
                 _buildings.Add(b);
                 GameWorld.AddToWorld(this, b);
             }
+
+            // Dorftruhe am Platz: alle Truhen einer Welt teilen sich einen Speicher für Bruchstücke
+            var chest = new VillageBuilding
+            {
+                BuildingKind   = VillageBuilding.Kind.Truhe,
+                Village        = this,
+                GlobalPosition = GlobalPosition + new Vector2(-90, 70),
+            };
+            _buildings.Add(chest);
+            GameWorld.AddToWorld(this, chest);
         }
 
         public override void _ExitTree()

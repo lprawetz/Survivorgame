@@ -21,7 +21,7 @@ namespace SurvivorGame.Characters
             CharacterElement.Earth => "Erde",
             CharacterElement.Water => "Wasser",
             CharacterElement.Wind  => "Wind",
-            CharacterElement.Death => "Tod",
+            CharacterElement.Death => "Seelen",
             _                      => element.ToString()
         };
     }
@@ -50,10 +50,10 @@ namespace SurvivorGame.Characters
         {
             StatAttribute.Intelligence => "Schaden magischer Fähigkeiten, Erfahrung, Sammelradius, Set-Fähigkeit",
             StatAttribute.Strength     => "Schaden physischer Fähigkeiten, Leben, Rückstoß",
-            StatAttribute.Agility      => "Krit-Chance und kürzere Abklingzeiten",
+            StatAttribute.Agility      => "Krit-Chance, kürzere Abklingzeiten und Ausweichchance",
             StatAttribute.Constitution => "Leben, Regeneration und Widerstand",
             StatAttribute.Willpower    => "Fläche und Dauer der Fähigkeiten, Set-Fähigkeit",
-            StatAttribute.Endurance    => "Bewegungsgeschwindigkeit, Ausweichen, Geschosse (je 15 Punkte)",
+            StatAttribute.Endurance    => "Bewegungsgeschwindigkeit, schnelleres Ausweichen (Abklingzeit), Geschosse (je 15 Punkte)",
             _                      => ""
         };
     }
@@ -65,10 +65,10 @@ namespace SurvivorGame.Characters
     {
         public int Intelligence { get; set; }  // Schaden magischer Fähigkeiten
         public int Strength { get; set; }       // Schaden physischer Fähigkeiten
-        public int Agility { get; set; }        // Krit-Chance / Abklingzeiten
+        public int Agility { get; set; }        // Krit-Chance / Abklingzeiten / Ausweichchance
         public int Constitution { get; set; }   // Max HP / HP-Regen / Widerstände
         public int Willpower { get; set; }      // Fläche / Dauer / Set-Fähigkeit
-        public int Endurance { get; set; }      // Bewegungsgeschwindigkeit / Ausweichen / Geschosse
+        public int Endurance { get; set; }      // Bewegungsgeschwindigkeit / Ausweich-Abklingzeit / Geschosse
 
         public CharacterStats Clone() => (CharacterStats)MemberwiseClone();
 
@@ -129,10 +129,13 @@ namespace SurvivorGame.Characters
         /// <summary>Größerer Sammelradius für Materialien (Intelligenz): +1,5 px je Punkt.</summary>
         public float PickupBonus => Intelligence * 1.5f;
 
+        /// <summary>Chance, einem Treffer ganz auszuweichen (Beweglichkeit): 0,3 % je Punkt, höchstens 20 %.</summary>
+        public float DodgeChance => Mathf.Min(0.20f, Agility * 0.003f);
+
         // ─── Ausdauer ───
 
-        /// <summary>Chance, einem Treffer ganz auszuweichen (Ausdauer): 0,5 % je Punkt, höchstens 20 %.</summary>
-        public float DodgeChance => Mathf.Min(0.20f, Endurance * 0.005f);
+        /// <summary>Teiler der Ausweich-Abklingzeit (Ausdauer): 3 % je Punkt, höchstens doppelt so schnell.</summary>
+        public float DodgeCooldownDivisor => Mathf.Min(2f, 1f + Endurance * 0.03f);
 
         public const int PointsPerProjectile = 15;
         public const int MaxExtraProjectiles = 2;
@@ -151,12 +154,14 @@ namespace SurvivorGame.Characters
         public string CharacterId;
         public int    VariantIndex; // 0–3
         public int    PlayerIndex;  // Slot 0–3 (P1–P4)
+        public string WeaponId;     // ausgerüstete legendäre Waffe (null = keine)
 
-        public PlayerSelection(string id, int variant, int playerIndex)
+        public PlayerSelection(string id, int variant, int playerIndex, string weaponId = null)
         {
             CharacterId  = id;
             VariantIndex = variant;
             PlayerIndex  = playerIndex;
+            WeaponId     = weaponId;
         }
     }
 
@@ -338,7 +343,7 @@ namespace SurvivorGame.Characters
                         Endurance    = 8
                     },
                     portraitPath: "res://Assets/Characters/Wind/Vehyr_portrait_pixel.png",
-                    spritePath:   "res://Assets/Characters/Wind/Vehyr_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Wind/Vehyr_sprite.png",
                     variantNames: new[] { "Vehyr", "Caelan", "Aeron", "Ilyr" },
                     attributeWeights: new[]
                     {
@@ -365,7 +370,7 @@ namespace SurvivorGame.Characters
                         Endurance    = 3
                     },
                     portraitPath: "res://Assets/Characters/Death/Morvaine_portrait_pixel.png",
-                    spritePath:   "res://Assets/Characters/Death/Morvaine_sketch.svg",
+                    spritePath:   "res://Assets/Characters/Death/Morvaine_sprite.png",
                     variantNames: new[] { "Morvaine", "Varkh", "Nyxar", "Drenhal" },
                     attributeWeights: new[]
                     {

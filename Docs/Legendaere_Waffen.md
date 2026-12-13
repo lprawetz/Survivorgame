@@ -1,6 +1,6 @@
 # Legendäre Waffen
 
-Stand 2026-12-12 · **Entwurf, noch nicht im Spiel.** Icons: `Assets/UI/Items/Legendary/`.
+Stand 2026-12-12 · **Im Spiel** (Code: `Scripts/Legendary/`, Varianten: `Scripts/Abilities/Characters/LegendaryStarters.cs`). Icons: `Assets/UI/Items/Legendary/`.
 Vorschau: `Docs/Legendaere_Waffen_Vorschau.png` (pro Zeile: Waffe, dann die Bruchstücke 1–3).
 Die Icons erzeugt `Tools/gen_legendary_icons.js`. Sie sind 32×32 groß, nutzen nur Palette B ohne Dithering, haben den Umriss Neutral_1 und Licht von oben links. Die Bruchkante der Bruchstücke glimmt in der Akzentfarbe der Waffe.
 
@@ -18,10 +18,13 @@ Die Icons erzeugt `Tools/gen_legendary_icons.js`. Sie sind 32×32 groß, nutzen 
 
 | Quelle | Chance |
 |---|---|
-| Grab eines bereits befreiten Helden | 1 Bruchstück sicher, bevorzugt von der Waffe dieses Helden |
-| Legendärer Gegner | 12 % auf eines seiner „Leib-Bruchstücke“, dazu 3 % auf ein beliebiges fehlendes |
+| Grab eines bereits befreiten Helden | Statt eines gefangenen Helden ruft manchmal das Grab eines befreiten (20 %, sind alle frei: 40 %). Es enthält sicher das Griff-Bruchstück seiner Waffe. |
+| Legendärer Gegner | 20 % auf sein „Leib-Bruchstück“, sonst 5 % auf ein beliebiges fehlendes |
 | Gewitterschwinge (Boss) | 6 % auf ein beliebiges fehlendes |
 | Champions | 0,3 % auf ein beliebiges fehlendes |
+| Schatz-Caches | 1,5 % auf ein beliebiges fehlendes |
+
+Neu schmieden kostet 500 Gold (zahlt der Spieler an der Esse). Alle drei Bruchstücke müssen dafür im Rucksack liegen. Legendäre Gegner kehren 4 geschaffte Runden nach ihrer Niederlage zurück.
 
 Es fallen nur Bruchstücke, die dem Spieler noch fehlen. Das gilt gezählt über Rucksack, Truhe und bereits geschmiedete Waffen.
 

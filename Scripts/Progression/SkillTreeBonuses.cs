@@ -45,6 +45,19 @@ namespace SurvivorGame.Progression
         public static StatAttribute MainAttribute(string characterId) =>
             characterId is "Rusk" or "Vehyr" ? StatAttribute.Strength : StatAttribute.Intelligence;
 
+        /// <summary>Kopie mit zusätzlichen Boni (z. B. einer legendären Waffe).</summary>
+        public SkillTreeBonuses With(IEnumerable<(string Key, float Value)> extra)
+        {
+            var b = new SkillTreeBonuses();
+            foreach (var (k, v) in _values) b._values[k] = v;
+            foreach (var (k, v) in extra)
+            {
+                b._values.TryGetValue(k, out float had);
+                b._values[k] = had + v;
+            }
+            return b;
+        }
+
         public float Get(string key) => _values.TryGetValue(key, out float v) ? v : 0f;
         public bool  Has(string key) => Get(key) > 0f;
         public bool  IsEmpty => _values.Count == 0;

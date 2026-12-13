@@ -15,6 +15,8 @@ namespace SurvivorGame.Core
         public static double Master { get; set; } = 1.0;
         public static double Music  { get; set; } = 1.0;
         public static double Sfx    { get; set; } = 1.0;
+        /// <summary>Alles stumm (Master-Bus), die Lautstärken bleiben dabei erhalten.</summary>
+        public static bool   Muted  { get; set; }
 
         public static void LoadAndApply()
         {
@@ -24,6 +26,7 @@ namespace SurvivorGame.Core
                 Master = (double)cfg.GetValue("audio", "master", 1.0);
                 Music  = (double)cfg.GetValue("audio", "music",  1.0);
                 Sfx    = (double)cfg.GetValue("audio", "sfx",    1.0);
+                Muted  = (bool)cfg.GetValue("audio", "muted", false);
             }
             ApplyAll();
         }
@@ -35,6 +38,7 @@ namespace SurvivorGame.Core
             cfg.SetValue("audio", "master", Master);
             cfg.SetValue("audio", "music",  Music);
             cfg.SetValue("audio", "sfx",    Sfx);
+            cfg.SetValue("audio", "muted",  Muted);
             cfg.Save(SettingsPath);
         }
 
@@ -43,6 +47,13 @@ namespace SurvivorGame.Core
             Apply("Master", Master);
             Apply("Music",  Music);
             Apply("SFX",    Sfx);
+            ApplyMute();
+        }
+
+        public static void ApplyMute()
+        {
+            int idx = AudioServer.GetBusIndex("Master");
+            if (idx >= 0) AudioServer.SetBusMute(idx, Muted);
         }
 
         public static void Apply(string busName, double linearValue)

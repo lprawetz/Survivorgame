@@ -6,7 +6,7 @@ using System.IO;
 
 // Stilprobe: Wiese von schräg oben mit Bäumen, Büschen, Felsen und Schlagschatten.
 // Alles wird in OKLab gemalt und erst am Ende auf die Spielpalette umgerechnet. Licht von oben links.
-public static class SceneGen
+public static partial class SceneGen
 {
     // ================= Farbe =================
     static double Lin(double c) { return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
@@ -469,6 +469,7 @@ public static class SceneGen
         List<Seg> wood = new List<Seg>(); List<Clump2> cl = new List<Clump2>();
         Action<double, double, int, double> addClump = (x, y, depth, frontP) =>
         {
+            if (NoLeaves) return;   // toter Baum: nur Äste
             double rx = (11 + rnd.NextDouble() * 8) * u * (depth == 0 ? 1.0 : 1.2) * (bush ? 1.6 : 1);
             double z = rnd.NextDouble() < frontP ? 0.55 + rnd.NextDouble() * 0.45 : rnd.NextDouble() * 0.45;
             cl.Add(new Clump2 { X = x, Y = y, RX = rx, RY = rx * (0.62 + rnd.NextDouble() * 0.15), Z = z });
@@ -651,7 +652,7 @@ public static class SceneGen
                 {
                     double s = wShade[i];
                     if (closed[i]) s = s * 0.5; else if (y < cmaxY + 6 * u) s = s * 0.75;      // im Kronenschatten
-                    sp.Lab[i] = Ramp(BarkRamp, Clamp01(s));
+                    sp.Lab[i] = Ramp(BarkOverride ?? BarkRamp, Clamp01(s));
                 }
                 else if (closed[i] && Enclosed(leafM, W, H, x, y, (int)(14 * u)))
                     sp.Lab[i] = new[] { pal["Gras_1"][0] - 0.03, pal["Gras_1"][1] * 0.8, pal["Gras_1"][2] * 0.8 };
@@ -764,10 +765,14 @@ public static class SceneGen
                 s += (Fbm((fx * Math.Cos(ra) + hit * Math.Sin(ra)) * 0.07, (-fx * Math.Sin(ra) + hit * Math.Cos(ra) - hh) * 0.40, 89 + seed, 3) - 0.5) * 0.16;
                 s += (Fbm(fx * 0.12, (hit - hh) * 0.12, 82 + seed, 2) - 0.5) * 0.05;
 
-                double[] col = Ramp(RockRamp, Clamp01(s));
+                double[] col = Ramp(RockOverride ?? RockRamp, Clamp01(s));
                 if (s > 0.72) col = Mix(col, pal["Erde_5"], 0.25 * SStep(0.72, 0.95, s));      // warmes Licht
                 else if (s < 0.40) col = Mix(col, pal["Kuehlgrau_3"], 0.25 * SStep(0.40, 0.15, s));  // kühler Schatten
-                if (nz / nl > 0.85 && Fbm(fx * 0.08, hit * 0.08, 86 + seed, 3) > 0.62)
+                if (Cracks != null && Math.Abs(Fbm(fx * 0.05, hit * 0.05, 91 + seed, 3) - 0.5) < 0.018 && ny / nl > -0.2)
+                    col = Ramp(Cracks, Clamp01(0.5 + (Fbm(fx * 0.2, hit * 0.2, 92, 2) - 0.5) * 2));
+                else if (TopRamp != null && nz / nl > 0.80 && Fbm(fx * 0.08, hit * 0.08, 86 + seed, 3) > TopAmount)
+                    col = Ramp(TopRamp, Clamp01(s));
+                else if (TopRamp == null && !NoMoss && nz / nl > 0.85 && Fbm(fx * 0.08, hit * 0.08, 86 + seed, 3) > 0.62)
                     col = Ramp(new[] { "Gras_3", "Gras_4", "Gras_5", "Gras_6" }, Clamp01(s - 0.1));
                 sp.Lab[i] = col; hitH[i] = hh; hitF[i] = hit;
             }
@@ -780,12 +785,12 @@ public static class SceneGen
         {
             int bottom = -1;
             for (int y = 0; y < H; y++) if (sp.Lab[y * W + x] != null) bottom = y;
-            if (bottom < 0 || Hash(x, 7, 87 + seed) > 0.35) continue;
+            if (NoBlades || bottom < 0 || Hash(x, 7, 87 + seed) > 0.35) continue;
             int len = 2 + (int)(Hash(x, 8, 88 + seed) * 4);
             for (int k = 0; k < len; k++)
             {
                 int y = bottom + 1 - k; if (y < 0 || y >= H) continue;
-                int i = y * W + x; sp.Lab[i] = Ramp(GroundRamp, 0.25 + 0.45 * k / (double)len); sp.Outline[i] = false;
+                int i = y * W + x; sp.Lab[i] = Ramp(BladeRamp ?? GroundRamp, 0.25 + 0.45 * k / (double)len); sp.Outline[i] = false;
             }
         }
         BuildShadow(sp, pts, 1, 2);
@@ -983,7 +988,7 @@ public static class SceneGen
         usage = new Dictionary<string, int>();
         Bitmap bmp = new Bitmap(SW, SH, PixelFormat.Format24bppRgb);
         double[][] err = new double[SW * SH][];
-        List<string> cand = new List<string>(); foreach (string n in palNames) if (!n.StartsWith("Tuerkis") && !n.StartsWith("Gefahr")) cand.Add(n);
+        List<string> cand = new List<string>(); foreach (string n in palNames) if ((AllowTuerkis || !n.StartsWith("Tuerkis")) && !n.StartsWith("Gefahr")) cand.Add(n);
         for (int y = 0; y < SH; y++)
         {
             bool rev = (y & 1) == 1;
@@ -1009,7 +1014,7 @@ public static class SceneGen
     public static Bitmap SpriteToBitmap(Sprite s)
     {
         Bitmap bmp = new Bitmap(s.W, s.H, PixelFormat.Format32bppArgb);
-        List<string> cand = new List<string>(); foreach (string n in palNames) if (!n.StartsWith("Tuerkis") && !n.StartsWith("Gefahr")) cand.Add(n);
+        List<string> cand = new List<string>(); foreach (string n in palNames) if ((AllowTuerkis || !n.StartsWith("Tuerkis")) && !n.StartsWith("Gefahr")) cand.Add(n);
         for (int y = 0; y < s.H; y++)
             for (int x = 0; x < s.W; x++)
             {
