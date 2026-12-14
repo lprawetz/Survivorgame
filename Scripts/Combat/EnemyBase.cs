@@ -689,10 +689,12 @@ namespace SurvivorGame.Combat
             int xp = IsDoomed ? Mathf.RoundToInt(ExperienceReward * 1.5f) : ExperienceReward;
             int gold = GoldReward;
             // Nicht jeder normale Gegner trägt Gold (Champions und Bosse immer) – sonst explodiert das Gold
-            if (!IsElite && !IsBoss && GD.Randf() >= GoldDropChance) gold = 0;
+            if (!IsElite && !IsBoss && GoldCarrier == 0 && GD.Randf() >= GoldDropChance) gold = 0;
+            // Goldträger: ein Vielfaches – macht den Goldzuwachs einer Runde sprunghafter
+            if (GoldCarrier > 0) gold = Mathf.Max(1, gold) * GoldCarrierMultiplier(GoldCarrier);
             if (Summoned) gold = 0; // Beschworene tragen nichts
-            // Kein Farmen aus der Ruhezone heraus
-            if (LastHitBy != null && IsInstanceValid(LastHitBy) && Villages.Village.IsInside(LastHitBy.GlobalPosition))
+            // Rast (alle Spieler im Dorf): keine Belohnung – Kills aus dem Dorf heraus zählen sonst normal
+            if (Villages.Village.AllPlayersInside)
             { xp = 0; gold = 0; }
             // Intelligenz des Spielers mit dem letzten Treffer: mehr Erfahrung (zufällig gerundet)
             else if (xp > 0 && LastHitBy != null && IsInstanceValid(LastHitBy) && LastHitBy.Stats.XpBonus > 0f)
@@ -724,7 +726,7 @@ namespace SurvivorGame.Combat
             _coopHpFactor  = coopHp;
             if (IsBoss) return; // Boss-Belohnung bleibt wie in der Szene festgelegt
 
-            MovementSpeed *= 1f + lvl * 0.05f;
+            // Tempo bleibt über die ganze Runde gleich (früher +5 % je Stufe: ab ~15 min kaum noch auszuweichen)
             ContactDamage *= 1f + lvl * 0.08f + lvl * lvl * 0.0015f;
             UpdateRewards();
         }
@@ -744,6 +746,24 @@ namespace SurvivorGame.Combat
             Scale         *= scaleMul;
             if (tint is Color t) Tint = t;
             UpdateRewards();
+        }
+
+        /// <summary>Goldträger-Stufe: 0 = normal, 1 = Goldträger, 2 = reicher Goldträger, 3 = Schatzträger.</summary>
+        public int GoldCarrier { get; private set; }
+
+        /// <summary>Gold-Vielfaches je Goldträger-Stufe (der Wurf bestimmt, wie reich er ist).</summary>
+        public static int GoldCarrierMultiplier(int tier) => tier switch { 1 => 6, 2 => 12, 3 => 30, _ => 1 };
+
+        /// <summary>
+        /// Macht den Gegner zum Goldträger (vor ApplyScaling aufrufen): goldener Schimmer, etwas zäher und
+        /// flinker, lässt immer Gold fallen – meist ×6, manchmal ×12, selten ×30 (<paramref name="roll"/> 0–1).
+        /// </summary>
+        public void MakeGoldCarrier(float roll)
+        {
+            if (IsElite || IsBoss || Summoned || GoldCarrier > 0) return;
+            GoldCarrier = roll < 0.05f ? 3 : roll < 0.3f ? 2 : 1;
+            ApplyModifiers(hpMul: 1.5f + 0.5f * GoldCarrier, speedMul: 1.15f, scaleMul: 1f + 0.06f * GoldCarrier,
+                           tint: Tint.Lerp(new Color(1f, 0.8f, 0.2f), 0.35f));
         }
 
         /// <summary>Macht den Gegner zum Champion (vor ApplyScaling aufrufen).</summary>
@@ -795,6 +815,30 @@ namespace SurvivorGame.Combat
                 DrawCircle(Vector2.Zero, 20f, new Color(1f, 0.8f, 0.2f, 0.35f));
                 DrawArc(Vector2.Zero, 20f, 0f, Mathf.Tau, 32, new Color(1f, 0.85f, 0.3f, 0.95f), 2f);
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+            }
+            else if (GoldCarrier > 0)
+            {
+                // Goldträger: schwacher Goldschein am Boden und funkelnde Münzen um den Körper (je Stufe mehr)
+                DrawSetTransform(new Vector2(0, 18), 0f, new Vector2(1f, 0.45f));
+                DrawCircle(Vector2.Zero, 16f, new Color(1f, 0.8f, 0.2f, 0.18f + 0.06f * GoldCarrier));
+                DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+                float t = Time.GetTicksMsec() / 1000f;
+                int coins = 1 + GoldCarrier;
+                for (int i = 0; i < coins; i++)
+                {
+                    float a = t * 1.6f + Mathf.Tau * i / coins;
+                    var p = new Vector2(Mathf.Cos(a) * 15f, -6f + Mathf.Sin(a) * 5f);
+                    DrawCircle(p, 2.6f, new Color("E7A203"));
+                    DrawCircle(p + new Vector2(-0.6f, -0.6f), 1.3f, new Color("FFEC95"));
+                }
+                // kurzes Funkeln
+                if (Mathf.PosMod(t * 2.3f + GetInstanceId() % 7, 3f) < 0.6f)
+                {
+                    var s = new Vector2(Mathf.Sin(t * 5f) * 8f, -SpriteTop * 0.6f);
+                    var c = new Color("FFEC95");
+                    DrawLine(s + new Vector2(-4, 0), s + new Vector2(4, 0), c, 1.2f);
+                    DrawLine(s + new Vector2(0, -4), s + new Vector2(0, 4), c, 1.2f);
+                }
             }
 
             // Kleine Statusanzeige über dem Gegner: Brand-Stapel, nass, verdammt

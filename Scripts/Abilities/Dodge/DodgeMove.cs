@@ -10,7 +10,7 @@ namespace SurvivorGame.Abilities
     ///   Rusk      – Steinhaut: erstarrt zu Stein (unverwundbar, aber reglos), stößt nahe Gegner weg
     ///   Thalira   – Wellengleiten: gleitet als Welle, wer berührt wird, ist nass und verlangsamt
     ///   Vehyr     – Windschritt: weiter, sehr schneller Sprung mit kurzer Abklingzeit
-    ///   Morvaine  – Schattenschritt: wird zum Schatten (unverwundbar, schneller) und zieht weiter
+    ///   Morvaine  – Schattenschritt: wird zum Schatten (unverwundbar, kurzer starker Tempo-Schub) und zieht weiter
     /// Die Abklingzeit sinkt mit Ausdauer (3 % je Punkt, höchstens halbiert).
     /// Unter der Figur zeigt ein kleiner Bogen, wie lange es noch dauert.
     /// </summary>
@@ -26,7 +26,7 @@ namespace SurvivorGame.Abilities
             "Rusk"      => new("Steinhaut",        "Erstarrt kurz zu Stein: unverwundbar, aber reglos. Nahe Gegner werden weggestoßen.", 10f),
             "Thalira"   => new("Wellengleiten",    "Gleitet als Welle ein Stück weit. Berührte Gegner werden nass und langsamer.", 7f),
             "Vehyr"     => new("Windschritt",      "Ein weiter, blitzschneller Sprung mit dem Wind.", 4f),
-            "Morvaine"  => new("Schattenschritt",  "Wird für einen Moment zum Schatten: unverwundbar und schneller.", 8f),
+            "Morvaine"  => new("Schattenschritt",  "Wird für einen Moment zum Schatten: unverwundbar und kurz sehr schnell – ideal zum Neupositionieren.", 8f),
             _           => new("Ausweichrolle",    "Eine kurze Rolle in Laufrichtung.", 6f),
         };
 
@@ -72,6 +72,7 @@ namespace SurvivorGame.Abilities
             {
                 _shadowTime -= dt;
                 if (_shadowTime <= 0f || Caster.IsDead) EndShadow();
+                else SetShadowBonus(ShadowSpeed(_shadowTime));
             }
             if (_waveTime > 0f)
             {
@@ -127,9 +128,9 @@ namespace SurvivorGame.Abilities
                         ElementFx.Trail(Caster, from + dir * i * 30f, dir, DamageElement.Wind, 10f);
                     break;
                 case "Morvaine":
-                    _shadowTime = 0.8f;
-                    _shadowBonus = 0.6f;
-                    Caster.ApplyStatModifier(moveSpeedPercent: _shadowBonus);
+                    // Schub zum Neupositionieren: anfangs dreifaches Tempo, das bis zum Ende abflaut
+                    _shadowTime = ShadowDuration;
+                    SetShadowBonus(ShadowSpeed(_shadowTime));
                     Caster.GrantInvulnerability(0.8f);
                     Caster.SetDodgeTint(new Color(0.35f, 0.25f, 0.45f, 0.55f));
                     ElementFx.Dissolve(Caster, from, DamageElement.Death, 24f, 14, 50f);
@@ -189,6 +190,21 @@ namespace SurvivorGame.Abilities
             _stoneTime = 0f;
             Caster.SetDodgeTint(null);
             ElementFx.Dissolve(Caster, Caster.GlobalPosition, DamageElement.Earth, 16f, 8, 40f);
+        }
+
+        private const float ShadowDuration = 0.8f;
+        private const float ShadowSpeedStart = 2.0f; // +200 % Lauftempo direkt nach dem Auslösen …
+        private const float ShadowSpeedEnd   = 0.5f; // … abflauend auf +50 % am Ende
+
+        private static float ShadowSpeed(float timeLeft) =>
+            Mathf.Lerp(ShadowSpeedEnd, ShadowSpeedStart, Mathf.Clamp(timeLeft / ShadowDuration, 0f, 1f));
+
+        /// <summary>Tempo-Bonus des Schattenschritts auf einen neuen Wert setzen (nur die Differenz anwenden).</summary>
+        private void SetShadowBonus(float bonus)
+        {
+            if (Mathf.IsEqualApprox(bonus, _shadowBonus)) return;
+            Caster.ApplyStatModifier(moveSpeedPercent: bonus - _shadowBonus);
+            _shadowBonus = bonus;
         }
 
         private void EndShadow()

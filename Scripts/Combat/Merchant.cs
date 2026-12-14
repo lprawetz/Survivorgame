@@ -13,7 +13,7 @@ namespace SurvivorGame.Combat
     /// SZENEN-AUFBAU (Merchant.tscn):
     ///   Area2D  [Script]   Layer "interactable" (5), Maske "player_body" (1)
     ///     CollisionShape2D (Interaktionsradius)
-    /// Die Darstellung wird gezeichnet (Platzhalter bis es ein Händler-Sprite gibt).
+    /// Dargestellt wird ein Lager passend zur Umgebung (MerchantCamp); fehlt dessen Grafik, ein gezeichnetes Zelt.
     /// </summary>
     public partial class Merchant : Area2D
     {
@@ -32,6 +32,7 @@ namespace SurvivorGame.Combat
         private float _age;
         private bool  _leaving;
         private VisibleOnScreenNotifier2D _onScreen;
+        private MerchantCamp _camp;
 
         private static readonly string[] Cultures =
             { "Berg/Erde", "Wasser", "Wind", "Tod", "Feuer", "Überregional" };
@@ -61,17 +62,33 @@ namespace SurvivorGame.Combat
             BodyEntered += OnBodyEntered;
             BodyExited  += OnBodyExited;
 
-            // Umfasst Zelt und Beschriftungen (Name unten, Hinweis oben)
-            _onScreen = new VisibleOnScreenNotifier2D { Rect = new Rect2(-80, -70, 160, 120) };
+            // Lager passend zur Umgebung (sonst das gezeichnete Zelt aus _Draw)
+            if (MerchantCamp.Available)
+            {
+                var map = GameWorld.Instance?.Map;
+                var biome = map != null ? map.GetBiomeAt(GlobalPosition) : BiomeType.Meadow;
+                YSortEnabled = true;   // Teile des Lagers sortieren sich mit Figuren und Welt
+                _camp = new MerchantCamp
+                {
+                    Name  = "Camp",
+                    Style = MerchantCamp.StyleFor(biome),
+                    Seed  = (uint)(Mathf.FloorToInt(GlobalPosition.X) * 73856093 ^ Mathf.FloorToInt(GlobalPosition.Y) * 19349663),
+                };
+                AddChild(_camp);
+            }
+
+            // Umfasst Lager bzw. Zelt und Beschriftungen (Name unten, Hinweis oben)
+            _onScreen = new VisibleOnScreenNotifier2D { Rect = _camp != null ? MerchantCamp.Bounds : new Rect2(-80, -70, 160, 120) };
             AddChild(_onScreen);
 
             _prompt = new Label
             {
                 Text                = "[Aktiv-Taste] Handeln",
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Position            = new Vector2(-80, -70),
+                Position            = new Vector2(-80, _camp != null ? -118 : -70),
                 Size                = new Vector2(160, 20),
                 Visible             = false,
+                ZIndex              = 10,
             };
             _prompt.AddThemeFontSizeOverride("font_size", 12);
             _prompt.AddThemeConstantOverride("outline_size", 4);
@@ -83,8 +100,9 @@ namespace SurvivorGame.Combat
             {
                 Text                = $"Händler ({CultureName})",
                 HorizontalAlignment = HorizontalAlignment.Center,
-                Position            = new Vector2(-80, 30),
+                Position            = new Vector2(-80, _camp != null ? 40 : 30),
                 Size                = new Vector2(160, 20),
+                ZIndex              = 10,
             };
             nameLabel.AddThemeFontSizeOverride("font_size", 11);
             nameLabel.AddThemeConstantOverride("outline_size", 4);
@@ -134,6 +152,7 @@ namespace SurvivorGame.Combat
             if (!_playersInRange.Contains(p)) _playersInRange.Add(p);
             p.NearbyMerchant = this;
             _prompt.Visible  = true;
+            _camp?.Greet();
         }
 
         private void OnBodyExited(Node2D body)
@@ -146,7 +165,8 @@ namespace SurvivorGame.Combat
 
         public override void _Draw()
         {
-            // Einfaches Händlerzelt als Platzhalter
+            if (_camp != null) return;
+            // Einfaches Händlerzelt, falls die Lager-Grafik fehlt
             DrawColoredPolygon(new[] { new Vector2(-28, 18), new Vector2(0, -30), new Vector2(28, 18) },
                 new Color(0.75f, 0.35f, 0.2f));
             DrawColoredPolygon(new[] { new Vector2(-8, 18), new Vector2(0, -2), new Vector2(8, 18) },

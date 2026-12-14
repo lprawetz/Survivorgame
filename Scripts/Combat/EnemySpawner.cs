@@ -68,6 +68,10 @@ namespace SurvivorGame.Combat
 
         // Materialien: seltene Chance je normalem Gegner; Champions 1, der Boss je Sorte 1
         [Export] public float MaterialDropChance         { get; set; } = 0.008f; // vorher 0,04 – ergab über 1000 Material pro Runde
+        /// <summary>Anteil der Material-Drops, die aus einem anderen Gebiet stammen (statt dem Biom-Material).</summary>
+        [Export] public float ForeignMaterialChance      { get; set; } = 0.2f;
+        /// <summary>Chance, dass ein normaler Gegner als Goldträger erscheint (deutlich mehr Gold, siehe EnemyBase.MakeGoldCarrier).</summary>
+        [Export] public float GoldCarrierChance          { get; set; } = 0.025f;
         [Export] public int   MaxMaterialDrops           { get; set; } = 80;
 
         [Signal] public delegate void DropCollectedEventHandler(int experience, int gold);
@@ -145,6 +149,14 @@ namespace SurvivorGame.Combat
 
             // Spieler werden erst nach diesem _Ready gespawnt → Intervall danach berechnen
             CallDeferred(MethodName.UpdateSpawnInterval);
+        }
+
+        /// <summary>Rast im Dorf (alle Spieler drinnen): Rundenzeit, Schwierigkeit und alle Spawns stehen still.</summary>
+        public override void _Process(double delta)
+        {
+            bool rest = Villages.Village.AllPlayersInside;
+            foreach (var t in new[] { _spawnTimer, _difficultyTimer, _bossTimer, _swarmTimer, _squadTimer, _waveTimer })
+                if (t != null && IsInstanceValid(t) && t.Paused != rest) t.Paused = rest;
         }
 
         public override void _ExitTree()
@@ -331,8 +343,7 @@ namespace SurvivorGame.Combat
         private void OnAnyEnemyKilled(EnemyBase e)
         {
             if (!IsInstanceValid(e) || e.Summoned) return; // Beschworene tragen keine Beute
-            if (e.LastHitBy != null && IsInstanceValid(e.LastHitBy)
-                && Villages.Village.IsInside(e.LastHitBy.GlobalPosition)) return; // kein Farmen aus dem Dorf
+            if (Villages.Village.AllPlayersInside) return; // Rast im Dorf: keine Beute (sonst zählen auch Kills aus dem Dorf)
             // Skilltree „Sammler“: der beste Wert der Gruppe zählt (Material geht an alle)
             float matBonus = 0f;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
@@ -348,11 +359,26 @@ namespace SurvivorGame.Combat
                                        : Equipment.MaterialType.Erz;
             for (int i = 0; i < drops; i++)
             {
-                // Der Boss lässt alle Sorten fallen, Champions das Material ihres Bioms
-                var type = e.IsBoss ? Equipment.MaterialCatalog.Base[i % Equipment.MaterialCatalog.BaseCount] : material;
+                // Der Boss lässt alle Sorten fallen, die anderen meist das Material ihres Bioms –
+                // seltener eins aus einem anderen Gebiet (ForeignMaterialChance)
+                var type = e.IsBoss ? Equipment.MaterialCatalog.Base[i % Equipment.MaterialCatalog.BaseCount]
+                         : _rng.Randf() < ForeignMaterialChance ? ForeignMaterial(material) : material;
                 var drop = new MaterialDrop { Kind = type, Amount = 1, GlobalPosition = e.GlobalPosition };
                 CallDeferred(MethodName.AddDrop, drop);
             }
+        }
+
+        /// <summary>Zufälliges Grundmaterial aus einem anderen Gebiet als <paramref name="local"/>.</summary>
+        private Equipment.MaterialType ForeignMaterial(Equipment.MaterialType local)
+        {
+            var all = Equipment.MaterialCatalog.Base;
+            int n = Equipment.MaterialCatalog.BaseCount;
+            for (int tries = 0; tries < 8; tries++)
+            {
+                var m = all[_rng.RandiRange(0, n - 1)];
+                if (m != local) return m;
+            }
+            return local;
         }
 
         private void AddDrop(MaterialDrop drop) => GameWorld.AddToWorld(this, drop);
@@ -419,6 +445,7 @@ namespace SurvivorGame.Combat
             enemy.Hunting = hunting;
             float eliteChance = Mathf.Min(EliteMaxChance, EliteBaseChance + EliteChancePerLevel * _difficultyLevel);
             if (allowElite && _rng.Randf() < eliteChance) enemy.MakeElite();
+            else if (!enemy.IsSupport && !BossFightActive && _rng.Randf() < GoldCarrierChance) enemy.MakeGoldCarrier(_rng.Randf());
             enemy.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
             enemy.EnemyDied += OnEnemyDied;
             GameWorld.AddToWorld(this, enemy);

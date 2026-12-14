@@ -51,26 +51,28 @@ namespace SurvivorGame.UI.Menus
 
             var title = new Label
             {
-                Text = "Startpunkt wählen",
+                Text = "Welt und Startpunkt wählen",
                 HorizontalAlignment = HorizontalAlignment.Center,
                 AnchorRight = 1f, OffsetTop = 14f, OffsetBottom = 56f,
             };
             MenuStyle.StyleTitle(title, 30);
             AddChild(title);
 
-            var seed = new Label
+            _seedLabel = new Label
             {
-                Text = $"Welt {_atlas.Seed}  ·  {_atlas.Villages.Count} Dörfer  ·  {_atlas.Forges.Count} Legendäre Schmieden  ·  {_atlas.Lairs.Count} Horte entdeckt",
                 HorizontalAlignment = HorizontalAlignment.Center,
                 AnchorRight = 1f, OffsetTop = 54f, OffsetBottom = 74f,
             };
-            MenuStyle.StyleOutlined(seed, 12, new Color(MenuStyle.TextNormal, 0.7f));
-            AddChild(seed);
+            MenuStyle.StyleOutlined(_seedLabel, 12, new Color(MenuStyle.TextNormal, 0.7f));
+            AddChild(_seedLabel);
+            UpdateSeedLabel();
+
+            BuildWorldPanel();
 
             var frame = new Panel
             {
                 AnchorRight = 1f, AnchorBottom = 1f,
-                OffsetLeft = 40f, OffsetRight = -40f, OffsetTop = 82f, OffsetBottom = -146f,
+                OffsetLeft = MapLeft, OffsetRight = -40f, OffsetTop = 82f, OffsetBottom = -146f,
                 MouseFilter = MouseFilterEnum.Ignore,
             };
             frame.AddThemeStyleboxOverride("panel", MenuStyle.WindowBox());
@@ -79,7 +81,7 @@ namespace SurvivorGame.UI.Menus
             _view = new SpawnMapView
             {
                 AnchorRight = 1f, AnchorBottom = 1f,
-                OffsetLeft = 46f, OffsetRight = -46f, OffsetTop = 88f, OffsetBottom = -152f,
+                OffsetLeft = MapLeft + 6f, OffsetRight = -46f, OffsetTop = 88f, OffsetBottom = -152f,
                 Atlas = _atlas, Options = _options,
             };
             _view.OptionClicked += i => { if (i == _selected && !_view.Flight) StartRun(); else { SetFlight(false, snap: false); Select(i); } };
@@ -123,12 +125,176 @@ namespace SurvivorGame.UI.Menus
         /// <summary>Zuletzt gewählter Startpunkt (innerhalb einer Spielsitzung).</summary>
         private static int _lastSelected;
 
+        // ─── Weltwahl (linke Spalte) ──────────────────────────────────────
+        // Gespeicherte Welten (WorldList) zum Auswählen, darunter „Neue Welt“: Seed eintippen oder
+        // zufällig. Die Karte rechts zeigt immer die gewählte Welt. Gamepad/Tastatur: X / R wechselt
+        // in die Liste, ▲▼ wählt, A / Enter übernimmt, B / Esc zurück zur Karte.
+
+        private const float WorldPanelWidth = 250f;
+        private const float MapLeft = 40f + WorldPanelWidth + 12f;
+
+        private Label         _seedLabel;
+        private VBoxContainer _worldBox;
+        private LineEdit      _seedEdit;
+        private readonly List<WorldList.Entry> _worlds = new();
+        private readonly List<Button>          _worldButtons = new(); // Welten + „Neue Zufallswelt“
+        private bool _worldMode;
+        private int  _worldCursor;
+
+        private int CurrentSeed => GetNodeOrNull<SaveSystem>("/root/SaveSystem")?.WorldSeed ?? _atlas.Seed;
+
+        private void UpdateSeedLabel()
+        {
+            string name = _worlds.Find(w => w.Seed == _atlas.Seed)?.Label ?? _atlas.Seed.ToString();
+            _seedLabel.Text = $"Welt „{name}“  ·  {_atlas.Villages.Count} Dörfer  ·  {_atlas.Forges.Count} Legendäre Schmieden  ·  {_atlas.Lairs.Count} Horte entdeckt";
+        }
+
+        private void BuildWorldPanel()
+        {
+            var panel = new PanelContainer
+            {
+                AnchorBottom = 1f,
+                OffsetLeft = 40f, OffsetRight = 40f + WorldPanelWidth, OffsetTop = 82f, OffsetBottom = -146f,
+            };
+            panel.AddThemeStyleboxOverride("panel", MenuStyle.WindowBox());
+            AddChild(panel);
+            var col = new VBoxContainer();
+            col.AddThemeConstantOverride("separation", 6);
+            panel.AddChild(col);
+
+            var head = new HBoxContainer();
+            head.AddChild(new Label { Text = "Welten", SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            MenuStyle.StyleTitle((Label)head.GetChild(0), 18);
+            head.AddChild(MenuKeys.KeyCap("X / R", 11));
+            col.AddChild(head);
+
+            var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+            col.AddChild(scroll);
+            _worldBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _worldBox.AddThemeConstantOverride("separation", 4);
+            scroll.AddChild(_worldBox);
+
+            col.AddChild(MenuStyle.Divider(WorldPanelWidth - 30f));
+            var newHead = new Label { Text = "Neue Welt per Seed" };
+            newHead.AddThemeFontSizeOverride("font_size", 13);
+            newHead.AddThemeColorOverride("font_color", MenuStyle.Accent);
+            col.AddChild(newHead);
+            var seedRow = new HBoxContainer();
+            seedRow.AddThemeConstantOverride("separation", 4);
+            col.AddChild(seedRow);
+            _seedEdit = new LineEdit { PlaceholderText = "Seed (Zahl oder Text)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            _seedEdit.AddThemeFontSizeOverride("font_size", 13);
+            _seedEdit.TextSubmitted += t => CreateWorld(t);
+            seedRow.AddChild(_seedEdit);
+            var create = new Button { Text = "Los", FocusMode = FocusModeEnum.None, TooltipText = "Welt mit diesem Seed erzeugen" };
+            create.AddThemeFontSizeOverride("font_size", 13);
+            create.Pressed += () => CreateWorld(_seedEdit.Text);
+            seedRow.AddChild(create);
+
+            RebuildWorldList();
+        }
+
+        private void RebuildWorldList()
+        {
+            _worlds.Clear();
+            _worlds.AddRange(WorldList.All());
+            int cur = CurrentSeed;
+            if (cur != 0 && !_worlds.Exists(w => w.Seed == cur))
+                _worlds.Insert(0, new WorldList.Entry { Seed = cur, Label = cur.ToString() });
+
+            foreach (Node c in _worldBox.GetChildren()) { _worldBox.RemoveChild(c); c.QueueFree(); }
+            _worldButtons.Clear();
+            foreach (var w in _worlds)
+            {
+                var entry = w;
+                string sub = entry.HasMap ? "Karte vorhanden" : "noch unerkundet";
+                string ago = WorldList.Ago(entry.LastPlayed);
+                var b = new Button
+                {
+                    Text = $"{entry.Label}\n{sub}{(ago.Length > 0 ? "  ·  " + ago : "")}",
+                    Alignment = HorizontalAlignment.Left, FocusMode = FocusModeEnum.None, ClipText = true,
+                    ToggleMode = true, ButtonPressed = entry.Seed == _atlas.Seed,
+                };
+                b.AddThemeFontSizeOverride("font_size", 12);
+                b.Pressed += () => { SelectWorld(entry.Seed, null); SetWorldMode(false); };
+                _worldBox.AddChild(b);
+                _worldButtons.Add(b);
+            }
+            var random = new Button { Text = "⟳  Neue Zufallswelt", Alignment = HorizontalAlignment.Left, FocusMode = FocusModeEnum.None };
+            random.AddThemeFontSizeOverride("font_size", 12);
+            random.Pressed += () => { CreateWorld(""); SetWorldMode(false); };
+            _worldBox.AddChild(random);
+            _worldButtons.Add(random);
+            _worldCursor = Mathf.Clamp(_worlds.FindIndex(w => w.Seed == _atlas.Seed), 0, _worldButtons.Count - 1);
+            HighlightWorldCursor();
+        }
+
+        /// <summary>Neue Welt: Seed aus dem Text (leer = zufällig), ins Verzeichnis aufnehmen und anzeigen.</summary>
+        private void CreateWorld(string text)
+        {
+            int seed = WorldList.ParseSeed(text);
+            if (seed == 0) seed = SaveSystem.CreateRandomSeed();
+            WorldList.Touch(seed, string.IsNullOrWhiteSpace(text) ? null : text);
+            _seedEdit.Text = "";
+            _seedEdit.ReleaseFocus();
+            SelectWorld(seed, null);
+            RebuildWorldList();
+        }
+
+        /// <summary>Welt wechseln: Seed setzen, Atlas laden, Startpunkte und Karte neu aufbauen.</summary>
+        private void SelectWorld(int seed, string label)
+        {
+            if (seed == 0) return;
+            GetNodeOrNull<SaveSystem>("/root/SaveSystem")?.SetWorldSeed(seed);
+            if (label != null) WorldList.Touch(seed, label);
+            _atlas = WorldAtlas.For(seed);
+            _options.Clear();
+            BuildOptions();
+            _view.SetAtlas(_atlas, _options);
+            _shownOption = -2;
+            _lastSelected = 0;
+            SetFlight(false, snap: false);
+            Select(0, instant: true);
+            Callable.From(_view.FitAll).CallDeferred();
+            UpdateSeedLabel();
+            for (int i = 0; i < _worlds.Count && i < _worldButtons.Count; i++)
+                _worldButtons[i].SetPressedNoSignal(_worlds[i].Seed == seed);
+        }
+
+        private void SetWorldMode(bool on)
+        {
+            _worldMode = on;
+            if (on) _worldCursor = Mathf.Clamp(_worlds.FindIndex(w => w.Seed == _atlas.Seed), 0, _worldButtons.Count - 1);
+            HighlightWorldCursor();
+            RefreshHint();
+        }
+
+        /// <summary>Markierung in der Weltliste (nur im Weltwahl-Modus sichtbar).</summary>
+        private void HighlightWorldCursor()
+        {
+            for (int i = 0; i < _worldButtons.Count; i++)
+            {
+                var b = _worldButtons[i];
+                if (_worldMode && i == _worldCursor)
+                {
+                    if (MenuStyle.Theme.GetStylebox("hover", "Button").Duplicate() is StyleBoxFlat box)
+                    {
+                        box.BorderColor = MenuStyle.Accent;
+                        box.SetBorderWidthAll(2);
+                        b.AddThemeStyleboxOverride("normal", box);
+                        b.AddThemeStyleboxOverride("pressed", box);
+                    }
+                    b.GetParent()?.GetParent<ScrollContainer>()?.EnsureControlVisible(b);
+                }
+                else { b.RemoveThemeStyleboxOverride("normal"); b.RemoveThemeStyleboxOverride("pressed"); }
+            }
+        }
+
         private void BuildOptions()
         {
             _options.Add(new Option
             {
                 Name = "Zentrum der Welt",
-                Detail = "Der bekannte Startplatz – hier beginnt jede Reise.",
                 WorldPos = Vector2.Zero,
                 Spawn = null,
             });
@@ -139,7 +305,6 @@ namespace SurvivorGame.UI.Menus
                 _options.Add(new Option
                 {
                     Name = v.Name,
-                    Detail = $"Dorf  ·  {Direction(v.Position)}, {Mathf.RoundToInt(v.Position.Length() / 64f)} Schritte vom Zentrum  ·  sicherer Start im Dorf",
                     WorldPos = v.Position,
                     Spawn = v.Position,
                 });
@@ -180,9 +345,12 @@ namespace SurvivorGame.UI.Menus
 
         private void RefreshHint()
         {
-            _hint.Text = _view.Flight
+            if (_hint == null) return;
+            _hint.Text = _worldMode
+                ? "WELTWAHL   ·   ▲▼: Welt wählen   ·   A / Enter: übernehmen   ·   B / Esc · X / R: zurück zur Karte   ·   Seed eintippen: Feld anklicken"
+                : _view.Flight
                 ? "FLUGMODUS   ·   Stick / WASD: fliegen   ·   LT/RT · +/− · Mausrad: Zoom   ·   A / Enter: auf Startpunkt einrasten   ·   Y / F / B: Flug beenden"
-                : "Stick / WASD: zum nächsten Startpunkt   ·   LB/RB · Q/E: der Reihe nach   ·   Y / F: Flugmodus   ·   LT/RT · +/−: Zoom   ·   A / Enter: Starten   ·   B / Esc: Zurück";
+                : "Stick / WASD: nächster Startpunkt   ·   LB/RB · Q/E: der Reihe nach   ·   Y / F: Flugmodus   ·   X / R: Welt wählen   ·   LT/RT · +/−: Zoom   ·   A / Enter: Starten   ·   B / Esc: Zurück";
         }
 
         /// <summary>Flugmodus an/aus. Beim Beenden auf dem Startpunkt unter der Bildmitte einrasten, sonst dem nächsten.</summary>
@@ -224,6 +392,42 @@ namespace SurvivorGame.UI.Menus
         public override void _Input(InputEvent e)
         {
             if (_leaving || e is InputEventMouse) return; // Maus: SpawnMapView
+
+            // Seed-Feld: Tastatur gehört dem Textfeld (Enter erzeugt die Welt, Esc verlässt es)
+            if (_seedEdit != null && _seedEdit.HasFocus() && e is InputEventKey sk)
+            {
+                if (sk.Pressed && (sk.Keycode == Key.Escape || sk.PhysicalKeycode == Key.Escape))
+                {
+                    _seedEdit.ReleaseFocus();
+                    Accept();
+                }
+                return;
+            }
+
+            // X / R: Weltwahl an/aus
+            if (e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.X } ||
+                e is InputEventKey { Pressed: true, Echo: false } rk && (rk.PhysicalKeycode == Key.R || rk.Keycode == Key.R))
+            {
+                SetFlight(false, snap: false);
+                SetWorldMode(!_worldMode);
+                Accept();
+                return;
+            }
+            if (_worldMode)
+            {
+                var wa = Input_?.ReadMenuAction(e) ?? PlayerInputManager.MenuAction.None;
+                if (e is InputEventJoypadButton or InputEventJoypadMotion || wa != PlayerInputManager.MenuAction.None) Accept();
+                switch (wa)
+                {
+                    case PlayerInputManager.MenuAction.Up:   _worldCursor = Mathf.Max(0, _worldCursor - 1); HighlightWorldCursor(); break;
+                    case PlayerInputManager.MenuAction.Down: _worldCursor = Mathf.Min(_worldButtons.Count - 1, _worldCursor + 1); HighlightWorldCursor(); break;
+                    case PlayerInputManager.MenuAction.Confirm:
+                        if (_worldCursor < _worldButtons.Count) _worldButtons[_worldCursor].EmitSignal(BaseButton.SignalName.Pressed);
+                        break;
+                    case PlayerInputManager.MenuAction.Cancel: SetWorldMode(false); break;
+                }
+                return;
+            }
 
             // Wie im Skilltree: Y/F/Tab = Flugmodus, LB/RB · Q/E = der Reihe nach (Zoom läuft in _Process)
             if (e is InputEventJoypadButton jb && jb.Pressed)
@@ -275,6 +479,7 @@ namespace SurvivorGame.UI.Menus
         public override void _Process(double delta)
         {
             if (_leaving) return;
+            if (_worldMode || (_seedEdit != null && _seedEdit.HasFocus())) return; // Weltliste bzw. Tippen: Karte ruht
             float dt = (float)delta;
 
             // Fliegen: im Flugmodus Sticks und Tasten, sonst startet der rechte Stick den Flug
@@ -313,6 +518,7 @@ namespace SurvivorGame.UI.Menus
             _leaving = true;
             var state = GetNodeOrNull<GameState>("/root/GameState");
             if (state != null) state.SpawnPosition = _options[_selected].Spawn;
+            WorldList.Touch(_atlas.Seed); // in die Weltliste, zuletzt gespielt zuerst
             GetTree().ChangeSceneToFile("res://Scenes/World/GameWorld.tscn");
         }
 
@@ -372,6 +578,17 @@ namespace SurvivorGame.UI.Menus
         }
 
         // ─── Kartenbild ───────────────────────────────────────────────────
+
+        /// <summary>Andere Welt anzeigen (Weltwahl): Kartenbild neu erzeugen.</summary>
+        public void SetAtlas(WorldAtlas atlas, List<SpawnSelect.Option> options)
+        {
+            Atlas = atlas;
+            Options = options;
+            Selected = 0;
+            _texture = null;
+            BuildTexture();
+            QueueRedraw();
+        }
 
         private void BuildTexture()
         {

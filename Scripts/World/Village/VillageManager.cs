@@ -39,7 +39,7 @@ namespace SurvivorGame.Villages
         private float _scanTimer;
         private int   _seed;
 
-        private static readonly BiomeType[] CalmBiomes = { BiomeType.Meadow, BiomeType.Highland, BiomeType.WetMeadow, BiomeType.Forest };
+        private static readonly BiomeType[] CalmBiomes = { BiomeType.Meadow, BiomeType.Highland, BiomeType.WetMeadow, BiomeType.Forest, BiomeType.SemiDesert, BiomeType.ColdSteppe };
         private static readonly BiomeType[] Blocked =
         {
             BiomeType.Water, BiomeType.FrozenWater, BiomeType.Mountains, BiomeType.IceMountain,
@@ -48,7 +48,7 @@ namespace SurvivorGame.Villages
         private static readonly string[] Cultures = { "Berg/Erde", "Wasser", "Wind", "Tod", "Feuer", "Überregional" };
 
         public override void _EnterTree() => Instance = this;
-        public override void _ExitTree() { if (Instance == this) Instance = null; }
+        public override void _ExitTree() { if (Instance == this) Instance = null; Village.ResetRest(); }
 
         public override void _Ready()
         {
@@ -61,6 +61,7 @@ namespace SurvivorGame.Villages
         public override void _Process(double delta)
         {
             float dt = (float)delta;
+            Village.UpdateRest(GetTree());
             _scanTimer -= dt;
             if (_scanTimer <= 0f) { _scanTimer = 1f; ScanVillages(); }
             CheckDiscoveries();
@@ -89,9 +90,9 @@ namespace SurvivorGame.Villages
                 {
                     var cell = new Vector2I(x, y);
                     if (_loaded.ContainsKey(cell)) continue;
-                    if (!TryCandidate(map, cell, cellPx, out Vector2 pos)) continue;
-                    if (pos.DistanceTo(center) > LoadRange) continue;
-                    _loaded[cell] = CreateVillage(cell, pos);
+                    var site = GetSite(map, cell, cellPx);
+                    if (site == null || site.Position.DistanceTo(center) > LoadRange) continue;
+                    _loaded[cell] = CreateVillage(cell, site);
                 }
 
             foreach (var (cell, v) in new List<KeyValuePair<Vector2I, Village>>(_loaded))
@@ -103,7 +104,7 @@ namespace SurvivorGame.Villages
         }
 
         // Kandidaten je Zelle (gecacht) – für Abfragen wie „Wächst hier ein Baum?“
-        private readonly Dictionary<Vector2I, Vector2?> _siteCache = new();
+        private readonly Dictionary<Vector2I, VillageSite> _siteCache = new();
 
         /// <summary>true, wenn an dieser Stelle ein Dorf steht oder stehen wird (auch wenn es noch nicht geladen ist).</summary>
         public bool IsVillageSite(Vector2 pos, float margin)
@@ -112,49 +113,160 @@ namespace SurvivorGame.Villages
             if (map == null) return false;
             float cellPx = CellTiles * map.TileSizePx;
             int cx = Mathf.FloorToInt(pos.X / cellPx), cy = Mathf.FloorToInt(pos.Y / cellPx);
-            float r = Village.Radius + margin;
             for (int x = cx - 1; x <= cx + 1; x++)
                 for (int y = cy - 1; y <= cy + 1; y++)
                 {
                     var cell = new Vector2I(x, y);
-                    if (!_siteCache.TryGetValue(cell, out Vector2? site))
-                    {
-                        site = TryCandidate(map, cell, cellPx, out Vector2 p) ? p : null;
-                        _siteCache[cell] = site;
-                    }
-                    if (site.HasValue && site.Value.DistanceSquaredTo(pos) < r * r) return true;
+                    var site = GetSite(map, cell, cellPx);
+                    if (site == null) continue;
+                    float r = site.Radius + margin;
+                    if (site.Position.DistanceSquaredTo(pos) < r * r) return true;
                 }
             return false;
         }
 
         private int CellHash(Vector2I cell) => (int)((uint)(cell.X * 73856093) ^ (uint)(cell.Y * 19349663) ^ (uint)(_seed * 83492791));
 
-        /// <summary>Kandidatenpunkt einer Zelle (deterministisch) – true, wenn dort ein Dorf stehen kann.</summary>
-        private bool TryCandidate(MapGenerator map, Vector2I cell, float cellPx, out Vector2 pos)
+        /// <summary>Dorf einer Zelle (deterministisch, gecacht) – null, wenn dort keins steht.</summary>
+        private VillageSite GetSite(MapGenerator map, Vector2I cell, float cellPx)
+        {
+            if (_siteCache.TryGetValue(cell, out var cached)) return cached;
+            var site = ComputeSite(map, cell, cellPx);
+            _siteCache[cell] = site;
+            return site;
+        }
+
+        private static bool IsBlocked(BiomeType b) => System.Array.IndexOf(Blocked, b) >= 0;
+
+        /// <summary>Alle Punkte eines Rings frei? (n Proben)</summary>
+        private static bool RingFree(MapGenerator map, Vector2 pos, float dist, int n)
+        {
+            for (int i = 0; i < n; i++)
+                if (IsBlocked(map.GetBiomeAt(pos + Vector2.FromAngle(Mathf.Tau * i / n) * dist))) return false;
+            return true;
+        }
+
+        /// <summary>Innen kein Wasser und kein Gebirge (Proben auf zwei Ringen).</summary>
+        private static bool InnerFree(MapGenerator map, Vector2 pos, float r) =>
+            RingFree(map, pos, r * 0.5f, 8) && RingFree(map, pos, r * 0.85f, 14) && RingFree(map, pos, r + 20f, 16);
+
+        /// <summary>
+        /// Standort eines Dorfes. Der Kandidatenpunkt jeder Zelle bleibt wie bisher (Spielstände mit
+        /// entdeckten Dörfern stimmen weiter). Größe: der größte Radius (720/640/560), bei dem rundherum
+        /// Platz ist, sonst 480 (alte Prüfung). Liegt in einer Himmelsrichtung nah Wasser, wird es ein
+        /// Seedorf mit Steg – auch dort, wo das Wasser die alte Prüfung verhindert hätte.
+        /// </summary>
+        private VillageSite ComputeSite(MapGenerator map, Vector2I cell, float cellPx)
         {
             var rng = new RandomNumberGenerator { Seed = (ulong)(uint)CellHash(cell) };
-            pos = new Vector2((cell.X + rng.RandfRange(0.2f, 0.8f)) * cellPx, (cell.Y + rng.RandfRange(0.2f, 0.8f)) * cellPx);
-            if (rng.Randf() > 0.75f) return false;                    // nicht jede Zelle hat ein Dorf
-            if (pos.Length() < StartClearance) return false;
-            if (System.Array.IndexOf(CalmBiomes, map.GetBiomeAt(pos)) < 0) return false;
-            for (int i = 0; i < 8; i++)                                // rundherum begehbar?
+            var pos = new Vector2((cell.X + rng.RandfRange(0.2f, 0.8f)) * cellPx, (cell.Y + rng.RandfRange(0.2f, 0.8f)) * cellPx);
+            if (rng.Randf() > 0.75f) return null;                     // nicht jede Zelle hat ein Dorf
+            if (pos.Length() < StartClearance) return null;
+            if (System.Array.IndexOf(CalmBiomes, map.GetBiomeAt(pos)) < 0) return null;
+
+            int h = CellHash(cell);
+            var site = new VillageSite { Cell = cell, Position = pos, Seed = h };
+
+            foreach (float r in new[] { 720f, 640f, 560f })
+                if (RingFree(map, pos, r + 60f, 16) && InnerFree(map, pos, r)) { site.Radius = r; break; }
+            if (site.Radius == 0f && RingFree(map, pos, 510f, 8)) site.Radius = 480f;   // alte Prüfung (Radius 430 + 80)
+
+            // Wasser in einer Himmelsrichtung? Dann Seedorf
+            float bestShore = float.MaxValue; int bestDir = -1;
+            float rr = site.Radius > 0f ? site.Radius : 480f;
+            for (int d = 0; d < 4; d++)
             {
-                var b = map.GetBiomeAt(pos + Vector2.FromAngle(Mathf.Tau * i / 8f) * (Village.Radius + 80f));
-                if (System.Array.IndexOf(Blocked, b) >= 0) return false;
+                float shore = ShoreAlong(map, pos, VillageSite.Cardinal(d), rr + 20f, rr + 420f);
+                if (shore > 0f && shore < bestShore) { bestShore = shore; bestDir = d; }
+            }
+            if (site.Radius == 0f)
+            {
+                // Nur als Seedorf möglich: innen frei, Wasser nur auf der Seeseite
+                if (bestDir < 0) return null;
+                foreach (float r in new[] { 640f, 560f, 480f })
+                    if (bestShore > r + 20f && InnerFree(map, pos, r * 0.9f) && OnlyWaterToward(map, pos, r + 60f, bestDir)) { site.Radius = r; break; }
+                if (site.Radius == 0f) return null;
+            }
+            if (bestDir >= 0 && bestShore > site.Radius + 20f) { site.LakeDir = bestDir; site.ShoreDist = bestShore; }
+
+            site.Style = StyleAt(map, pos, site.Radius);
+            site.Plan  = (VillagePlan)Mathf.PosMod(h / 13, 3);
+            return site;
+        }
+
+        /// <summary>Erstes offenes Wasser entlang einer Richtung (0 = keins).</summary>
+        private static float ShoreAlong(MapGenerator map, Vector2 pos, Vector2 dir, float from, float to)
+        {
+            for (float d = from; d <= to; d += 16f)
+            {
+                var b = map.GetBiomeAt(pos + dir * d);
+                if (b == BiomeType.Water) return d;
+                if (IsBlocked(b)) return 0f;   // Gebirge o. Ä. davor
+            }
+            return 0f;
+        }
+
+        /// <summary>Auf dem Ring ist nur Wasser blockiert, und nur zur Seeseite hin (±50°).</summary>
+        private static bool OnlyWaterToward(MapGenerator map, Vector2 pos, float dist, int dir)
+        {
+            float a = dir * Mathf.Pi * 0.5f;
+            for (int i = 0; i < 16; i++)
+            {
+                float ang = Mathf.Tau * i / 16f;
+                var b = map.GetBiomeAt(pos + Vector2.FromAngle(ang) * dist);
+                if (!IsBlocked(b)) continue;
+                if (b != BiomeType.Water || Mathf.Abs(Mathf.AngleDifference(ang, a)) > Mathf.DegToRad(50f)) return false;
             }
             return true;
         }
 
-        private Village CreateVillage(Vector2I cell, Vector2 pos)
+        /// <summary>
+        /// Baustil aus der Umgebung: Wald → Holz, Wiese → Fachwerk, Berge/Hochweide → Stein,
+        /// Wüste/Halbwüste → Lehm, Eis/Kältesteppe → Frost, Sumpf/Nasswiese → Schilf. Nahes zählt mehr.
+        /// </summary>
+        private static VillageStyle StyleAt(MapGenerator map, Vector2 pos, float r)
         {
-            int h = CellHash(cell);
+            var score = new float[6];
+            float[] rings = { r * 0.6f, r + 160f, r + 450f, r + 900f };
+            float[] weight = { 1.6f, 1.3f, 1.0f, 0.7f };
+            for (int k = 0; k < rings.Length; k++)
+                for (int i = 0; i < 20; i++)
+                {
+                    var b = map.GetBiomeAt(pos + Vector2.FromAngle(Mathf.Tau * (i + 0.5f * k) / 20f) * rings[k]);
+                    var (style, w) = b switch
+                    {
+                        BiomeType.Forest                                   => (VillageStyle.Holz, 1.1f),
+                        BiomeType.Meadow                                   => (VillageStyle.Fachwerk, 0.8f),
+                        BiomeType.Highland                                 => (VillageStyle.Stein, 1.1f),
+                        BiomeType.Mountains                                => (VillageStyle.Stein, 1.8f),
+                        BiomeType.Volcano or BiomeType.ScarredSlope or BiomeType.AshPlain => (VillageStyle.Stein, 0.8f),
+                        BiomeType.Desert                                   => (VillageStyle.Lehm, 1.6f),
+                        BiomeType.SemiDesert                               => (VillageStyle.Lehm, 1.2f),
+                        BiomeType.ColdSteppe or BiomeType.AshSnowSlope     => (VillageStyle.Frost, 1.2f),
+                        BiomeType.IceWaste or BiomeType.IceMountain or BiomeType.FrostCoast
+                            or BiomeType.GlacierShore or BiomeType.FrozenWater => (VillageStyle.Frost, 1.5f),
+                        BiomeType.Swamp                                    => (VillageStyle.Schilf, 1.6f),
+                        BiomeType.WetMeadow                                => (VillageStyle.Schilf, 1.1f),
+                        _                                                  => (VillageStyle.Fachwerk, 0f),
+                    };
+                    score[(int)style] += w * weight[k];
+                }
+            int best = 1;
+            for (int i = 0; i < score.Length; i++) if (score[i] > score[best]) best = i;
+            return (VillageStyle)best;
+        }
+
+        private Village CreateVillage(Vector2I cell, VillageSite site)
+        {
+            int h = site.Seed;
             var v = new Village
             {
+                Site           = site,
                 Cell           = cell,
                 Seed           = h,
                 VillageName    = Core.WorldAtlas.ForRun(this).FindVillage(cell)?.Name ?? UnknownName,
                 Culture        = Cultures[Mathf.PosMod(h / 7, Cultures.Length)],
-                GlobalPosition = pos,
+                GlobalPosition = site.Position,
             };
             // Unter die Figuren (Entities sind y-sortiert), über die Karte
             GameWorld.Instance.AddChild(v);
@@ -178,7 +290,7 @@ namespace SurvivorGame.Villages
                 if (!IsInstanceValid(v) || v.VillageName != UnknownName) continue;
                 foreach (Node node in GetTree().GetNodesInGroup("player"))
                 {
-                    if (node is not Player p || p.IsDead || p.GlobalPosition.DistanceTo(v.GlobalPosition) > Village.Radius + 60f) continue;
+                    if (node is not Player p || p.IsDead || p.GlobalPosition.DistanceTo(v.GlobalPosition) > v.Radius + 60f) continue;
                     atlas ??= Core.WorldAtlas.ForRun(this);
                     string name = Core.PlaceNames.Village(atlas.AllNames());
                     atlas.AddVillage(cell, v.GlobalPosition, name);

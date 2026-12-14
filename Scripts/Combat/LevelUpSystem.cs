@@ -409,7 +409,7 @@ namespace SurvivorGame.Combat
                     {
                         Kind = OfferKind.Attribute, Attribute = attr, Tag = "Attribut",
                         Title = $"{attr.ToGerman()} +{add}",
-                        Description = $"{attr.Effect()}\n({now} → {now + add})" + AffectedAbilities(player, attr),
+                        Description = $"{attr.Effect(player.Data)}\n({now} → {now + add})" + AffectedAbilities(player, attr),
                     });
                     pool.RemoveAt(j);
                     break;

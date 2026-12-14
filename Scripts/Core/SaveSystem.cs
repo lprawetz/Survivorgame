@@ -139,6 +139,25 @@ namespace SurvivorGame.Core
         /// <summary>Gelernte Punkte im Skilltree-Netz je Charakter (Punkt-IDs aus <see cref="Progression.SkillGraph"/>).</summary>
         public Dictionary<string, HashSet<string>> TreeLearned { get; private set; } = new();
 
+        /// <summary>Elementessenz je Charakter (vom Schrein, für Kernpunkte und Schlusssteine).</summary>
+        public Dictionary<string, int> Essence { get; private set; } = new();
+
+        /// <summary>
+        /// Im Baum ausgegebene Essenz je Charakter. Beim Zurücksetzen wird genau das erstattet –
+        /// Kernpunkte aus der Zeit vor den Essenzkosten geben so keine Gratis-Essenz.
+        /// </summary>
+        public Dictionary<string, int> EssenceSpent { get; private set; } = new();
+
+        public int GetEssence(string characterId) =>
+            characterId != null && Essence.TryGetValue(characterId, out int v) ? v : 0;
+
+        public void AddEssence(string characterId, int amount)
+        {
+            if (amount <= 0 || string.IsNullOrEmpty(characterId)) return;
+            Essence[characterId] = GetEssence(characterId) + amount;
+            SaveGame();
+        }
+
         public int GetMemories(string characterId) => Memories.TryGetValue(characterId, out int v) ? v : 0;
 
         public void AddMemories(string characterId, int amount)
@@ -162,24 +181,35 @@ namespace SurvivorGame.Core
             var graph = Progression.SkillGraph.For(characterId);
             var node  = graph?.Find(pointId);
             var learned = GetLearned(characterId);
-            reason = graph == null ? "Kein Skilltree" : graph.CanLearn(node, learned, GetMemories(characterId));
+            reason = graph == null ? "Kein Skilltree" : graph.CanLearn(node, learned, GetMemories(characterId), GetEssence(characterId));
             if (reason != null) return false;
             int cost = graph.CostOf(node, learned);
+            int essence = Progression.SkillGraph.EssenceCostOf(node);
             if (!TreeLearned.TryGetValue(characterId, out var set)) TreeLearned[characterId] = set = new();
             set.Add(pointId);
             Memories[characterId] = GetMemories(characterId) - cost;
+            if (essence > 0)
+            {
+                Essence[characterId]      = GetEssence(characterId) - essence;
+                EssenceSpent[characterId] = (EssenceSpent.TryGetValue(characterId, out int s) ? s : 0) + essence;
+            }
             SaveGame();
             return true;
         }
 
-        /// <summary>Kostenloses Umverteilen: alle Punkte zurück, Erinnerungen erstattet.</summary>
-        public int ResetTree(string characterId)
+        /// <summary>Kostenloses Umverteilen: alle Punkte zurück, Erinnerungen und bezahlte Essenz erstattet.</summary>
+        public int ResetTree(string characterId) => ResetTree(characterId, out _);
+
+        public int ResetTree(string characterId, out int essenceRefund)
         {
+            essenceRefund = 0;
             var graph = Progression.SkillGraph.For(characterId);
             if (graph == null || !TreeLearned.TryGetValue(characterId, out var set)) return 0;
             int refund = graph.Spent(set);
             TreeLearned.Remove(characterId);
             Memories[characterId] = GetMemories(characterId) + refund;
+            if (EssenceSpent.Remove(characterId, out essenceRefund) && essenceRefund > 0)
+                Essence[characterId] = GetEssence(characterId) + essenceRefund;
             SaveGame();
             return refund;
         }
@@ -253,6 +283,10 @@ namespace SurvivorGame.Core
 
             var memoriesRaw = new Godot.Collections.Dictionary();
             foreach (var kv in Memories) memoriesRaw[kv.Key] = kv.Value;
+            var essenceRaw = new Godot.Collections.Dictionary();
+            foreach (var kv in Essence) essenceRaw[kv.Key] = kv.Value;
+            var essenceSpentRaw = new Godot.Collections.Dictionary();
+            foreach (var kv in EssenceSpent) essenceSpentRaw[kv.Key] = kv.Value;
             var treesRaw = new Godot.Collections.Dictionary();
             foreach (var (character, set) in TreeLearned)
             {
@@ -273,6 +307,8 @@ namespace SurvivorGame.Core
                 ["ritualProgress"]     = RitualQuestProgress,
                 ["worldSeed"]          = WorldSeed,
                 ["memories"]           = memoriesRaw,
+                ["essence"]            = essenceRaw,
+                ["essenceSpent"]       = essenceSpentRaw,
                 ["skillTrees"]         = treesRaw,
                 ["treeVersion"]        = TreeVersion,
                 ["legendaryWeapons"]   = weaponsRaw,
@@ -335,6 +371,12 @@ namespace SurvivorGame.Core
             foreach (var kv in GetDict(root, "memories"))
                 if (kv.Value.VariantType is Variant.Type.Int or Variant.Type.Float)
                     Memories[kv.Key.AsString()] = kv.Value.AsInt32();
+            foreach (var kv in GetDict(root, "essence"))
+                if (kv.Value.VariantType is Variant.Type.Int or Variant.Type.Float)
+                    Essence[kv.Key.AsString()] = kv.Value.AsInt32();
+            foreach (var kv in GetDict(root, "essenceSpent"))
+                if (kv.Value.VariantType is Variant.Type.Int or Variant.Type.Float)
+                    EssenceSpent[kv.Key.AsString()] = kv.Value.AsInt32();
             if (root.ContainsKey("legendaryWeapons") && root["legendaryWeapons"].VariantType == Variant.Type.Array)
                 foreach (var w in root["legendaryWeapons"].AsGodotArray()) LegendaryWeapons.Add(w.AsString());
             foreach (var kv in GetDict(root, "equippedWeapons"))
@@ -395,6 +437,8 @@ namespace SurvivorGame.Core
             RitualQuestProgress   = 0;
             WorldSeed             = 0;
             Memories              = new();
+            Essence               = new();
+            EssenceSpent          = new();
             TreeLearned           = new();
             LegendaryWeapons      = new();
             EquippedWeapons       = new();

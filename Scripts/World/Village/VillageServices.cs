@@ -187,6 +187,31 @@ namespace SurvivorGame.Villages
             Economy?.AddMaterial(p.PlayerIndex, m, n);
         }
 
+        // ─── Schrein ──────────────────────────────────────────────────────
+
+        /// <summary>Wie viel Essenz ein Ritual jetzt ergäbe (alles passende veredelte Material des Spielers).</summary>
+        public static int RitualYield(Player p)
+        {
+            var economy = Economy;
+            if (economy == null || p == null) return 0;
+            var mat = Progression.Essence.Material(p.CharacterId);
+            return economy.GetMaterial(p.PlayerIndex, mat) / Progression.Essence.RitualInput;
+        }
+
+        /// <summary>
+        /// Ritual am Schrein: tauscht das veredelte Material vom Element des Charakters gegen
+        /// dauerhafte Essenz (sofort gespeichert). Gibt die erhaltene Essenz zurück (0 = nicht genug).
+        /// </summary>
+        public static int PerformRitual(Player p)
+        {
+            int n = RitualYield(p);
+            var save = p?.GetNodeOrNull<Core.SaveSystem>("/root/SaveSystem");
+            if (n <= 0 || save == null) return 0;
+            if (!Economy.SpendMaterial(p.PlayerIndex, Progression.Essence.Material(p.CharacterId), n * Progression.Essence.RitualInput)) return 0;
+            save.AddEssence(p.CharacterId, n);
+            return n;
+        }
+
         // ─── Glücksspiel ──────────────────────────────────────────────────
 
         public enum GambleKind { Schmuck, Guertel, Ruestung }

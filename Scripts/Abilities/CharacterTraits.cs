@@ -301,15 +301,18 @@ namespace SurvivorGame.Abilities
             int   g      = Mathf.Min(n, MaxGrowthStorms);
             // Willenskraft vergrößert nur gedämpft (Wurzel), und nie über MaxRadius hinaus
             float radius = Mathf.Min(MaxRadius, (220f + 12f * g) * Mathf.Sqrt(Owner.Stats.AbilityArea));
-            float damage = (35f + 8f * g) * Owner.Stats.MagicScale * Manager.DamageMultiplier
-                         * Mathf.Max(0.1f, 1f + Tree.Get("t:soul_storm")) * (HalfHarvest ? 0.5f : 1f);
+            float mult   = Mathf.Max(0.1f, 1f + Tree.Get("t:soul_storm")) * (HalfHarvest ? 0.5f : 1f);
+            float damage = (45f + 12f * g) * Owner.Stats.MagicScale * Manager.DamageMultiplier * mult;
+            // Dazu ein Anteil der max. LP jedes Gegners: wächst mit der Rundenzeit mit (Gegner-LP steigen stark),
+            // bleibt aber unter einem Viertel – kein Feldleeren wie früher. Bosse nehmen nur ein Viertel davon.
+            float hpShare = Mathf.Min(0.22f, 0.10f + 0.015f * g) * mult;
             Vector2 at   = Owner.GlobalPosition;
 
             foreach (var e in Targeting.EnemiesInRadius(at, radius))
             {
                 Vector2 dir = e.GlobalPosition - at;
                 e.ApplyKnockback((dir == Vector2.Zero ? Vector2.Right : dir.Normalized()) * 250f);
-                e.TakeHit(damage, DamageElement.Death, Owner);
+                e.TakeHit(damage + e.MaxHp * hpShare * (e.IsBoss ? 0.25f : 1f), DamageElement.Death, Owner);
                 if (!e.IsDead) e.ApplyDoom(6f); // nur Überlebende verdammen (sonst Seelen-Kettenreaktion)
             }
 

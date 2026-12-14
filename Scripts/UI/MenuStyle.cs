@@ -144,6 +144,38 @@ namespace SurvivorGame.UI
         }
 
         /// <summary>Glasfenster (Inventar, Laden, Level-Up-Karten) mit türkiser Kopfkante.</summary>
+        /// <summary>Hintergrund angelegter Gegenstände in allen Menüs (sattes Waldgrün, Palette 03532F).</summary>
+        public static readonly Color WornBg = new(0.012f, 0.325f, 0.184f, 0.88f);
+
+        /// <summary>
+        /// Markiert einen angelegten Gegenstand farblich (Button oder PanelContainer): Hintergrund in
+        /// <see cref="WornBg"/>, Rand und Rest bleiben. Ersetzt Hinweise wie „(getragen)“.
+        /// </summary>
+        public static void MarkWorn(Control c)
+        {
+            if (c is PanelContainer pc)
+            {
+                if (pc.GetThemeStylebox("panel").Duplicate() is StyleBoxFlat p)
+                {
+                    p.BgColor = WornBg;
+                    pc.AddThemeStyleboxOverride("panel", p);
+                }
+                return;
+            }
+            foreach (var state in new[] { "normal", "hover", "pressed", "disabled" })
+                if ((c.HasThemeStyleboxOverride(state) ? c.GetThemeStylebox(state) : Theme.GetStylebox(state, "Button")).Duplicate() is StyleBoxFlat box)
+                {
+                    box.BgColor = state switch
+                    {
+                        "hover"    => WornBg.Lightened(0.15f),
+                        "pressed"  => WornBg.Lightened(0.25f),
+                        "disabled" => new Color(WornBg, 0.5f),
+                        _          => WornBg,
+                    };
+                    c.AddThemeStyleboxOverride(state, box);
+                }
+        }
+
         public static StyleBoxFlat WindowBox(Color? accent = null)
         {
             Color a = accent ?? Accent;

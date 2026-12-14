@@ -107,6 +107,8 @@ namespace SurvivorGame
             // falls ein Menü das Loslassen-Event verschluckt hat
             if (Core.InputBindings.SidesDown.Count > 0)
                 Core.InputBindings.SidesDown.RemoveWhere(s => !Input.IsPhysicalKeyPressed(s.Item1));
+            ReleaseHeldMenuInput();
+            ScrollFocusedMenu(delta);
 
             // Tastenzustand aller belegbaren Aktionen einmal pro Frame erfassen (Autoloads laufen vor der Szene)
             for (int i = 0; i < MaxPlayers; i++)
@@ -221,6 +223,52 @@ namespace SurvivorGame
             DeviceKind.KeyboardArrows => "Num 3",
             DeviceKind.Shared         => "F / X",
             _                         => "X",
+        };
+
+        /// <summary>Tastenname von „Bestätigen“ in Menüs (A, Leertaste, Enter).</summary>
+        public string ConfirmLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
+        {
+            DeviceKind.Gamepad        => "A",
+            DeviceKind.KeyboardWasd   => "Leertaste",
+            DeviceKind.KeyboardArrows => "Enter",
+            DeviceKind.Shared         => "Enter / A",
+            _                         => "A",
+        };
+
+        /// <summary>Tastenname von „Zurück/Schließen“ in Menüs (B, Esc, Rücktaste).</summary>
+        public string CancelLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
+        {
+            DeviceKind.Gamepad        => "B",
+            DeviceKind.KeyboardWasd   => "Esc",
+            DeviceKind.KeyboardArrows => "Rücktaste",
+            DeviceKind.Shared         => "Esc / B",
+            _                         => "B",
+        };
+
+        /// <summary>
+        /// Reiter wechseln in Menüs: LB/RB am Gamepad, Q/E für WASD, Num 7/Num 9 für die Pfeiltasten.
+        /// −1 = links, +1 = rechts, 0 = kein Reiterwechsel.
+        /// </summary>
+        public static int TabDirection(InputEvent e) => e switch
+        {
+            InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.LeftShoulder }  => -1,
+            InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.RightShoulder } => 1,
+            InputEventKey { Pressed: true, Echo: false } k => (k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode) switch
+            {
+                Key.Q or Key.Kp7 => -1,
+                Key.E or Key.Kp9 => 1,
+                _ => 0,
+            },
+            _ => 0,
+        };
+
+        /// <summary>Tastennamen für „Reiter links / rechts“.</summary>
+        public (string Left, string Right) TabLabels(int playerIndex) => GetDeviceKind(playerIndex) switch
+        {
+            DeviceKind.KeyboardWasd   => ("Q", "E"),
+            DeviceKind.KeyboardArrows => ("Num 7", "Num 9"),
+            DeviceKind.Shared         => ("Q / LB", "E / RB"),
+            _                         => ("LB", "RB"),
         };
 
         /// <summary>Tastenname der Umschalt-Taste für Hinweise.</summary>
@@ -385,6 +433,140 @@ namespace SurvivorGame
         /// beim Überschreiten der Schwelle – pro Event daher nur EINMAL aufrufen.
         /// </summary>
         public MenuAction ReadMenuAction(InputEvent e)
+        {
+            if (IsHeldFromBefore(e)) return MenuAction.None;
+            var action = ReadMenuActionRaw(e);
+            // Kurz nach dem Öffnen nichts bestätigen: ein Tastendruck aus dem Spiel soll nicht versehentlich wählen
+            if (action == MenuAction.Confirm && Time.GetTicksMsec() < _confirmLockUntil) return MenuAction.None;
+            return action;
+        }
+
+        // ─── Scrollen mit dem rechten Stick ──────────────────────────────
+
+        /// <summary>
+        /// Rechter Stick (senkrecht) eines Spielers zum Scrollen in Menüs (−1…1). Tastatur-Spieler: 0.
+        /// </summary>
+        public float MenuScrollStick(int playerIndex)
+        {
+            switch (GetDeviceKind(playerIndex))
+            {
+                case DeviceKind.Gamepad: return UI.MenuScroll.StickY(_slotJoyId[playerIndex]);
+                case DeviceKind.Shared:
+                {
+                    float best = 0f;
+                    foreach (int pad in Input.GetConnectedJoypads())
+                    {
+                        if (IsPadAssigned(pad)) continue;
+                        float v = UI.MenuScroll.StickY(pad);
+                        if (Mathf.Abs(v) > Mathf.Abs(best)) best = v;
+                    }
+                    return best;
+                }
+                default: return 0f;
+            }
+        }
+
+        /// <summary>
+        /// Menüs mit normalem Godot-Fokus (Hauptmenü, Optionen, Pause …): jedes Gamepad scrollt mit dem
+        /// rechten Stick den Bereich um das fokussierte Element. Spieler-Menüs (SeatHost, Level-Up)
+        /// haben keinen Godot-Fokus und scrollen selbst pro Spieler.
+        /// </summary>
+        private void ScrollFocusedMenu(double delta)
+        {
+            var focus = GetViewport()?.GuiGetFocusOwner();
+            if (focus == null || !focus.IsVisibleInTree()) return;
+            // Im laufenden Spiel zielt der rechte Stick – nur in angehaltenen Menüs oder außerhalb einer Runde
+            var tree = GetTree();
+            if (!tree.Paused && tree.GetFirstNodeInGroup("player") != null) return;
+            float y = 0f;
+            foreach (int pad in Input.GetConnectedJoypads())
+            {
+                float v = UI.MenuScroll.StickY(pad);
+                if (Mathf.Abs(v) > Mathf.Abs(y)) y = v;
+            }
+            if (y == 0f) return;
+            Node root = focus;
+            while (root.GetParent() is Control parent) root = parent;
+            UI.MenuScroll.Apply(UI.MenuScroll.Find(root, focus), y, delta);
+        }
+
+        /// <summary>Losgelassenes freigeben, auch wenn das Loslassen-Event woanders verbraucht wurde.</summary>
+        private void ReleaseHeldMenuInput()
+        {
+            if (_heldKeys.Count > 0) _heldKeys.RemoveWhere(k => !Input.IsPhysicalKeyPressed(k));
+            if (_heldButtons.Count > 0) _heldButtons.RemoveWhere(b => !Input.IsJoyButtonPressed(b.Item1, b.Item2));
+            if (_stickStep.Count == 0) return;
+            List<(int, JoyAxis)> neutral = null;
+            foreach (var (key, step) in _stickStep)
+                if (step != 0 && Mathf.Abs(Input.GetJoyAxis(key.Item1, key.Item2)) < 0.3f) (neutral ??= new()).Add(key);
+            if (neutral != null) foreach (var key in neutral) _stickStep[key] = 0;
+        }
+
+        // ─── Gehaltene Eingaben beim Öffnen eines Menüs ───────────────────
+        // Läuft man gerade mit Stick/WASD, wenn ein Menü aufgeht (z. B. Level-Up), soll diese
+        // Richtung nicht sofort im Menü navigieren: Alles, was beim Öffnen gedrückt ist, zählt erst
+        // wieder, nachdem es einmal losgelassen wurde. Zusätzlich wird Bestätigen kurz gesperrt.
+
+        private readonly HashSet<Key>             _heldKeys    = new();
+        private readonly HashSet<(int, JoyButton)> _heldButtons = new();
+        private ulong _confirmLockUntil;
+
+        private static readonly Key[] MenuKeys =
+        {
+            Key.W, Key.A, Key.S, Key.D, Key.Up, Key.Down, Key.Left, Key.Right,
+            Key.Space, Key.Enter, Key.KpEnter, Key.Backspace,
+        };
+        private static readonly JoyButton[] MenuButtons =
+        {
+            JoyButton.DpadUp, JoyButton.DpadDown, JoyButton.DpadLeft, JoyButton.DpadRight, JoyButton.A, JoyButton.B,
+        };
+
+        /// <summary>
+        /// Beim Öffnen eines Menüs aufrufen: Was jetzt gedrückt ist (Stick, Steuerkreuz, Tasten),
+        /// navigiert erst nach dem Loslassen. Bestätigen ist für <paramref name="confirmLockMs"/> ms gesperrt.
+        /// </summary>
+        public void BlockHeldMenuInput(int confirmLockMs = 250)
+        {
+            _confirmLockUntil = Time.GetTicksMsec() + (ulong)Mathf.Max(0, confirmLockMs);
+            foreach (var k in MenuKeys)
+                if (Input.IsPhysicalKeyPressed(k)) _heldKeys.Add(k);
+            foreach (int pad in Input.GetConnectedJoypads())
+            {
+                foreach (var b in MenuButtons)
+                    if (Input.IsJoyButtonPressed(pad, b)) _heldButtons.Add((pad, b));
+                foreach (var axis in new[] { JoyAxis.LeftX, JoyAxis.LeftY })
+                {
+                    // Stick schon ausgelenkt: zählt wie „bereits gedrückt“ – erst unter 0,3 wieder frei
+                    float v = Input.GetJoyAxis(pad, axis);
+                    _stickStep[(pad, axis)] = v >= 0.3f ? 1 : v <= -0.3f ? -1 : 0;
+                }
+            }
+        }
+
+        /// <summary>Gehört das Event zu einer Taste, die schon vor dem Öffnen gedrückt war? (Loslassen gibt sie frei.)</summary>
+        private bool IsHeldFromBefore(InputEvent e)
+        {
+            switch (e)
+            {
+                case InputEventKey k:
+                {
+                    Key code = k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode;
+                    if (!_heldKeys.Contains(code)) return false;
+                    if (!k.Pressed) _heldKeys.Remove(code);
+                    return true;
+                }
+                case InputEventJoypadButton jb:
+                {
+                    var key = (jb.Device, jb.ButtonIndex);
+                    if (!_heldButtons.Contains(key)) return false;
+                    if (!jb.Pressed) _heldButtons.Remove(key);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private MenuAction ReadMenuActionRaw(InputEvent e)
         {
             switch (e)
             {

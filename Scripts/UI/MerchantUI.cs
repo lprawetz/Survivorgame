@@ -8,10 +8,10 @@ using SurvivorGame.Equipment;
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Ladenfenster eines Händlers. Öffnet ein Spieler den Laden (Aktiv-Taste), bekommt JEDER Spieler
-    /// sein eigenes Fenster und kauft gleichzeitig mit seinem eigenen Gold – wie beim Level-Up
-    /// (SeatHost: eigener Bereich, eigene Markierung, eigenes Gerät). Wer fertig ist, schließt sein
-    /// Fenster (B / „Schließen“); sind alle zu, läuft das Spiel weiter.
+    /// Ladenfenster eines Händlers. Jeder Spieler hat sein eigenes Fenster und kauft mit seinem eigenen
+    /// Gold (SeatHost: eigener Bereich, eigene Markierung, eigenes Gerät). In der Wildnis öffnet ein
+    /// Spieler den Laden für ALLE und das Spiel steht, bis alle ihn geschlossen haben (GroupMenu);
+    /// im Dorf nur für sich, die anderen spielen weiter.
     /// Die Oberfläche wird im Code aufgebaut (MerchantUI.tscn ist nur die Hülle).
     /// </summary>
     public partial class MerchantUI : CanvasLayer
@@ -45,7 +45,27 @@ namespace SurvivorGame.UI
             // Dieselbe Taste kann „Schließen" drücken und im selben Frame als Aktiv-Taste gelten
             if (Engine.GetProcessFrames() <= _closedFrame + 1 || PauseController.JustLeftMenu(playerIndex)) return;
 
+            // Wildnis: der Laden geht für ALLE auf, das Spiel steht, bis alle ihn geschlossen haben
+            if (GroupMenu.IsWilderness(FindPlayer(playerIndex)))
+            {
+                bool any = false;
+                foreach (Node node in GetTree().GetNodesInGroup("player"))
+                    if (node is Player p && IsInstanceValid(p) && !PauseController.IsInMenu(p.PlayerIndex))
+                    {
+                        OpenSeat(merchant, p.PlayerIndex);
+                        any = true;
+                    }
+                if (any) GroupMenu.Begin(this);
+                return;
+            }
             OpenSeat(merchant, playerIndex);
+        }
+
+        private Player FindPlayer(int playerIndex)
+        {
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && IsInstanceValid(p) && p.PlayerIndex == playerIndex) return p;
+            return null;
         }
 
         /// <summary>Zurück aus dem Inventar (Tab): ohne die Sperren gegen Doppeldrücken.</summary>
@@ -89,9 +109,9 @@ namespace SurvivorGame.UI
 
     /// <summary>
     /// Ladenfenster eines Spielers, drei Spalten:
-    ///   Angebote (Icon, Name, Preis) │ Details des gewählten Angebots + (umschaltbar) die angelegten
+    ///   Angebote (Icon, Name, Preis) │ Details des gewählten Angebots + die angelegten
     ///   Teile desselben Platzes │ eigene Attribute mit ▲/▼-Vorschau „wenn ich es anlege“.
-    /// Vergleich umschalten: Schalter im Fenster oder X / F; Y / Tab wechselt ins Inventar und zurück (gilt pro Spieler, bleibt gemerkt).
+    /// Y / Tab wechselt ins Inventar und zurück, B / Esc schließt (beides reine Tasten-Schaltflächen).
     /// Zu teure Angebote bleiben wählbar (zum Ansehen), der Kauf wird dann abgelehnt.
     /// </summary>
     public partial class MerchantPanel : PanelContainer, ISeatContent
@@ -105,13 +125,11 @@ namespace SurvivorGame.UI
         private const float DetailWidth = 236f;
         private const float StatsWidth  = 168f;
 
-        private static readonly Dictionary<int, bool> CompareOn = new(); // pro Spieler gemerkt
         private static readonly Color GoldColor = new("#FFCC44");
 
         private Label         _goldLabel;
         private Label         _status;
         private VBoxContainer _offers;
-        private CheckButton   _compareToggle;
         private int           _lastIndex = -1;
         private int           _shownIndex = -1;
 
@@ -123,7 +141,6 @@ namespace SurvivorGame.UI
         private readonly Dictionary<StatAttribute, (Label Value, Label Delta)> _attrRows = new();
         private Label _hpLabel, _deltaHint;
 
-        private bool Compare => !CompareOn.TryGetValue(Buyer.PlayerIndex, out bool on) || on;
 
         public override void _Ready()
         {
@@ -187,11 +204,6 @@ namespace SurvivorGame.UI
             _dFlavor.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.6f));
             info.AddChild(_dFlavor);
 
-            _compareToggle = new CheckButton { Text = $"Angelegtes zeigen  ({PlayerInputManager.Instance?.InfoLabel(Buyer.PlayerIndex) ?? "X"})", ButtonPressed = Compare };
-            _compareToggle.AddThemeFontSizeOverride("font_size", 12);
-            _compareToggle.Toggled += on => { CompareOn[Buyer.PlayerIndex] = on; ShowDetail(_shownIndex); };
-            _compareToggle.FocusEntered += () => ShowDetail(_shownIndex); // Details bleiben stehen
-            mid.AddChild(_compareToggle);
             var wornScroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
             mid.AddChild(wornScroll);
             _wornBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -238,14 +250,11 @@ namespace SurvivorGame.UI
             var foot = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
             foot.AddThemeConstantOverride("separation", 12);
             root.AddChild(foot);
-            var toInv = new Button { Text = $"Inventar  ({PlayerInputManager.Instance?.ToggleLabel(Buyer.PlayerIndex) ?? "Y"})", CustomMinimumSize = new Vector2(200, 0) };
-            toInv.Pressed += OnToggle;
-            toInv.FocusEntered += () => ShowDetail(_shownIndex);
-            foot.AddChild(toInv);
-            var close = new Button { Text = "Schließen", CustomMinimumSize = new Vector2(200, 0) };
-            close.Pressed += () => Ui.CloseSeat(Buyer.PlayerIndex);
-            close.FocusEntered += () => ShowDetail(_shownIndex);
-            foot.AddChild(close);
+            // Fuß-Aktionen liegen fest auf Tasten (Y / B) – mit dem Stick bleibt man in den Angeboten
+            var input = PlayerInputManager.Instance;
+            int pi = Buyer.PlayerIndex;
+            foot.AddChild(MenuKeys.KeyButton("Inventar", input?.ToggleLabel(pi) ?? "Y", OnToggle, 180));
+            foot.AddChild(MenuKeys.KeyButton("Schließen", input?.CancelLabel(pi) ?? "B", () => Ui.CloseSeat(pi), 180));
 
             Refresh();
         }
@@ -260,8 +269,6 @@ namespace SurvivorGame.UI
 
         public void OnShoulder(int direction) { }
 
-        /// <summary>X / F / Num 3: Vergleich mit Angelegtem ein/aus.</summary>
-        public void OnInfo() => _compareToggle.ButtonPressed = !_compareToggle.ButtonPressed;
 
         /// <summary>Y / Tab / Num 2: ins Inventar wechseln – von dort geht es mit derselben Taste zurück.</summary>
         public void OnToggle()
@@ -347,7 +354,6 @@ namespace SurvivorGame.UI
             {
                 _shownIndex = -1;
                 _dName.Text = ""; _dType.Text = ""; _dStats.Text = ""; _dFlavor.Text = "Angebot wählen, um Details zu sehen.";
-                _compareToggle.Visible = false;
                 RefreshAttributes(null);
                 return;
             }
@@ -364,7 +370,6 @@ namespace SurvivorGame.UI
                 float heal = Mathf.Min(Buyer.MaxHp * 0.5f, Buyer.MaxHp - Buyer.CurrentHp);
                 _dStats.Text = $"Heilt sofort 50 % deines Lebens.\n[color=#FF9FA2]+{(int)heal} Leben[/color] jetzt";
                 _dFlavor.Text = Buyer.CurrentHp >= Buyer.MaxHp ? "Du bist schon bei vollem Leben." : "";
-                _compareToggle.Visible = false;
                 RefreshAttributes(null);
                 return;
             }
@@ -374,15 +379,9 @@ namespace SurvivorGame.UI
             _dType.Text  = $"{ItemInfo.TypeLine(item)} · {offer.Price} Gold";
             _dStats.Text = ItemInfo.BonusesBBCode(item, "\n");
             _dFlavor.Text = SetLine(item.Def, sm) ?? item.Def.Flavor ?? "";
-            _compareToggle.Visible = true;
             RefreshAttributes(item);
 
-            if (!Compare) return;
             var worn = ItemInfo.WornFor(sm, item.Def);
-            var head = new Label { Text = "Angelegt" };
-            head.AddThemeFontSizeOverride("font_size", 12);
-            head.AddThemeColorOverride("font_color", MenuStyle.Accent);
-            _wornBox.AddChild(head);
             if (worn.Count == 0)
             {
                 var free = new Label { Text = "Platz frei – wird beim Kauf direkt angelegt.", AutowrapMode = TextServer.AutowrapMode.WordSmart };
@@ -391,16 +390,17 @@ namespace SurvivorGame.UI
                 _wornBox.AddChild(free);
                 return;
             }
-            foreach (var w in worn) _wornBox.AddChild(WornCard(w, item));
+            foreach (var w in worn) _wornBox.AddChild(WornCard(w));
         }
 
-        /// <summary>Karte eines getragenen Teils; Werte, die das Angebot übertrifft, grün/rot daneben.</summary>
-        private static Control WornCard(ItemInstance worn, ItemInstance offer)
+        /// <summary>Karte eines getragenen Teils, farblich als angelegt hinterlegt (MenuStyle.MarkWorn).</summary>
+        private static Control WornCard(ItemInstance worn)
         {
             var card = new PanelContainer();
             var box = InventoryPanel.InfoCardBox();
             box.BorderColor = new Color(worn.RarityColor, 0.6f);
             box.ContentMarginTop = box.ContentMarginBottom = 5;
+            box.BgColor = MenuStyle.WornBg; // angelegt: farblich hinterlegt
             card.AddThemeStyleboxOverride("panel", box);
             var v = new VBoxContainer();
             v.AddThemeConstantOverride("separation", 1);
@@ -414,23 +414,9 @@ namespace SurvivorGame.UI
             row.AddChild(name);
             v.AddChild(row);
 
-            // Je Attribut: getragen → Angebot
-            var have = new Dictionary<StatAttribute, int>();
-            var want = new Dictionary<StatAttribute, int>();
-            foreach (var b in worn.Bonuses())  have[b.Attribute] = (have.TryGetValue(b.Attribute, out int n) ? n : 0) + b.Amount;
-            foreach (var b in offer.Bonuses()) want[b.Attribute] = (want.TryGetValue(b.Attribute, out int n) ? n : 0) + b.Amount;
-            var lines = new List<string>();
-            foreach (StatAttribute a in System.Enum.GetValues(typeof(StatAttribute)))
-            {
-                have.TryGetValue(a, out int h);
-                want.TryGetValue(a, out int w);
-                if (h == 0 && w == 0) continue;
-                int d = w - h;
-                string diff = d == 0 ? "" : d > 0 ? $"  [color=#{ItemInfo.Better.ToHtml(false)}]▲{d}[/color]" : $"  [color=#{ItemInfo.Worse.ToHtml(false)}]▼{-d}[/color]";
-                lines.Add($"[color=#{ItemInfo.AttributeColor(a).ToHtml(false)}]{a.ToGerman()}[/color] {(h > 0 ? "+" + h : "–")}{diff}");
-            }
+            // Nur die eigenen Werte – was sich beim Anlegen ändert, zeigt die Attributliste (▲▼)
             var stats = NewRich(12);
-            stats.Text = string.Join("\n", lines);
+            stats.Text = ItemInfo.BonusesBBCode(worn, "\n");
             v.AddChild(stats);
             return card;
         }

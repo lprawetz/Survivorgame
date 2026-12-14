@@ -169,7 +169,7 @@ namespace SurvivorGame.Abilities
         public override string Id          => "mor_knochenspeer";
         public override bool       FiresProjectiles => true;
         public override string Name        => "Knochenspeer";
-        public override string Description => "Eine Reihe Knochenspeere bricht in Richtung des nächsten Gegners aus dem Boden und trifft alles auf der Linie.";
+        public override string Description => "Knochenspeere brechen in Richtung des nächsten Gegners aus dem Boden und treffen alles auf der Linie. Mehrere Speere folgen kurz nacheinander in dieselbe Richtung.";
         public override (string Name, string Description) MasteryA => ("Knochenstern", "Speere brechen in 6 Richtungen hervor.");
         public override (string Name, string Description) MasteryB => ("Pfähler", "80 % längere Linie, 60 % mehr Schaden.");
 
@@ -180,26 +180,60 @@ namespace SurvivorGame.Abilities
             return s;
         }
 
+        /// <summary>Abstand zwischen zwei Speeren einer Salve (Sekunden).</summary>
+        private const float VolleyGap = 0.14f;
+
+        // Noch ausstehende Speere der laufenden Salve (gleiche Richtung, nacheinander)
+        private int     _pending;
+        private float   _pendingTimer;
+        private Vector2 _volleyDir;
+
+        public override void Update(float dt)
+        {
+            if (_pending > 0 && Alive)
+            {
+                _pendingTimer -= dt;
+                if (_pendingTimer <= 0f)
+                {
+                    _pending--;
+                    _pendingTimer = VolleyGap;
+                    SpawnSpear(_volleyDir);
+                }
+            }
+            base.Update(dt);
+        }
+
         protected override bool Trigger()
         {
             var t = Targeting.Nearest(Pos, 450f);
             if (t == null) return false;
             var s = S;
             Vector2 dir = (t.GlobalPosition - Pos).Normalized();
-            int n = Mastery == 1 ? 6 + Owner.Stats.ExtraProjectiles : N(s.Count);
-            float len = Area(s.Radius);
-            for (int i = 0; i < n; i++)
+            if (Mastery == 1)
             {
-                Vector2 d = Mastery == 1 ? dir.Rotated(Mathf.Tau * i / n) : dir.Rotated((i - (n - 1) / 2f) * 0.35f);
-                var line = new SkillZone
-                {
-                    Owner = Owner, GlobalPosition = Pos, Shape = ZoneShape.Line, Direction = d, Radius = len, Width = 30f,
-                    Duration = 0.35f, Color = new Color(0.92f, 0.9f, 0.82f), AboveEntities = true,
-                };
-                line.OnTick = (z, list) => HitAll(list, s.Damage);
-                Spawn(line);
+                // Knochenstern: alle Richtungen gleichzeitig
+                int n6 = 6 + Owner.Stats.ExtraProjectiles;
+                for (int i = 0; i < n6; i++) SpawnSpear(dir.Rotated(Mathf.Tau * i / n6));
+                return true;
             }
+            // Mehrere Speere brechen kurz nacheinander in dieselbe Richtung hervor
+            SpawnSpear(dir);
+            _volleyDir    = dir;
+            _pending      = N(s.Count) - 1;
+            _pendingTimer = VolleyGap;
             return true;
+        }
+
+        private void SpawnSpear(Vector2 d)
+        {
+            var s = S;
+            var line = new SkillZone
+            {
+                Owner = Owner, GlobalPosition = Pos, Shape = ZoneShape.Line, Direction = d, Radius = Area(s.Radius), Width = 30f,
+                Duration = 0.35f, Color = new Color(0.92f, 0.9f, 0.82f), AboveEntities = true,
+            };
+            line.OnTick = (z, list) => HitAll(list, s.Damage);
+            Spawn(line);
         }
     }
 

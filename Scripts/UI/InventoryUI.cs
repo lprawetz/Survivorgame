@@ -5,9 +5,9 @@ namespace SurvivorGame.UI
 {
     /// <summary>
     /// Inventar direkt aus dem Spiel: Steuerkreuz oben (Gamepad), I (Tastatur WASD) bzw. Num 1
-    /// (Tastatur Pfeile). Wie beim Händler bekommt dann JEDER Spieler sein eigenes Inventar und
-    /// bedient es gleichzeitig (SeatHost). B schließt das eigene, Esc das des Tastaturspielers;
-    /// sind alle zu, läuft das Spiel weiter. Nicht mehr über das Pausenmenü erreichbar.
+    /// (Tastatur Pfeile). Jeder Spieler bedient sein eigenes Inventar (SeatHost). In der Wildnis geht
+    /// es für ALLE auf und das Spiel steht, bis alle es geschlossen haben (GroupMenu); im Dorf nur für
+    /// den Spieler selbst. B schließt das eigene, Esc das des Tastaturspielers. Nicht über das Pausenmenü erreichbar.
     /// </summary>
     public partial class InventoryUI : CanvasLayer
     {
@@ -34,12 +34,33 @@ namespace SurvivorGame.UI
 
         public override void _Process(double delta)
         {
-            if (GetTree().Paused) return; // nur aus dem laufenden Spiel
+            // Nur aus dem laufenden Spiel – oder als Wartender im Gruppenmenü (Inventar noch einmal öffnen)
+            bool group = GroupMenu.Active && !PauseController.IsPausedFor(PauseController.Menu);
+            if (GetTree().Paused && !group) return;
             if (Engine.GetProcessFrames() <= _closedFrame + 1) return;
             var input = PlayerInputManager.Instance;
             if (input == null) return;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
-                if (node is Player p && !_host.IsOpen(p.PlayerIndex) && input.IsInventoryJustPressed(p.PlayerIndex)) Open(p.PlayerIndex);
+                if (node is Player p && !_host.IsOpen(p.PlayerIndex) && input.IsInventoryJustPressed(p.PlayerIndex))
+                {
+                    if (group) Open(p.PlayerIndex);
+                    else OpenFromGame(p);
+                }
+        }
+
+        /// <summary>
+        /// Inventar-Taste im laufenden Spiel: in der Wildnis geht es für ALLE auf und das Spiel steht,
+        /// bis alle es geschlossen haben (GroupMenu); im Dorf nur für diesen Spieler.
+        /// </summary>
+        private void OpenFromGame(Player opener)
+        {
+            if (!GroupMenu.IsWilderness(opener)) { Open(opener.PlayerIndex); return; }
+            if (PauseController.JustLeftMenu(opener.PlayerIndex)) return;
+            bool any = false;
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && IsInstanceValid(p) && !PauseController.IsInMenu(p.PlayerIndex))
+                    any |= Open(p.PlayerIndex, force: true);
+            if (any) GroupMenu.Begin(this);
         }
 
         /// <summary>Erstes Inventar-Menü im Baum (für den Wechsel aus Laden/Dorf per Tab).</summary>
@@ -50,10 +71,10 @@ namespace SurvivorGame.UI
         /// Inventar eines Spielers öffnen (die anderen spielen weiter). Mit <paramref name="returnTo"/>
         /// kommt man per Tab / B / „Zurück“ wieder in das Menü, aus dem man gewechselt hat.
         /// </summary>
-        public bool Open(int playerIndex, System.Action returnTo = null, string returnLabel = null)
+        public bool Open(int playerIndex, System.Action returnTo = null, string returnLabel = null, bool force = false)
         {
             if (_host.IsOpen(playerIndex)) return false;
-            if (returnTo == null && PauseController.JustLeftMenu(playerIndex)) return false;
+            if (returnTo == null && !force && PauseController.JustLeftMenu(playerIndex)) return false;
             bool opened = false;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
                 if (node is Player p && IsInstanceValid(p) && p.PlayerIndex == playerIndex)
@@ -74,6 +95,7 @@ namespace SurvivorGame.UI
                 (k.Keycode != Key.Escape && k.PhysicalKeycode != Key.Escape)) return;
             int slot = PlayerInputManager.Instance?.GetSlotForEvent(e) ?? -1;
             if (_host.IsOpen(slot)) _host.Close(slot);
+            else if (GroupMenu.Active) return; // Wartender Tastaturspieler: nicht die Fenster der anderen schließen
             else _host.CloseAll();
             GetViewport().SetInputAsHandled();
         }

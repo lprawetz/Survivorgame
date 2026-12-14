@@ -48,6 +48,7 @@ namespace SurvivorGame.Abilities
             float dt = (float)delta;
             Trait?.Update(dt);
             if (Owner.IsDead) return;
+            if (Villages.Village.AllPlayersInside) return; // Rast im Dorf: keine Angriffe, Abklingzeiten ruhen
             foreach (var a in Slots) a?.Update(dt);
         }
 

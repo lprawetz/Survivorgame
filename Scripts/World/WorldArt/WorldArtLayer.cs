@@ -93,7 +93,7 @@ namespace SurvivorGame.WorldArt
         private readonly HashSet<Sprite2D> _fadeNow = new();
 
         // Lichtungen (z. B. um Händler): keine Bäume, Waldboden wird dort zur Wiese
-        public const float MerchantClearing = 150f;
+        public const float MerchantClearing = 240f;   // Händlerlager (MerchantCamp.Bounds)
         private readonly List<Vector3> _clearings = new(); // x, y, Radius
 
         /// <summary>Hängt die Probe an die Spielwelt, wenn sie in den Einstellungen aktiv ist.</summary>
@@ -514,7 +514,8 @@ namespace SurvivorGame.WorldArt
                         foreach (var t in art.Trees)
                         {
                             float dx = p.X - t.Base.X, dy = p.Y - t.Base.Y;
-                            if (Mathf.Abs(dx) < t.Def.Size.X * 0.33f && dy < -SortLift && dy > -t.Def.Base.Y * 0.95f)
+                            // Großzügiger Bereich (auch knapp neben und über der Krone), damit man im Wald den Überblick behält
+                            if (Mathf.Abs(dx) < t.Def.Size.X * 0.5f + 14f && dy < -SortLift + 6f && dy > -t.Def.Base.Y * 1.1f - 12f)
                                 _fadeNow.Add(t.Sprite);
                         }
                     }
