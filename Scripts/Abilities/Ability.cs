@@ -55,17 +55,33 @@ namespace SurvivorGame.Abilities
         public bool IsMaxed => Level >= MaxLevel;
 
         /// <summary>Attribut, mit dem der Schaden dieser Fähigkeit wächst.</summary>
-        public Characters.StatAttribute ScalingAttribute =>
-            Kind == DamageKind.Magic ? Characters.StatAttribute.Intelligence : Characters.StatAttribute.Strength;
+        public Characters.StatAttribute ScalingAttribute => ScalingFor(Kind, Owner?.Data ?? Character);
 
-        /// <summary>Kurzform für den HUD (INT / STR).</summary>
-        public string ScalingShort => Kind == DamageKind.Magic ? "INT" : "STR";
+        /// <summary>Charakter, zu dessen Pool die Fähigkeit gehört (für die Skalierung vor dem Erlernen).</summary>
+        public Characters.CharacterData Character { get; set; }
+
+        /// <summary>Magisch: Intelligenz; physisch: Stärke bzw. das Kampfattribut des Charakters (Vehyr: Geschick).</summary>
+        public static Characters.StatAttribute ScalingFor(DamageKind kind, Characters.CharacterData character) =>
+            kind == DamageKind.Magic ? Characters.StatAttribute.Intelligence
+                                     : character?.PhysicalAttribute ?? Characters.StatAttribute.Strength;
+
+        /// <summary>Kurzform für den HUD (INT / STR / GES).</summary>
+        public string ScalingShort => ScalingAttribute switch
+        {
+            Characters.StatAttribute.Intelligence => "INT",
+            Characters.StatAttribute.Agility      => "GES",
+            _                                     => "STR",
+        };
 
         /// <summary>z. B. „Magisch · skaliert mit Intelligenz".</summary>
         public string ScalingLabel => $"{(Kind == DamageKind.Magic ? "Magisch" : "Physisch")} · skaliert mit {Characters.AttributeExtensions.ToGerman(ScalingAttribute)}";
 
-        public static Color ScalingColor(Characters.StatAttribute a) =>
-            a == Characters.StatAttribute.Intelligence ? new Color(0.55f, 0.75f, 1f) : new Color(1f, 0.65f, 0.4f);
+        public static Color ScalingColor(Characters.StatAttribute a) => a switch
+        {
+            Characters.StatAttribute.Intelligence => new Color(0.55f, 0.75f, 1f),
+            Characters.StatAttribute.Agility      => new Color("FDCA3A"),
+            _                                     => new Color(1f, 0.65f, 0.4f),
+        };
 
         public string MasteryName => Mastery switch { 1 => MasteryA.Name, 2 => MasteryB.Name, _ => null };
 
@@ -139,7 +155,7 @@ namespace SurvivorGame.Abilities
         /// <summary>Schaden nach Attributen und Charakter-/Fähigkeitsboni (ohne Krit).</summary>
         protected float Dmg(float baseDamage)
         {
-            float scale = Kind == DamageKind.Magic ? Owner.Stats.MagicScale : Owner.Stats.PhysicalScale;
+            float scale = Owner.Stats.ScaleFor(ScalingAttribute);
             return baseDamage * scale * Manager.DamageMultiplier;
         }
 

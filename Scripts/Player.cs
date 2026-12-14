@@ -147,6 +147,7 @@ namespace SurvivorGame
         public override void _Ready()
         {
             AddToGroup("player");
+            CollisionMask |= WorldArt.WorldArtLayer.SolidLayer;   // Dorfmauern, Häuser, Bäume, Felsen
             _sprite    = GetNodeOrNull<Sprite2D>("Sprite2D");
             SetManager = GetNodeOrNull<SetManager>("SetManager");
             // Set-Fähigkeit wieder bereit → kurzes Aufblitzen in der Set-Farbe direkt am Charakter

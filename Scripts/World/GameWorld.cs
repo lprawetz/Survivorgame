@@ -98,6 +98,7 @@ namespace SurvivorGame
             AddChild(VillageSystem);
             AddChild(new VillageUI { Name = "VillageUI" });
             AddChild(new InventoryUI { Name = "InventoryUI" });
+            AddChild(new GroupMenu { Name = "GroupMenu" });
             VillageSystem.Announcement += hud.ShowMessage;
 
             // Legendäre Schmieden und Einblendung beim Entdecken von Orten
@@ -164,7 +165,7 @@ namespace SurvivorGame
         /// <summary>Runde geschafft: ab jetzt wird die Karte dieser Runde dauerhaft übernommen.</summary>
         private bool _runWon;
 
-        public override void _Process(double delta) => ElapsedTime += (float)delta;
+        public override void _Process(double delta) { if (!Villages.Village.AllPlayersInside) ElapsedTime += (float)delta; } // Rast im Dorf: Zeit steht
 
         private void OnRoundWon()
         {

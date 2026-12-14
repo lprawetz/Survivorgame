@@ -170,7 +170,7 @@ namespace SurvivorGame.UI.Menus
         private void RefreshTexts()
         {
             var learned = _save.GetLearned(CharacterId);
-            _stats.Text = $"Erinnerungen: {_save.GetMemories(CharacterId)}     ausgegeben {_graph.Spent(learned)} / {_graph.FullCost}     " +
+            _stats.Text = $"Erinnerungen: {_save.GetMemories(CharacterId)}     {Essence.Name(CharacterId)}: {_save.GetEssence(CharacterId)}     ausgegeben {_graph.Spent(learned)} / {_graph.FullCost}     " +
                           $"Punkte {learned.Count} / {_graph.Nodes.Count - 1}     Merkmal: {Abilities.CharacterTrait.Create(CharacterId)?.Name}";
             _hint.Text = _view.Flight
                 ? "FLUGMODUS   ·   Stick / WASD: fliegen   ·   LT/RT · +/− · Mausrad: Zoom   ·   A / Enter: auf Punkt einrasten   ·   Y / F / B: Flug beenden"
@@ -236,11 +236,11 @@ namespace SurvivorGame.UI.Menus
                 }
                 else
                 {
-                    string reason = _graph.CanLearn(node, learned, memories);
-                    int cost = _graph.CostOf(node, learned);
+                    string reason = _graph.CanLearn(node, learned, memories, _save.GetEssence(CharacterId));
+                    string cost = CostText(node, learned);
                     _tipState.Text = reason == null
-                        ? $"Kosten: {cost} Erinnerungen   ·   {(_view.Flight ? "A: einrasten, dann lernen" : "A / Enter: lernen")}"
-                        : $"Kosten: {cost}   ·   {reason}";
+                        ? $"Kosten: {cost}   ·   {(_view.Flight ? "A: einrasten, dann lernen" : "A / Enter: lernen")}"
+                        : $"Kosten: {cost}\n{reason}";
                     _tipState.AddThemeColorOverride("font_color", reason == null ? MenuStyle.Accent : new Color(0.9f, 0.55f, 0.55f));
                 }
             }
@@ -397,16 +397,24 @@ namespace SurvivorGame.UI.Menus
             if (node == null || node.Kind == TreePointKind.Start) return;
             var learned = _save.GetLearned(CharacterId);
             if (_graph.IsLearned(node, learned)) return;
-            int cost = _graph.CostOf(node, learned);
+            string cost = CostText(node, learned);
             if (_save.TryLearnNode(CharacterId, node.Id, out string reason))
             {
-                Flash($"Gelernt: {node.Name}  (−{cost} Erinnerungen)");
+                Flash($"Gelernt: {node.Name}  (−{cost})");
                 _view.Setup(_graph, _save.GetLearned(CharacterId), _element);
                 _view.Burst(node);
             }
             else Flash(reason);
             _resetArmed = false;
             RefreshTexts();
+        }
+
+        /// <summary>„10 Erinnerungen + 1 Glutessenz“ (Essenz nur bei Kernpunkten und Schlusssteinen).</summary>
+        private string CostText(TreePoint node, ICollection<string> learned)
+        {
+            int ess = SkillGraph.EssenceCostOf(node);
+            string text = $"{_graph.CostOf(node, learned)} Erinnerungen";
+            return ess > 0 ? $"{text} + {ess} {Essence.Name(CharacterId)}" : text;
         }
 
         private void OnNodeClicked(TreePoint node)
@@ -435,10 +443,10 @@ namespace SurvivorGame.UI.Menus
                 if (_view.Flight) SetFlight(false);
                 return;
             }
-            int refund = _save.ResetTree(CharacterId);
+            int refund = _save.ResetTree(CharacterId, out int essRefund);
             _resetArmed = false;
             _view.Setup(_graph, _save.GetLearned(CharacterId), _element);
-            Flash($"Zurückgesetzt: {refund} Erinnerungen erstattet");
+            Flash($"Zurückgesetzt: {refund} Erinnerungen" + (essRefund > 0 ? $" und {essRefund} {Essence.Name(CharacterId)}" : "") + " erstattet");
             RefreshTexts();
         }
 

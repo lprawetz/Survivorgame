@@ -10,7 +10,7 @@ namespace SurvivorGame.UI
     /// <summary>
     /// Inventar (InventoryUI: Steuerkreuz oben / I), Diablo-Stil, in drei Spalten (passt in 1152 × 648):
     ///   - Links die Figur mit 8 Plätzen; belegten Platz wählen = ablegen. Darunter nur das aktive Set.
-    ///   - Mitte der Rucksack (wählen = anlegen) und die Sets als kompakte Zeilen (wählen = ganzes Set anlegen).
+    ///   - Mitte als Reiter (LB/RB): Rucksack (wählen = anlegen) und Sets als kompakte Zeilen (wählen = ganzes Set anlegen).
     ///   - Rechts Attribute (mit ▲▼-Vorschau), Materialien und eine Detailkarte zum gewählten Element.
     /// Im Koop gibt es oben eine Spielerauswahl. Komplett im Code aufgebaut, mit Gamepad/Tastatur bedienbar.
     /// </summary>
@@ -89,26 +89,28 @@ namespace SurvivorGame.UI
             var mid = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             mid.AddThemeConstantOverride("separation", 6);
             columns.AddChild(mid);
-            mid.AddChild(MenuStyle.Header("Rucksack"));
-            var bagScroll = new ScrollContainer
+            // Rucksack und Sets als Reiter (LB/RB): jede Liste bekommt die volle Höhe
+            _bagScroll = new ScrollContainer
             {
-                CustomMinimumSize    = new Vector2(0, 2 * BagSize + 10),
+                SizeFlagsVertical    = SizeFlags.ExpandFill,
                 HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
                 FollowFocus          = true,
             };
-            mid.AddChild(bagScroll);
             _bagGrid = new GridContainer { Columns = 7 };
             _bagGrid.AddThemeConstantOverride("h_separation", 6);
             _bagGrid.AddThemeConstantOverride("v_separation", 6);
-            bagScroll.AddChild(_bagGrid);
+            _bagScroll.AddChild(_bagGrid);
 
-            mid.AddChild(MenuStyle.Header("Sets"));
             var setScroll = new ScrollContainer
             {
                 SizeFlagsVertical    = SizeFlags.ExpandFill,
                 HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
                 FollowFocus          = true,
             };
+            _setScroll = setScroll;
+            _midTabs = new MenuTabs(MidTabs, _midTab, ShowMidTab, _player?.PlayerIndex ?? 0, 130f);
+            mid.AddChild(_midTabs);
+            mid.AddChild(_bagScroll);
             mid.AddChild(setScroll);
             _setList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             _setList.AddThemeConstantOverride("separation", 4);
@@ -157,9 +159,12 @@ namespace SurvivorGame.UI
             _infoAction.AddThemeColorOverride("font_color", MenuStyle.Accent);
             info.AddChild(_infoAction);
 
-            _backButton = new Button { Text = ReturnTo != null ? $"Zurück: {ReturnLabel ?? "Laden"}" : "Zurück", CustomMinimumSize = new Vector2(180, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
-            _backButton.Pressed += Close;
-            _backButton.FocusEntered += () => ShowInfo(null, "");
+            // Schließen / Zurück liegt fest auf B (Esc, Rücktaste) – nicht per Stick anwählbar
+            int pi = _player?.PlayerIndex ?? 0;
+            _backButton = MenuKeys.KeyButton(ReturnTo != null ? $"Zurück: {ReturnLabel ?? "Laden"}" : "Schließen",
+                                             PlayerInputManager.Instance?.CancelLabel(pi) ?? "B", Close, 180);
+            _backButton.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            ShowMidTab(_midTab);
             if (_player != null) Rebuild(null);
             root.AddChild(_backButton);
         }
@@ -198,7 +203,25 @@ namespace SurvivorGame.UI
         /// <summary>Name des Menüs, in das ReturnTo zurückführt (für den Button).</summary>
         public string ReturnLabel { get; set; }
 
-        public void OnShoulder(int direction) { }
+        /// <summary>LB / RB (Q / E): Reiter der mittleren Spalte (Rucksack ⇄ Sets).</summary>
+        public void OnShoulder(int direction) => _midTabs?.Step(direction);
+
+        private static readonly string[] MidTabs = { "Rucksack", "Sets" };
+        private MenuTabs        _midTabs;
+        private ScrollContainer _bagScroll, _setScroll;
+        private int             _midTab;
+
+        private void ShowMidTab(int tab)
+        {
+            _midTab = tab;
+            if (_bagScroll != null) _bagScroll.Visible = tab == 0;
+            if (_setScroll != null) _setScroll.Visible = tab == 1;
+            // Markierung in die sichtbare Liste setzen (sonst bliebe sie auf etwas Verstecktem)
+            if (_player == null || Host == null || !IsInsideTree()) return;
+            Node list = tab == 0 ? _bagGrid : _setList;
+            foreach (Node c in list.GetChildren())
+                if (c is BaseButton b && b.Visible && !b.Disabled) { Host.Select(_player.PlayerIndex, b); return; }
+        }
 
         /// <summary>Y / Tab: zurück in das Menü, aus dem man gewechselt hat.</summary>
         public void OnToggle() { if (ReturnTo != null) Close(); }
@@ -252,7 +275,7 @@ namespace SurvivorGame.UI
                 _focusables.TryGetValue("bag:0", out focus); // Rucksack-Platz ist weg → erster Platz
             if (focus == null)
                 foreach (var c in _focusables.Values) { focus = c; break; }
-            focus ??= _backButton;
+            if (focus == null) return; // nichts wählbar (Schließen liegt auf einer Taste)
             int owner = _player.PlayerIndex;
             Callable.From(() => { if (IsInstanceValid(focus) && focus.IsInsideTree()) Host?.Select(owner, focus); }).CallDeferred();
         }
@@ -271,6 +294,7 @@ namespace SurvivorGame.UI
                 if (item != null)
                 {
                     btn.Pressed += () => { sm.UnequipToBag(slot); Rebuild($"slot:{slot}"); };
+                    MenuStyle.MarkWorn(btn); // angelegt: farblich hinterlegt
                     Hook(btn, $"slot:{slot}", item, "Wählen: ablegen");
                 }
                 else
@@ -474,11 +498,11 @@ namespace SurvivorGame.UI
         /// <summary>Attributänderung, wenn der Gegenstand angelegt (Rucksack) bzw. abgelegt (getragen) würde.</summary>
         private Dictionary<StatAttribute, int> PreviewDelta(ItemInstance item) => ItemInfo.EquipDelta(_player?.SetManager, item);
 
-        /// <summary>Ausdauer: Name und Abklingzeit des eigenen Ausweich-Moves.</summary>
+        /// <summary>Beweglichkeit: Name und Abklingzeit des eigenen Ausweich-Moves.</summary>
         private string DodgeText(CharacterStats s)
         {
             var move = SurvivorGame.Abilities.DodgeMove.StyleOf(_player?.CharacterId);
-            return $"{move.Name} alle {move.BaseCooldown / s.DodgeCooldownDivisor:0.#} s  (je Punkt 3 % schneller, höchstens doppelt so schnell)";
+            return $"{move.Name} alle {move.BaseCooldown / s.DodgeCooldownDivisor:0.#} s  (je Punkt {CharacterStats.DodgeHastePerPoint * 100f:0} % schneller, höchstens {CharacterStats.MaxDodgeDivisor:0.#}-mal so schnell)";
         }
 
         /// <summary>Details eines Attributs im Infofeld: Herkunft der Punkte und was sie gerade bewirken.</summary>
@@ -493,14 +517,19 @@ namespace SurvivorGame.UI
             _infoName.Text = $"{a.ToGerman()}  {total}";
             _infoType.Text = $"{total - items} Grundwert, Level-ups, Skilltree  ·  {items} Gegenstände";
             _infoName.AddThemeColorOverride("font_color", AttributeColor(a));
+            var physical = _player.Data?.PhysicalAttribute ?? StatAttribute.Strength;
             string effect = a switch
             {
                 StatAttribute.Intelligence => $"Schaden magischer Fähigkeiten ×{s.MagicScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nFür alle: Erfahrung +{s.XpBonus * 100f:0.#} % (0,5 % je Punkt, höchstens 25 %)  ·  Sammelradius +{s.PickupBonus:0} px  ·  Set-Fähigkeit +{s.Intelligence} %",
-                StatAttribute.Strength     => $"Schaden physischer Fähigkeiten ×{s.PhysicalScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nFür alle: Leben +{s.Strength * 3} (3 je Punkt)  ·  Rückstoß +{(s.KnockbackScale - 1f) * 100f:0} % (1 % je Punkt)",
+                StatAttribute.Strength when physical == StatAttribute.Strength
+                                           => $"Schaden physischer Fähigkeiten ×{s.PhysicalScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nFür alle: Leben +{s.Strength * 3} (3 je Punkt)  ·  Rückstoß +{(s.KnockbackScale - 1f) * 100f:0} % (1 % je Punkt)",
+                StatAttribute.Strength     => $"Leben +{s.Strength * 3} (3 je Punkt)  ·  Rückstoß +{(s.KnockbackScale - 1f) * 100f:0} % (1 % je Punkt)",
+                StatAttribute.Agility when physical == StatAttribute.Agility
+                                           => $"Schaden physischer Fähigkeiten ×{s.AgilityScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nKrit-Chance {s.CritChance * 100f:0} %  (2 % je Punkt)  ·  Abklingzeiten ÷{s.AbilityHaste:0.00}  (3 % je Punkt)  ·  Ausweichchance {s.DodgeChance * 100f:0.#} %  (0,3 % je Punkt, höchstens 20 %)",
                 StatAttribute.Agility      => $"Krit-Chance {s.CritChance * 100f:0} %  (2 % je Punkt)  ·  Abklingzeiten ÷{s.AbilityHaste:0.00}  (3 % je Punkt)\nAusweichchance {s.DodgeChance * 100f:0.#} %  (0,3 % je Punkt, höchstens 20 %)",
                 StatAttribute.Constitution => $"Leben +{s.Constitution * 15} (15 je Punkt)  ·  Regeneration {s.HpRegen:0.0}/s\nSchadensreduktion {s.DamageReduction * 100f:0} %  (2 % je Punkt, höchstens 40 %)",
                 StatAttribute.Willpower    => $"Fläche ×{s.AbilityArea:0.00}  ·  Dauer ×{s.AbilityDuration:0.00}\nSet-Fähigkeit: Stärke ×{s.AbilityPower:0.00}, Abklingzeit −{s.AbilityCooldownReduction * 100f:0} %",
-                _                          => $"Bewegungstempo {s.MoveSpeed:0}  (80 + 10 je Punkt)  ·  {DodgeText(s)}\nGeschosse +{s.ExtraProjectiles}  (+1 je {CharacterStats.PointsPerProjectile} Punkte, höchstens +{CharacterStats.MaxExtraProjectiles})" +
+                _                          => $"Bewegungstempo {s.MoveSpeed:0}  ({CharacterStats.BaseMoveSpeed:0} + {CharacterStats.MoveSpeedPerPoint:0} je Punkt)  ·  {DodgeText(s)}\nGeschosse +{s.ExtraProjectiles}  (+1 je {CharacterStats.PointsPerProjectile} Punkte, höchstens +{CharacterStats.MaxExtraProjectiles})" +
                                               (s.ExtraProjectiles < CharacterStats.MaxExtraProjectiles ? $"  ·  nächstes bei {(s.ExtraProjectiles + 1) * CharacterStats.PointsPerProjectile}" : ""),
             };
             _infoStats.Text = effect;

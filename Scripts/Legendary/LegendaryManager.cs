@@ -207,7 +207,7 @@ namespace SurvivorGame.Legendary
         private void OnAnyKilled(EnemyBase e)
         {
             if (!IsInstanceValid(e) || e.Summoned || e.IsInGroup("legendary_foe")) return;
-            if (e.LastHitBy != null && IsInstanceValid(e.LastHitBy) && Villages.Village.IsInside(e.LastHitBy.GlobalPosition)) return;
+            if (Villages.Village.AllPlayersInside) return; // Rast im Dorf: keine Beute
             if (e.IsBoss) TryDropAny(e.GlobalPosition, BossChance);
             else if (e.IsElite) TryDropAny(e.GlobalPosition, EliteChance);
         }

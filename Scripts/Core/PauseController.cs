@@ -20,6 +20,8 @@ namespace SurvivorGame.Core
         public const string Menu     = "menu";
         public const string Shop     = "shop";
         public const string Inventory = "inventory";
+        /// <summary>Gruppenmenü in der Wildnis (UI.GroupMenu): steht, bis ALLE ihr Fenster geschlossen haben.</summary>
+        public const string Group    = "group_menu";
         public const string GameOver = "game_over";
         public const string Cutscene = "cutscene";
 

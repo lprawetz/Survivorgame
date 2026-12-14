@@ -105,7 +105,7 @@ namespace SurvivorGame.Progression
             // Stamm – bei allen gleich
             Node(0, 0, "st_fokus",    "Fokus",       5, $"+1 {mainAttrName} zu Rundenbeginn",          ("attr:main", 1f));
             Node(0, 0, "st_zaeh",     "Zähigkeit",   5, "+1 Konstitution zu Rundenbeginn",             ("attr:Constitution", 1f));
-            Node(0, 0, "st_wanderer", "Wanderer",    3, "+1 Ausdauer zu Rundenbeginn",                 ("attr:Endurance", 1f));
+            Node(0, 0, "st_wanderer", "Wanderer",    3, "+1 Beweglichkeit zu Rundenbeginn",                 ("attr:Endurance", 1f));
             Node(0, 0, "st_goldader", "Goldader",    5, "+5 % Gold",                                   ("g:gold", 0.05f));
             Node(0, 0, "st_sammler",  "Sammler",     3, "+20 % Materialfunde",                         ("g:mat", 0.2f));
             Node(0, 0, "st_glueck",   "Glückspilz",  2, "1× kostenlos „Neu würfeln“ pro Runde",        ("g:reroll", 1f));

@@ -94,7 +94,8 @@ namespace SurvivorGame.UI
         private readonly bool            _coop;
         private string          _focusKey;
         private ItemInstance    _enchantItem;   // Verzauberer: aufgerufener Gegenstand
-        private int             _smithTab;      // Schmied: 0 Aufwerten, 1 Veredeln, 2 Set schmieden, 3 Verwerten
+        private bool            _keepStatus;    // Truhe: Ergebnis-Meldung nach dem Drücken stehen lassen
+        private int             _smithTab;      // gewählter Reiter (Schmied: 0 Aufwerten, 1 Veredeln, 2 Set schmieden, 3 Verwerten; Truhe; Verzauberer)
 
         /// <summary>Schmied: anfangs gewählter Reiter (beim Zurückkommen aus dem Inventar).</summary>
         public int SmithTab { get => _smithTab; set => _smithTab = value; }
@@ -159,12 +160,24 @@ namespace SurvivorGame.UI
             var foot = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
             foot.AddThemeConstantOverride("separation", 12);
             box.AddChild(foot);
-            var toInv = new Button { Text = $"Inventar  ({PlayerInputManager.Instance?.ToggleLabel(_player.PlayerIndex) ?? "Y"})", CustomMinimumSize = new Vector2(220, 0) };
-            toInv.Pressed += OnToggle;
-            foot.AddChild(toInv);
-            var close = new Button { Text = "Schließen", CustomMinimumSize = new Vector2(220, 0) };
-            close.Pressed += Close;
-            foot.AddChild(close);
+            // Fuß-Aktionen liegen fest auf Tasten (Y / B) – mit dem Stick bleibt man in der Liste
+            var input = PlayerInputManager.Instance;
+            int pi = _player.PlayerIndex;
+            if (_building.BuildingKind == VillageBuilding.Kind.Truhe)
+            {
+                // Truhe: schlichtes Navigationsglossar statt Buttons (wie auf der Weltkarte)
+                walletRow.Visible = false;   // Gold und Material spielen hier keine Rolle
+                var hint = new Label { HorizontalAlignment = HorizontalAlignment.Center, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                MenuStyle.StyleOutlined(hint, 11, new Color(MenuStyle.TextNormal, 0.65f));
+                hint.Text = $"Stick / Pfeile: Bruchstück wählen   ·   {input?.ConfirmLabel(pi) ?? "A"}: einlagern bzw. mitnehmen   ·   " +
+                            $"{input?.ToggleLabel(pi) ?? "Y"}: Inventar   ·   {input?.CancelLabel(pi) ?? "B"}: Schließen";
+                foot.AddChild(hint);
+            }
+            else
+            {
+                foot.AddChild(MenuKeys.KeyButton("Inventar", input?.ToggleLabel(pi) ?? "Y", OnToggle, 180));
+                foot.AddChild(MenuKeys.KeyButton("Schließen", input?.CancelLabel(pi) ?? "B", OnCancel, 180));
+            }
 
             string village = _building.Village?.VillageName;
             _title.Text = _building.DisplayTitle + (string.IsNullOrEmpty(village) ? "" : $" – {village}") +
@@ -174,11 +187,10 @@ namespace SurvivorGame.UI
             Refresh();
         }
 
-        /// <summary>B / Rücktaste: Verzauberer erst zurück zur Gegenstandsauswahl, sonst schließen.</summary>
+        /// <summary>B / Rücktaste / Esc: Verzauberer erst zurück zur Gegenstandsauswahl, sonst schließen.</summary>
         public void OnCancel()
         {
             if (_enchantItem != null) { _enchantItem = null; _focusKey = null; _status.Text = ""; Refresh(); }
-            else if (_building.BuildingKind == VillageBuilding.Kind.Schmied && _smithTab != 0) SelectSmithTab(0);
             else Close();
         }
 
@@ -193,28 +205,39 @@ namespace SurvivorGame.UI
             if (inv.Open(idx, () => ui.Reopen(building, idx, tab), building.DisplayTitle)) ui.CloseSeat(idx);
         }
 
-        /// <summary>LB / RB: beim Schmied die Reiter wechseln.</summary>
+        /// <summary>LB / RB (Q / E): Reiter wechseln (Schmied, Truhe, Verzauberer).</summary>
         public void OnShoulder(int direction)
         {
-            if (_building.BuildingKind != VillageBuilding.Kind.Schmied) return;
-            SelectSmithTab((_smithTab + direction + SmithTabs.Length) % SmithTabs.Length);
+            var titles = TabTitles();
+            if (titles == null || titles.Length < 2) return;
+            SelectTab(Mathf.PosMod(_smithTab + direction, titles.Length));
         }
 
-        private void SelectSmithTab(int tab)
+        private void SelectTab(int tab)
         {
-            _smithTab = tab; _focusKey = $"tab{tab}"; _status.Text = "";
+            _smithTab = tab; _focusKey = null; _status.Text = "";
+            if (_building.BuildingKind == VillageBuilding.Kind.Verzauberer) _enchantItem = null;
             Refresh();
             if (_scroll != null) _scroll.ScrollVertical = 0;
+            _ui?.Host.SelectFirst(_player.PlayerIndex);
         }
+
+        /// <summary>Reiter des Gebäudes (null = keine).</summary>
+        private string[] TabTitles() => _building.BuildingKind switch
+        {
+            VillageBuilding.Kind.Schmied     => SmithTabs,
+            _                                => null,
+        };
 
         private static string Subtitle(VillageBuilding.Kind k) => k switch
         {
-            VillageBuilding.Kind.Schmied          => "Wertet Gegenstände auf (+1 bis +5), veredelt Materialien, schmiedet Set-Teile und verwertet Altes. LB/RB wechselt den Reiter.",
+            VillageBuilding.Kind.Schmied          => "Wertet Gegenstände auf (+1 bis +5), veredelt Materialien, schmiedet Set-Teile und verwertet Altes.",
             VillageBuilding.Kind.Materialhaendler => "Kauft und verkauft Materialien. Das Material des Dorfes ist günstiger.",
             VillageBuilding.Kind.Gluecksspiel     => "Unbekannte Ware – was drin ist, zeigt sich erst nach dem Kauf.",
             VillageBuilding.Kind.Verzauberer      => "Ruf einen Gegenstand auf und wähle, welche Eigenschaft neu gewürfelt wird – oder füge eine Verzauberung hinzu.",
             VillageBuilding.Kind.Truhe            => "Alle Dorftruhen dieser Welt teilen sich einen Speicher. Was hier liegt, bleibt – auch wenn die Runde scheitert.",
             VillageBuilding.Kind.Esse             => "Hier werden legendäre Waffen aus ihren drei Bruchstücken neu geschmiedet.",
+            VillageBuilding.Kind.Schrein          => "Ein Ritual verwandelt veredeltes Material deines Elements in Essenz. Sie bleibt für immer und öffnet die großen Punkte im Erinnerungsbaum.",
             _                                     => "Jagdaufträge gegen besondere Gegner. Nur einer zur Zeit.",
         };
 
@@ -227,10 +250,11 @@ namespace SurvivorGame.UI
             foreach (Node c in _materials.GetChildren()) { _materials.RemoveChild(c); c.QueueFree(); }
             foreach (Node c in _tabBar.GetChildren()) { _tabBar.RemoveChild(c); c.QueueFree(); }
             _tabBar.Visible = false;
+            if (TabTitles() is { } tabTitles && _smithTab >= tabTitles.Length) _smithTab = 0;
 
             var economy = GameWorld.Instance?.Experience;
             _wallet.Text = $"Gold: {economy?.GetGold(_player.PlayerIndex) ?? 0}";
-            bool smith = _building.BuildingKind == VillageBuilding.Kind.Schmied;
+            bool smith = _building.BuildingKind is VillageBuilding.Kind.Schmied or VillageBuilding.Kind.Schrein;
             foreach (MaterialType m in Enum.GetValues(typeof(MaterialType)))
             {
                 int have = economy?.GetMaterial(_player.PlayerIndex, m) ?? 0;
@@ -252,7 +276,16 @@ namespace SurvivorGame.UI
                 case VillageBuilding.Kind.Verzauberer:      BuildEnchant();  break;
                 case VillageBuilding.Kind.Truhe:            BuildChest();    break;
                 case VillageBuilding.Kind.Esse:             BuildForge();    break;
+                case VillageBuilding.Kind.Schrein:          BuildShrine();   break;
                 default:                                    BuildInn();      break;
+            }
+
+            // Reiter (LB/RB) über der Liste
+            var titles = TabTitles();
+            if (titles != null)
+            {
+                _tabBar.AddChild(new MenuTabs(titles, _smithTab, SelectTab, _player.PlayerIndex, titles.Length > 2 ? 130f : 160f));
+                _tabBar.Visible = true;
             }
 
             // Markierung halten: gleiches Element wie vorher (sonst wählt der SeatHost den nächstgelegenen Button)
@@ -301,19 +334,6 @@ namespace SurvivorGame.UI
 
         private void BuildSmith()
         {
-            var tabs = _tabBar;
-            tabs.Visible = true;
-            for (int t = 0; t < SmithTabs.Length; t++)
-            {
-                int tab = t;
-                var b = new Button { Text = SmithTabs[t], ToggleMode = true, ButtonPressed = t == _smithTab, CustomMinimumSize = new Vector2(150, 0) };
-                b.AddThemeFontSizeOverride("font_size", 14);
-                b.SetMeta("key", $"tab{t}");
-                if (t == _smithTab) b.AddThemeColorOverride("font_color", MenuStyle.Accent);
-                b.Pressed += () => SelectSmithTab(tab);
-                tabs.AddChild(b);
-            }
-
             switch (_smithTab)
             {
                 case 1:  BuildSmithRefine(); break;
@@ -407,20 +427,22 @@ namespace SurvivorGame.UI
             foreach (var item in sm.AllItems())
             {
                 var it = item;
-                string where = sm.IsWorn(it) ? "getragen" : "Rucksack";
+                bool worn = sm.IsWorn(it);
                 if (it.IsMaxUpgrade)
                 {
-                    Entry($"s{i++}", $"{it.Name} ({where}) – höchste Stufe erreicht", ItemIcons.ForItem(it.Def), false, () => { }, it.RarityColor);
+                    var maxed = Entry($"s{i++}", $"{it.Name} – höchste Stufe erreicht", ItemIcons.ForItem(it.Def), false, () => { }, it.RarityColor);
+                    if (worn) MenuStyle.MarkWorn(maxed);
                     continue;
                 }
                 var (gold, mats) = it.Def.UpgradeCost(it.Upgrade);
                 bool ok = Villages.VillageServices.CanUpgrade(_player, it, out string reason);
                 string next = it.DescribeBaseAt(it.Upgrade + 1);
-                Entry($"s{i++}",
-                    $"{it.Name} → +{it.Upgrade + 1} ({where})  ·  {gold} Gold, {mats}× {MaterialCatalog.Name(it.Def.Material)}\n   danach: {next}{(ok ? "" : $"  –  {reason}")}",
+                var up = Entry($"s{i++}",
+                    $"{it.Name} → +{it.Upgrade + 1}  ·  {gold} Gold, {mats}× {MaterialCatalog.Name(it.Def.Material)}\n   danach: {next}{(ok ? "" : $"  –  {reason}")}",
                     ItemIcons.ForItem(it.Def), ok,
                     () => _status.Text = VillageServices.Upgrade(_player, it) ? $"{it.Name} geschmiedet!" : "Nicht möglich.",
                     it.RarityColor);
+                if (worn) MenuStyle.MarkWorn(up);
             }
             if (i == 0) Info("Du hast noch keine Gegenstände.");
         }
@@ -496,17 +518,18 @@ namespace SurvivorGame.UI
             if (_enchantItem != null && !System.Linq.Enumerable.Contains(sm.AllItems(), _enchantItem)) _enchantItem = null;
             if (_enchantItem != null) { BuildEnchantDetail(_enchantItem); return; }
 
+            // Angelegtes ist farblich hinterlegt (MenuStyle.MarkWorn)
             int i = 0;
             foreach (var item in sm.AllItems())
             {
                 var it = item;
-                string where = sm.IsWorn(it) ? "getragen" : "Rucksack";
-                Entry($"e{i++}", $"{it.Name} ({where})\n   {it.DescribeBonuses()}", ItemIcons.ForItem(it.Def), true, () =>
+                var b = Entry($"e{i++}", $"{it.Name}\n   {it.DescribeBonuses()}", ItemIcons.ForItem(it.Def), true, () =>
                 {
                     _enchantItem = it;
                     _focusKey    = null;
                     _status.Text = "";
                 }, it.RarityColor);
+                if (sm.IsWorn(it)) MenuStyle.MarkWorn(b);
             }
             if (i == 0) Info("Du hast noch keine Gegenstände.");
         }
@@ -515,12 +538,11 @@ namespace SurvivorGame.UI
         {
             var sm = _player.SetManager;
             int gold = GameWorld.Instance?.Experience?.GetGold(_player.PlayerIndex) ?? 0;
-            string where = sm.IsWorn(it) ? "getragen" : "Rucksack";
 
             var head = new HBoxContainer();
             head.AddThemeConstantOverride("separation", 10);
             head.AddChild(ItemIcons.Rect(ItemIcons.ForItem(it.Def), 48f));
-            var name = new Label { Text = $"{it.Name}\n{ItemCatalog.RarityName(it.Def.Rarity)} · {where}", VerticalAlignment = VerticalAlignment.Center };
+            var name = new Label { Text = $"{it.Name}\n{ItemCatalog.RarityName(it.Def.Rarity)}", VerticalAlignment = VerticalAlignment.Center };
             name.AddThemeColorOverride("font_color", it.RarityColor);
             name.AddThemeFontSizeOverride("font_size", 16);
             head.AddChild(name);
@@ -538,7 +560,7 @@ namespace SurvivorGame.UI
                 var (lo, hi, elo, ehi) = VillageServices.RerollRange(it, line);
                 string range = it.Upgrade > 0 ? "Grundwert" : "Wert";
                 Entry($"r{line}",
-                    $"{Characters.AttributeExtensions.ToGerman(b.Attribute)} +{shown}  →  neu würfeln  ·  {price} Gold\n   {range} {lo}–{hi} (Ausdauer {elo}–{ehi}), keine Eigenschaft doppelt",
+                    $"{Characters.AttributeExtensions.ToGerman(b.Attribute)} +{shown}  →  neu würfeln  ·  {price} Gold\n   {range} {lo}–{hi} (Beweglichkeit {elo}–{ehi}), keine Eigenschaft doppelt",
                     null, gold >= price, () =>
                     {
                         if (!VillageServices.RerollLine(_player, it, l, out var before, out var after)) { _status.Text = "Zu wenig Gold."; return; }
@@ -557,12 +579,10 @@ namespace SurvivorGame.UI
                 _status.Text = VillageServices.Enchant(_player, it) ? $"Verzaubert: {it.DescribeBonuses()}" : "Zu wenig Gold.";
             }, new Color("86CAF4")); // Wasser_6
 
-            Entry("back", "← Anderen Gegenstand wählen", null, true, () =>
-            {
-                _enchantItem = null;
-                _focusKey    = null;
-                _status.Text = "";
-            });
+            // Zurück zur Auswahl liegt auf B (wie „Zurück“ überall) – kein Listeneintrag mehr
+            var back = MenuKeys.KeyButton("Anderen Gegenstand wählen", PlayerInputManager.Instance?.CancelLabel(_player.PlayerIndex) ?? "B", OnCancel, 0, 13);
+            back.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+            _entries.AddChild(back);
         }
 
         // ─── Dorftruhe und Legendäre Schmiede ────────────────────────────
@@ -579,32 +599,105 @@ namespace SurvivorGame.UI
             var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
             if (lm == null || save == null) { Info("Die Truhe klemmt."); return; }
 
-            Info("Rucksack – geht am Rundenende verloren, wenn es nicht in einer Truhe liegt:");
-            foreach (var id in lm.Bag.ToArray())
-            {
-                var f = Legendary.LegendaryCatalog.Fragment(id);
-                if (f == null) continue;
-                Entry($"d{id}", $"{f.Name}  ·  {f.Part} von {f.Weapon.Name} ({lm.ProgressText(f.Weapon)})   →  in die Truhe legen", FragmentIcon(f), true,
-                    () => _status.Text = lm.Deposit(id) ? $"{f.Name} liegt jetzt sicher in der Truhe." : "Nicht möglich.", f.Weapon.Accent);
-            }
-            if (lm.Bag.Count == 0) Info("   (leer)");
-
-            Info("Truhe:");
-            var chest = save.GetChest();
-            foreach (var id in chest)
-            {
-                var f = Legendary.LegendaryCatalog.Fragment(id);
-                if (f == null) continue;
-                Entry($"w{id}", $"{f.Name}  ·  {f.Part} von {f.Weapon.Name} ({lm.ProgressText(f.Weapon)})   →  mitnehmen", FragmentIcon(f), true,
-                    () => _status.Text = lm.Withdraw(id) ? $"{f.Name} ist im Rucksack. Gut darauf aufpassen!" : "Nicht möglich.", f.Weapon.Accent);
-            }
-            if (chest.Count == 0) Info("   (leer)");
-
-            // Überblick je Waffe
-            var lines = new System.Text.StringBuilder("Fortschritt: ");
+            // Eine Zeile je Waffe (wie die Sets im Inventar): Waffe, dahinter ihre drei Bruchstücke.
+            // Jedes Feld zeigt, wo das Stück liegt; Drücken legt es in die Truhe bzw. nimmt es mit.
             foreach (var w in Legendary.LegendaryCatalog.Weapons)
-                lines.Append(save.HasWeapon(w.Id) ? $"{w.Name} ✓   " : $"{w.Name} {lm.ProgressText(w)}   ");
-            Info(lines.ToString().TrimEnd());
+            {
+                bool forged = save.HasWeapon(w.Id);
+                var row = new HBoxContainer();
+                row.AddThemeConstantOverride("separation", 8);
+                _entries.AddChild(row);
+
+                var icon = ItemIcons.Rect(WeaponIcon(w), 44f, forged ? 1f : 0.85f);
+                icon.MouseFilter = MouseFilterEnum.Ignore;
+                row.AddChild(icon);
+
+                var names = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center };
+                names.AddThemeConstantOverride("separation", 0);
+                row.AddChild(names);
+                var name = new Label { Text = w.Name, ClipText = true };
+                name.AddThemeFontSizeOverride("font_size", 15);
+                name.AddThemeColorOverride("font_color", w.Accent.Lerp(Colors.White, 0.25f));
+                names.AddChild(name);
+                string hero = Characters.CharacterDatabase.All.TryGetValue(w.CharacterId, out var cd) ? cd.DisplayName : w.CharacterId;
+                int found = forged ? 3 : lm.CountInBag(w) + lm.CountInChest(w);
+                var sub = new Label { Text = forged ? $"{hero}  ·  geschmiedet ✓" : $"{hero}  ·  {found}/3 Bruchstücke" };
+                sub.AddThemeFontSizeOverride("font_size", 11);
+                sub.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, forged || found == 3 ? 0.9f : 0.6f));
+                names.AddChild(sub);
+
+                if (forged) continue;   // Waffe fertig: keine Bruchstücke mehr
+                foreach (var f in w.Fragments)
+                    row.AddChild(FragmentSlot(f, lm, save));
+            }
+
+            // Legende
+            var legend = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            legend.AddThemeConstantOverride("separation", 18);
+            _entries.AddChild(legend);
+            foreach (var (text, color) in new[] { ("Rucksack – geht verloren, wenn die Runde scheitert", BagColor), ("Truhe – bleibt erhalten", ChestColor) })
+            {
+                var item = new HBoxContainer();
+                item.AddThemeConstantOverride("separation", 5);
+                item.AddChild(new ColorRect { Color = color, CustomMinimumSize = new Vector2(10, 10), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+                var l = new Label { Text = text };
+                l.AddThemeFontSizeOverride("font_size", 11);
+                l.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.65f));
+                item.AddChild(l);
+                legend.AddChild(item);
+            }
+        }
+
+        private static readonly Color BagColor   = new("#F0A040");   // Rucksack: unsicher
+        private static readonly Color ChestColor = new("#6FD98A");   // Truhe: sicher
+
+        /// <summary>Feld eines Bruchstücks: Symbol + Ort (Rucksack / Truhe / fehlt). Fehlende sind nicht wählbar.</summary>
+        private Control FragmentSlot(Legendary.Fragment f, Legendary.LegendaryManager lm, SaveSystem save)
+        {
+            string id = f.Id;
+            bool inBag   = lm.Bag.Contains(id);
+            bool inChest = !inBag && save.ChestContains(id);
+            bool have    = inBag || inChest;
+            Color where  = inBag ? BagColor : ChestColor;
+
+            var btn = new Button { CustomMinimumSize = new Vector2(78, 70), Disabled = !have, FocusMode = FocusModeEnum.None };
+            btn.SetMeta("key", $"c{id}");
+            btn.TooltipText = $"{f.Name} – {f.Part}";
+            var sb = new StyleBoxFlat
+            {
+                BgColor = have ? new Color(where, 0.14f) : new Color(0, 0, 0, 0.25f),
+                BorderColor = have ? where : new Color(MenuStyle.TextNormal, 0.15f),
+            };
+            sb.SetBorderWidthAll(have ? 2 : 1);
+            sb.SetCornerRadiusAll(5);
+            foreach (var state in new[] { "normal", "hover", "pressed", "focus", "disabled" })
+                btn.AddThemeStyleboxOverride(state, sb);
+
+            var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center };
+            box.SetAnchorsPreset(LayoutPreset.FullRect);
+            box.AddThemeConstantOverride("separation", 1);
+            btn.AddChild(box);
+            var icon = ItemIcons.Rect(FragmentIcon(f), 36f, have ? 1f : 0.18f);
+            icon.MouseFilter = MouseFilterEnum.Ignore;
+            icon.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            box.AddChild(icon);
+            var where_ = new Label { Text = inBag ? "Rucksack" : inChest ? "Truhe" : "fehlt", HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+            where_.AddThemeFontSizeOverride("font_size", 10);
+            where_.AddThemeColorOverride("font_color", have ? where : new Color(MenuStyle.TextNormal, 0.35f));
+            box.AddChild(where_);
+
+            if (!have) return btn;
+            btn.FocusEntered += () => { if (_keepStatus) { _keepStatus = false; return; } _status.Text = $"{f.Name} ({f.Part} von {f.Weapon.Name})  ·  " +
+                (inBag ? "liegt im Rucksack – drücken zum Einlagern" : "liegt sicher in der Truhe – drücken zum Mitnehmen"); };
+            btn.Pressed += () =>
+            {
+                _focusKey = $"c{id}";
+                _keepStatus = true;   // Meldung nicht vom erneuten Markieren überschreiben
+                if (inBag) _status.Text = lm.Deposit(id) ? $"{f.Name} liegt jetzt sicher in der Truhe." : "Nicht möglich.";
+                else       _status.Text = lm.Withdraw(id) ? $"{f.Name} ist im Rucksack. Gut darauf aufpassen!" : "Nicht möglich.";
+                _ui?.RefreshAll();   // Rucksack und Truhe gelten für alle
+            };
+            return btn;
         }
 
         private void BuildForge()
@@ -648,6 +741,49 @@ namespace SurvivorGame.UI
                     UI.DiscoveryBanner.Show("Neu geschmiedet", w.FullName, w.Accent);
                 }, w.Accent);
             }
+        }
+
+        private void BuildShrine()
+        {
+            var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            var economy = GameWorld.Instance?.Experience;
+            if (save == null || economy == null) { Info("Der Schrein schweigt."); return; }
+
+            string hero    = _player.CharacterId;
+            string essence = Progression.Essence.Name(hero);
+            var    mat     = Progression.Essence.Material(hero);
+            Color  color   = Progression.Essence.Color(hero);
+            int    have    = economy.GetMaterial(_player.PlayerIndex, mat);
+            int    yield   = VillageServices.RitualYield(_player);
+
+            var head = new HBoxContainer();
+            head.AddThemeConstantOverride("separation", 10);
+            head.AddChild(ItemIcons.Rect(ItemIcons.ForMaterial(mat), 40f));
+            var name = new Label
+            {
+                Text = $"{essence}: {save.GetEssence(hero)}\n{Progression.Essence.RitualInput}× {MaterialCatalog.Name(mat)} → 1 {essence}   ·   du hast {have}× {MaterialCatalog.Name(mat)}",
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            name.AddThemeFontSizeOverride("font_size", 16);
+            name.AddThemeColorOverride("font_color", color);
+            head.AddChild(name);
+            _entries.AddChild(head);
+
+            Info($"Kernpunkte im Erinnerungsbaum kosten {Progression.Essence.NotableCost} {essence}, Schlusssteine {Progression.Essence.KeystoneCost}. " +
+                 $"{MaterialCatalog.Name(mat)} stellt der Schmied her ({MaterialCatalog.RefineInput}× {MaterialCatalog.Name(MaterialCatalog.BaseOf(mat))} + {MaterialCatalog.RefineGold} Gold). " +
+                 "Essenz bleibt auch, wenn die Runde scheitert.");
+
+            string text = yield > 0
+                ? $"Ritual durchführen  ·  {yield * Progression.Essence.RitualInput}× {MaterialCatalog.Name(mat)} → {yield} {essence}"
+                : $"Ritual durchführen  ·  braucht {Progression.Essence.RitualInput}× {MaterialCatalog.Name(mat)}";
+            Entry("ritual", text, ItemIcons.ForMaterial(mat), yield > 0, () =>
+            {
+                int got = VillageServices.PerformRitual(_player);
+                if (got <= 0) { _status.Text = "Nicht genug Material."; return; }
+                _building.Celebrate(color);
+                UI.DiscoveryBanner.Show("Ritual vollendet", $"+{got} {essence}", color);
+                Callable.From(Close).CallDeferred(); // Fenster zu, damit man das Ritual sieht
+            }, color);
         }
 
         private void BuildInn()

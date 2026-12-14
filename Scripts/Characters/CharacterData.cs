@@ -35,16 +35,25 @@ namespace SurvivorGame.Characters
         {
             StatAttribute.Intelligence => "Intelligenz",
             StatAttribute.Strength     => "Stärke",
-            StatAttribute.Agility      => "Beweglichkeit",
+            StatAttribute.Agility      => "Geschick",
             StatAttribute.Constitution => "Konstitution",
             StatAttribute.Willpower    => "Willenskraft",
-            StatAttribute.Endurance    => "Ausdauer",
+            StatAttribute.Endurance    => "Beweglichkeit",
             _                      => a.ToString()
         };
 
-        /// <summary>Punkte pro Level-Up-Wahl (Ausdauer ist sehr stark, daher nur +1).</summary>
+        /// <summary>Punkte pro Level-Up-Wahl (für alle Attribute gleich).</summary>
         // Doppelt so viel wie früher: Es gibt deutlich weniger Level-Ups (ExperienceSystem.ComputeXpRequired)
-        public static int PointsPerPick(this StatAttribute a) => a == StatAttribute.Endurance ? 2 : 4;
+        public static int PointsPerPick(this StatAttribute a) => 4;
+
+        /// <summary>Wirkung eines Attributs für diesen Charakter (Vehyr: Geschick statt Stärke für Schaden).</summary>
+        public static string Effect(this StatAttribute a, CharacterData character)
+        {
+            var physical = character?.PhysicalAttribute ?? StatAttribute.Strength;
+            if (physical == StatAttribute.Agility && a == StatAttribute.Agility)  return "Schaden physischer Fähigkeiten, Krit-Chance, kürzere Abklingzeiten, Ausweichchance";
+            if (physical == StatAttribute.Agility && a == StatAttribute.Strength) return "Leben, Rückstoß";
+            return a.Effect();
+        }
 
         public static string Effect(this StatAttribute a) => a switch
         {
@@ -53,7 +62,7 @@ namespace SurvivorGame.Characters
             StatAttribute.Agility      => "Krit-Chance, kürzere Abklingzeiten und Ausweichchance",
             StatAttribute.Constitution => "Leben, Regeneration und Widerstand",
             StatAttribute.Willpower    => "Fläche und Dauer der Fähigkeiten, Set-Fähigkeit",
-            StatAttribute.Endurance    => "Bewegungsgeschwindigkeit, schnelleres Ausweichen (Abklingzeit), Geschosse (je 15 Punkte)",
+            StatAttribute.Endurance    => "Bewegungsgeschwindigkeit, kürzere Ausweich-Abklingzeit, Geschosse (je 15 Punkte)",
             _                      => ""
         };
     }
@@ -98,13 +107,24 @@ namespace SurvivorGame.Characters
         // Abgeleitete Werte
         public float MaxHp        => 50f + Constitution * 15f + Strength * 3f;   // Stärke: rohe Kraft macht zäher
         public float HpRegen      => Constitution * 0.5f;
-        public float MoveSpeed    => 80f + Endurance * 10f;
+        public float MoveSpeed    => BaseMoveSpeed + Endurance * MoveSpeedPerPoint;
+        /// <summary>Grundtempo und Zuwachs je Punkt Beweglichkeit (×1,5 gegenüber früher 80 + 10).</summary>
+        public const float BaseMoveSpeed = 120f, MoveSpeedPerPoint = 15f;
         public float CritChance   => Agility * 0.02f;
 
         /// <summary>Schadensfaktor magischer Fähigkeiten (Intelligenz).</summary>
         public float MagicScale    => 0.6f + Intelligence * 0.06f;
         /// <summary>Schadensfaktor physischer Fähigkeiten (Stärke).</summary>
         public float PhysicalScale => 0.6f + Strength * 0.06f;
+        /// <summary>Schadensfaktor physischer Fähigkeiten von Geschick-Kämpfern (Vehyr).</summary>
+        public float AgilityScale  => 0.6f + Agility * 0.06f;
+        /// <summary>Schadensfaktor zum jeweiligen Skalierungsattribut.</summary>
+        public float ScaleFor(StatAttribute a) => a switch
+        {
+            StatAttribute.Intelligence => MagicScale,
+            StatAttribute.Agility      => AgilityScale,
+            _                          => PhysicalScale,
+        };
         /// <summary>Teiler der Abklingzeiten (Beweglichkeit).</summary>
         public float AbilityHaste    => 1f + Agility * 0.03f;
         /// <summary>Faktor für Flächen (Willenskraft).</summary>
@@ -132,14 +152,15 @@ namespace SurvivorGame.Characters
         /// <summary>Chance, einem Treffer ganz auszuweichen (Beweglichkeit): 0,3 % je Punkt, höchstens 20 %.</summary>
         public float DodgeChance => Mathf.Min(0.20f, Agility * 0.003f);
 
-        // ─── Ausdauer ───
+        // ─── Beweglichkeit (Endurance) ───
 
-        /// <summary>Teiler der Ausweich-Abklingzeit (Ausdauer): 3 % je Punkt, höchstens doppelt so schnell.</summary>
-        public float DodgeCooldownDivisor => Mathf.Min(2f, 1f + Endurance * 0.03f);
+        /// <summary>Teiler der Ausweich-Abklingzeit (Beweglichkeit): 5 % je Punkt, höchstens 2,5-mal so schnell.</summary>
+        public float DodgeCooldownDivisor => Mathf.Min(MaxDodgeDivisor, 1f + Endurance * DodgeHastePerPoint);
+        public const float DodgeHastePerPoint = 0.05f, MaxDodgeDivisor = 2.5f;
 
         public const int PointsPerProjectile = 15;
         public const int MaxExtraProjectiles = 2;
-        /// <summary>Zusätzliche Geschosse für alle Geschoss-Fähigkeiten (Ausdauer): +1 je 15 Punkte, höchstens +2.</summary>
+        /// <summary>Zusätzliche Geschosse für alle Geschoss-Fähigkeiten (Beweglichkeit): +1 je 15 Punkte, höchstens +2.</summary>
         public int ExtraProjectiles => Mathf.Clamp(Endurance / PointsPerProjectile, 0, MaxExtraProjectiles);
 
         /// <summary>Abklingzeit-Reduktion der Set-Fähigkeit durch Willenskraft, max. 40 %.</summary>
@@ -184,6 +205,8 @@ namespace SurvivorGame.Characters
         public string PortraitPath { get; }
         public string SpritePath { get; }
         public bool IsStartCharacter { get; }
+        /// <summary>Attribut, mit dem physischer Schaden wächst (Stärke; bei Vehyr Geschick).</summary>
+        public StatAttribute PhysicalAttribute { get; }
 
         /// <summary>
         /// Gewichtung der Attribute bei der Level-Up-Auswahl: welche Attribute dieser
@@ -210,7 +233,8 @@ namespace SurvivorGame.Characters
 
         public CharacterData(string id, string displayName, string role, string description,
             CharacterElement element, CharacterStats baseStats, string portraitPath, string spritePath,
-            string[] variantNames, IReadOnlyList<AttributeWeight> attributeWeights, bool isStartCharacter = false)
+            string[] variantNames, IReadOnlyList<AttributeWeight> attributeWeights, bool isStartCharacter = false,
+            StatAttribute physicalAttribute = StatAttribute.Strength)
         {
             Id               = id;
             DisplayName      = displayName;
@@ -223,6 +247,7 @@ namespace SurvivorGame.Characters
             VariantNames     = variantNames ?? new[] { displayName, displayName, displayName, displayName };
             AttributeWeights = attributeWeights;
             IsStartCharacter = isStartCharacter;
+            PhysicalAttribute = physicalAttribute;
         }
 
         /// <summary>Gibt den Namen für eine bestimmte Variante zurück.</summary>
@@ -347,9 +372,10 @@ namespace SurvivorGame.Characters
                     variantNames: new[] { "Vehyr", "Caelan", "Aeron", "Ilyr" },
                     attributeWeights: new[]
                     {
-                        W(StatAttribute.Agility, 3), W(StatAttribute.Strength, 3), W(StatAttribute.Endurance, 2),
-                        W(StatAttribute.Constitution), W(StatAttribute.Willpower), W(StatAttribute.Intelligence),
-                    })
+                        W(StatAttribute.Agility, 3), W(StatAttribute.Endurance, 2), W(StatAttribute.Constitution, 2),
+                        W(StatAttribute.Strength), W(StatAttribute.Willpower), W(StatAttribute.Intelligence),
+                    },
+                    physicalAttribute: StatAttribute.Agility)
             },
             {
                 "Morvaine", new CharacterData(

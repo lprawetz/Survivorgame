@@ -71,6 +71,7 @@ namespace SurvivorGame.UI
             cell.AddChild(seat.Marker);
             _seats[player] = seat;
             Core.PauseController.SetInMenu(this, player, MenuSource, true);
+            PlayerInputManager.Instance?.BlockHeldMenuInput(); // gehaltene Richtungen zählen erst nach dem Loslassen
             GetViewport()?.GuiReleaseFocus();
             Layout();
             Callable.From(() => SelectFirst(player)).CallDeferred();
@@ -114,25 +115,33 @@ namespace SurvivorGame.UI
             int n = Mathf.Max(1, players.Count);
             // Sicherheitsnetz: ohne gültige Größe den ganzen Bildschirm nehmen (sonst negative Skalierung = unsichtbar)
             Vector2 area = Size.X >= 100f && Size.Y >= 100f ? Size : GetViewportRect().Size;
-            int cols = n == 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
-            Vector2 cellSize = new(area.X / cols, area.Y / rows);
             const float pad = 8f;
 
             foreach (var seat in _seats.Values)
             {
-                int slot = Mathf.Max(0, players.IndexOf(seat.Player));
-                int cx = n == 1 ? 0 : slot % 2, cy = n <= 2 ? 0 : slot / 2;
-                var avail = cellSize - new Vector2(pad * 2, pad * 2);
+                Rect2 cell = SlotRect(area, Mathf.Max(0, players.IndexOf(seat.Player)), n);
+                var avail = cell.Size - new Vector2(pad * 2, pad * 2);
                 Vector2 design = EffectiveSize(seat);
                 seat.LaidOut = design;
                 float s = Mathf.Clamp(Mathf.Min(avail.X / design.X, avail.Y / design.Y), 0.2f, 1f);
                 Vector2 size = design * s;
-                seat.Cell.Position = new Vector2(cx * cellSize.X, cy * cellSize.Y) + (cellSize - size) / 2f;
+                seat.Cell.Position = cell.Position + (cell.Size - size) / 2f;
                 seat.Cell.Size = size;
                 seat.Content.Scale = new Vector2(s, s);
                 seat.Content.Position = Vector2.Zero;
                 seat.Content.Size = design;
             }
+        }
+
+        /// <summary>Bereich des <paramref name="slot"/>-ten von <paramref name="count"/> Spielern
+        /// (solo mittig, zu zweit nebeneinander, zu dritt/viert 2×2). Auch für die Warte-Karten (GroupMenu).</summary>
+        public static Rect2 SlotRect(Vector2 area, int slot, int count)
+        {
+            int n = Mathf.Max(1, count);
+            int cols = n == 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
+            Vector2 cellSize = new(area.X / cols, area.Y / rows);
+            int cx = n == 1 ? 0 : slot % 2, cy = n <= 2 ? 0 : slot / 2;
+            return new Rect2(new Vector2(cx * cellSize.X, cy * cellSize.Y), cellSize);
         }
 
         /// <summary>Sollgröße, mindestens so groß wie der Inhalt verlangt.</summary>
@@ -166,10 +175,49 @@ namespace SurvivorGame.UI
                     SelectNearest(seat, IsInstanceValid(old) ? old.GetGlobalRect().GetCenter() : (Vector2?)null);
                 }
                 if (seat.Selected == null) SelectFirst(seat.Player);
+                ScrollWithStick(seat, delta);
                 seat.Marker.QueueRedraw();
                 if (IsInstanceValid(seat.Cell)) seat.Cell.Modulate = FadeTo(seat.Cell.Modulate, alpha, delta);
             }
             if (relayout) Layout();
+        }
+
+        /// <summary>
+        /// Rechter Stick: scrollt die Liste mit der Auswahl (sonst die größte scrollbare) des Spielers.
+        /// Rutscht die Auswahl dabei aus dem Bild, wandert sie mit auf ein sichtbares Element der Liste.
+        /// </summary>
+        private void ScrollWithStick(Seat seat, double delta)
+        {
+            var input = PlayerInputManager.Instance;
+            if (input == null || (Blocked?.Invoke() ?? false) || !IsInstanceValid(seat.Content)) return;
+            float y = input.MenuScrollStick(seat.Player);
+            if (!IsCoop && y == 0f) y = SoloScrollStick();
+            if (y == 0f) return;
+            var sc = MenuScroll.Find(seat.Content, seat.Selected);
+            if (!MenuScroll.Apply(sc, y, delta)) return;
+            if (seat.Selected == null || !IsInstanceValid(seat.Selected) || !sc.IsAncestorOf(seat.Selected)) return;
+            if (MenuScroll.IsFullyVisible(sc, seat.Selected)) return;
+            Vector2 from = seat.Selected.GetGlobalRect().GetCenter();
+            Control best = null; float bd = float.MaxValue;
+            foreach (var c in Candidates(seat))
+            {
+                if (!sc.IsAncestorOf(c) || !MenuScroll.IsFullyVisible(sc, c)) continue;
+                float d = c.GetGlobalRect().GetCenter().DistanceSquaredTo(from);
+                if (d < bd) { bd = d; best = c; }
+            }
+            if (best != null) Select(seat, best);
+        }
+
+        /// <summary>Solo: jedes Gamepad darf scrollen (wie es auch jedes navigieren darf).</summary>
+        internal static float SoloScrollStick()
+        {
+            float best = 0f;
+            foreach (int pad in Input.GetConnectedJoypads())
+            {
+                float v = MenuScroll.StickY(pad);
+                if (Mathf.Abs(v) > Mathf.Abs(best)) best = v;
+            }
+            return best;
         }
 
         /// <summary>Deckkraft der Menüfenster: voll, solange die Zeit steht; durchsichtig, wenn sie läuft
@@ -192,7 +240,8 @@ namespace SurvivorGame.UI
                 if (c is BaseButton b)
                 {
                     b.FocusMode = FocusModeEnum.None;   // Godot-Fokus spielt hier keine Rolle
-                    if (!b.Disabled) into.Add(b);
+                    // Tasten-Schaltflächen (Schließen, Reiter …) liegen auf festen Tasten – nicht per Stick anwählbar
+                    if (!b.Disabled && !MenuKeys.IsKeyOnly(b)) into.Add(b);
                     continue;                           // Inhalte eines Buttons sind nicht einzeln wählbar
                 }
                 Collect(c, into);
@@ -320,10 +369,20 @@ namespace SurvivorGame.UI
             }
             if (e is not (InputEventKey or InputEventJoypadButton or InputEventJoypadMotion)) return;
 
-            // Pause (Start / Esc) bleibt dem Pausenmenü überlassen
-            if (e is InputEventJoypadButton { ButtonIndex: JoyButton.Start } ||
-                e is InputEventKey { Keycode: Key.Escape } || e is InputEventKey { PhysicalKeycode: Key.Escape })
+            // Pause (Start) bleibt dem Pausenmenü überlassen
+            if (e is InputEventJoypadButton { ButtonIndex: JoyButton.Start }) return;
+            // Esc: schließt das Menü des Tastaturspielers („Schließen“ ist eine reine Tasten-Schaltfläche);
+            // hat er hier keins offen, öffnet Esc wie gewohnt das Pausenmenü
+            if (e is InputEventKey { Keycode: Key.Escape } || e is InputEventKey { PhysicalKeycode: Key.Escape })
+            {
+                if (input == null || !e.IsPressed() || e.IsEcho()) return;
+                int ks = input.GetSlotForEvent(e);
+                if (!IsCoop) foreach (var k in _seats.Keys) { ks = k; break; }
+                if (!_seats.TryGetValue(ks, out var escSeat)) return;
+                GetViewport().SetInputAsHandled();
+                escSeat.OnCancel?.Invoke();
                 return;
+            }
 
             if (input == null) { GetViewport().SetInputAsHandled(); return; }
 
@@ -340,10 +399,11 @@ namespace SurvivorGame.UI
             // steckt, müssen dort ankommen
             GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation
 
-            // Schultertasten / Q,E: an den Inhalt weiterreichen (z. B. Tabs)
-            if (e is InputEventJoypadButton { Pressed: true } jb && (jb.ButtonIndex == JoyButton.LeftShoulder || jb.ButtonIndex == JoyButton.RightShoulder))
+            // Schultertasten / Q,E / Num 7,9: an den Inhalt weiterreichen (Reiter wechseln)
+            int tabDir = PlayerInputManager.TabDirection(e);
+            if (tabDir != 0)
             {
-                (s.Content as ISeatContent)?.OnShoulder(jb.ButtonIndex == JoyButton.LeftShoulder ? -1 : 1);
+                (s.Content as ISeatContent)?.OnShoulder(tabDir);
                 return;
             }
             // Y / Tab / Num 2: Umschalter des Inhalts (z. B. Laden ⇄ Inventar)

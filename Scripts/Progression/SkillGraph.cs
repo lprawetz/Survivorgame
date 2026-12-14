@@ -29,6 +29,7 @@ namespace SurvivorGame.Progression
     ///   • Gelernt werden kann ein Punkt, der mit dem Ursprung oder einem gelernten Punkt verbunden ist.
     ///   • Kosten: steigen je Gruppe – der n-te Punkt einer Gruppe kostet <c>BaseCost × n</c>, egal in
     ///     welcher Reihenfolge. Damit kostet ein voller Baum genauso viel wie vorher (~810).
+    ///   • Kernpunkte und Schlusssteine kosten zusätzlich Elementessenz (<see cref="Essence"/>).
     ///   • Nur ein Schlussstein pro Charakter.
     ///
     /// Aufbau (Weltkoordinaten in Pixeln, Ursprung in der Mitte):
@@ -98,6 +99,14 @@ namespace SurvivorGame.Progression
 
         public int FullCost => SkillTreeCatalog.FullCost(Tree);
 
+        /// <summary>Elementessenz für diesen Punkt (Kernpunkte und Schlusssteine), sonst 0.</summary>
+        public static int EssenceCostOf(TreePoint node) => node?.Kind switch
+        {
+            TreePointKind.Notable  => Essence.NotableCost,
+            TreePointKind.Keystone => Essence.KeystoneCost,
+            _                      => 0,
+        };
+
         public bool IsLearned(TreePoint node, ICollection<string> learned) =>
             node.Kind == TreePointKind.Start || learned.Contains(node.Id);
 
@@ -117,7 +126,7 @@ namespace SurvivorGame.Progression
         }
 
         /// <returns>null = darf gelernt werden, sonst der Grund.</returns>
-        public string CanLearn(TreePoint node, ICollection<string> learned, int memories)
+        public string CanLearn(TreePoint node, ICollection<string> learned, int memories, int essence)
         {
             if (node == null) return "Unbekannter Punkt";
             if (IsLearned(node, learned)) return node.Kind == TreePointKind.Start ? "Hier beginnt der Baum" : "Bereits gelernt";
@@ -126,6 +135,8 @@ namespace SurvivorGame.Progression
                 return $"Nur ein Schlussstein möglich (aktiv: {other.Name})";
             int cost = CostOf(node, learned);
             if (memories < cost) return $"Zu wenig Erinnerungen ({memories}/{cost})";
+            int ess = EssenceCostOf(node);
+            if (essence < ess) return $"Zu wenig {Essence.Name(CharacterId)} ({essence}/{ess}) – Ritual am Schrein im Dorf";
             return null;
         }
 

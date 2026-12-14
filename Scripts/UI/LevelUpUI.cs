@@ -112,6 +112,7 @@ namespace SurvivorGame.UI
         public override void _Process(double delta)
         {
             if (!_backdrop.Visible || _outer == null) return;
+            ScrollWithStick(delta);
             Vector2 avail = _backdrop.Size - new Vector2(16, 16);
             Vector2 need  = _outer.GetCombinedMinimumSize();
             if (need.X < 1 || need.Y < 1) return;
@@ -119,6 +120,26 @@ namespace SurvivorGame.UI
             _outer.PivotOffset = _outer.Size / 2f;
             if (!Mathf.IsEqualApprox(_outer.Scale.X, s)) _outer.Scale = new Vector2(s, s);
         }
+
+        /// <summary>Rechter Stick: scrollt im eigenen Bereich (z. B. Fenster „Deine Fähigkeiten“), wo es eine Leiste gibt.</summary>
+        private void ScrollWithStick(double delta)
+        {
+            var input = PlayerInputManager.Instance;
+            if (input == null || PauseController.IsPausedFor(PauseController.Menu)) return;
+            bool solo = PlayerCount() <= 1;
+            foreach (var v in _views.Values)
+            {
+                if (!IsInstanceValid(v.Root)) continue;
+                float y = input.MenuScrollStick(v.Player);
+                if (solo && y == 0f) y = SeatHost.SoloScrollStick();
+                if (y == 0f) continue;
+                Node root = v.InfoOpen ? v.Info : v.Root;
+                MenuScroll.Apply(MenuScroll.Find(root, v.InfoOpen ? null : SelectedVisual(v)), y, delta);
+            }
+        }
+
+        private static Control SelectedVisual(SeatView v) =>
+            v.Selected >= 0 && v.Selected < v.Items.Count ? v.Items[v.Selected].Visual : null;
 
         public void ConnectTo(LevelUpSystem levelUpSystem)
         {
@@ -149,6 +170,8 @@ namespace SurvivorGame.UI
             if (_backdrop.Visible) return;
             _backdrop.Visible = true;
             PauseController.Request(this, PauseController.LevelUp);
+            // Wer gerade läuft, navigiert nicht versehentlich: gehaltene Richtungen zählen erst nach dem Loslassen
+            PlayerInputManager.Instance?.BlockHeldMenuInput();
             // Fokus anderer Menüs lösen – hier navigiert jeder Spieler selbst
             GetViewport().GuiReleaseFocus();
             bool coop = PlayerCount() > 1;
@@ -623,6 +646,14 @@ namespace SurvivorGame.UI
             };
             btn.AddThemeFontSizeOverride("font_size", small ? 13 : 16);
             btn.Pressed += pick;
+            if (opt.Kind == OfferKind.Back)
+            {
+                // „Zurück“ liegt fest auf B (Rücktaste) – nicht per Stick anwählbar, die Maus klickt
+                row.AddChild(MenuKeys.KeyButton(opt.Title, PlayerInputManager.Instance?.CancelLabel(v.Player) ?? "B", pick,
+                                                small ? 150 : 240, small ? 13 : 16));
+                btn.Free();
+                return;
+            }
             row.AddChild(btn);
             Color pc = PlayerCount() > 1 ? CoopCamera.GetPlayerColor(v.Player) : MenuStyle.Accent;
             var item = new Item { Row = 1, Visual = btn, Activate = pick, Offer = opt };
@@ -881,10 +912,24 @@ namespace SurvivorGame.UI
             }
             if (e is not (InputEventKey or InputEventJoypadButton or InputEventJoypadMotion)) return;
 
-            // Pause (Start / Esc) bleibt dem Pausenmenü überlassen
-            if (e is InputEventJoypadButton { ButtonIndex: JoyButton.Start } ||
-                e is InputEventKey { Keycode: Key.Escape } || e is InputEventKey { PhysicalKeycode: Key.Escape })
+            // Pause (Start) bleibt dem Pausenmenü überlassen
+            if (e is InputEventJoypadButton { ButtonIndex: JoyButton.Start }) return;
+            // Esc: „Zurück“, falls der Tastaturspieler gerade einen Zurück-Schritt hat – sonst Pausenmenü
+            if (e is InputEventKey { Keycode: Key.Escape } || e is InputEventKey { PhysicalKeycode: Key.Escape })
+            {
+                if (input == null || !e.IsPressed() || e.IsEcho()) return;
+                int es = PlayerCount() <= 1 ? (_views.Count > 0 ? FirstKey() : -1) : input.GetSlotForEvent(e);
+                if (!_views.TryGetValue(es, out var ev) || ev.Done || ev.InfoOpen) return;
+                var opts = _system.OptionsFor(ev.Player);
+                for (int i = 0; i < opts.Count; i++)
+                    if (opts[i].Kind == OfferKind.Back)
+                    {
+                        GetViewport().SetInputAsHandled();
+                        _system.SelectSkill(ev.Player, i);
+                        return;
+                    }
                 return;
+            }
 
             GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation – wir steuern selbst
             if (input == null) return;

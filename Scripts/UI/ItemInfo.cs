@@ -19,7 +19,7 @@ namespace SurvivorGame.UI
         {
             StatAttribute.Intelligence => Abilities.Ability.ScalingColor(StatAttribute.Intelligence),
             StatAttribute.Strength     => Abilities.Ability.ScalingColor(StatAttribute.Strength),
-            StatAttribute.Agility      => new Color("FDCA3A"),
+            StatAttribute.Agility      => Abilities.Ability.ScalingColor(StatAttribute.Agility),
             StatAttribute.Constitution => new Color("FF9FA2"),
             StatAttribute.Willpower    => new Color("C95BBA"),
             _                          => new Color("96B8C3"),
@@ -30,10 +30,10 @@ namespace SurvivorGame.UI
         {
             StatAttribute.Intelligence => "INT",
             StatAttribute.Strength     => "STR",
-            StatAttribute.Agility      => "GES",
+            StatAttribute.Agility      => "GES",   // Geschick
             StatAttribute.Constitution => "KON",
             StatAttribute.Willpower    => "WIL",
-            _                          => "AUS",
+            _                          => "BEW",   // Beweglichkeit
         };
 
         /// <summary>Werte eines Gegenstands als BBCode, je Attribut eingefärbt; Verzauberung abgesetzt.</summary>

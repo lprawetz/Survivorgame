@@ -22,6 +22,8 @@ namespace SurvivorGame.Abilities
                 _ => null,
             };
             if (variant != null && pool.Count > 0) pool[0] = variant;
+            Characters.CharacterDatabase.All.TryGetValue(characterId ?? "", out var data);
+            foreach (var a in pool) a.Character = data;   // Skalierung schon vor dem Erlernen bekannt
             return pool;
         }
 

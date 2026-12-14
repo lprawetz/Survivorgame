@@ -9,7 +9,7 @@ namespace SurvivorGame.Villages
     /// </summary>
     public partial class VillageBuilding : Area2D
     {
-        public enum Kind { Schmied, Materialhaendler, Gluecksspiel, Verzauberer, Wirt, Truhe, Esse }
+        public enum Kind { Schmied, Materialhaendler, Gluecksspiel, Verzauberer, Wirt, Truhe, Esse, Schrein }
 
         /// <summary>Eigener Titel (z. B. Name der Legendären Schmiede), sonst <see cref="Title(Kind)"/>.</summary>
         public string CustomTitle { get; set; }
@@ -17,6 +17,18 @@ namespace SurvivorGame.Villages
 
         public Kind    BuildingKind { get; set; }
         public Village Village      { get; set; }
+
+        /// <summary>
+        /// Versatz zwischen Knoten und Boden (Türpunkt). Im Dorf liegt der Knoten 40 px über der Tür,
+        /// damit er mit den Figuren richtig sortiert (deren Ursprung liegt 40 px über den Füßen).
+        /// </summary>
+        public float Lift { get; set; }
+
+        /// <summary>Hausgrafik (Dorf-Sprites); null = Platzhalter zeichnen.</summary>
+        public VillageDef HouseDef { get; set; }
+        /// <summary>Hausmitte relativ zur Tür (Türen sitzen bei mittleren Häusern seitlich).</summary>
+        public Vector2 SignOffset { get; set; }
+        public Sprite2D HouseSprite { get; private set; }
 
         /// <summary>Wird vom VillageManager gesetzt: wer das Fenster öffnet.</summary>
         public static System.Action<VillageBuilding, int> Opener;
@@ -33,6 +45,7 @@ namespace SurvivorGame.Villages
             Kind.Wirt             => "Wirtshaus",
             Kind.Truhe            => "Dorftruhe",
             Kind.Esse             => "Legendäre Schmiede",
+            Kind.Schrein          => "Schrein",
             _                     => k.ToString(),
         };
 
@@ -42,18 +55,44 @@ namespace SurvivorGame.Villages
             CollisionMask  = 1;  // player_body
             Monitorable    = false;
             float radius = BuildingKind switch { Kind.Esse => 150f, Kind.Truhe => 50f, _ => 70f };
-            AddChild(new CollisionShape2D { Shape = new CircleShape2D { Radius = radius } });
+            AddChild(new CollisionShape2D { Shape = new CircleShape2D { Radius = radius }, Position = new Vector2(0, Lift) });
             BodyEntered += OnBodyEntered;
             BodyExited  += OnBodyExited;
 
-            string action = BuildingKind switch { Kind.Esse => "[Aktiv-Taste] An die Esse treten", Kind.Truhe => "[Aktiv-Taste] Öffnen", _ => "[Aktiv-Taste] Betreten" };
-            Vector2 promptPos = BuildingKind switch { Kind.Esse => new Vector2(-90, 40), Kind.Truhe => new Vector2(-90, -52), _ => new Vector2(-90, -96) };
-            _prompt = MakeLabel(action, promptPos, 12, UI.MenuStyle.Accent);
+            if (HouseDef != null)
+            {
+                // Haus hinter dem Schild: Fußpunkt = Hausmitte an der Vorderkante
+                HouseSprite = new Sprite2D
+                {
+                    Texture          = HouseDef.Tex,
+                    Centered         = false,
+                    Offset           = SignOffset + new Vector2(-HouseDef.Base.X, -HouseDef.Base.Y + Lift),
+                    TextureFilter    = TextureFilterEnum.Nearest,
+                    ShowBehindParent = true,
+                };
+                AddChild(HouseSprite);
+            }
+
+            string action = BuildingKind switch
+            {
+                Kind.Esse    => "[Aktiv-Taste] An die Esse treten",
+                Kind.Truhe   => "[Aktiv-Taste] Öffnen",
+                Kind.Schrein => "[Aktiv-Taste] Vor den Schrein treten",
+                _            => "[Aktiv-Taste] Betreten",
+            };
+            Vector2 promptPos = BuildingKind switch
+            {
+                Kind.Esse    => new Vector2(-90, 40),
+                Kind.Truhe   => new Vector2(-90, -52),
+                Kind.Schrein => new Vector2(-90, -100),
+                _            => HouseDef != null ? new Vector2(-90, 34) : new Vector2(-90, -96),
+            };
+            _prompt = MakeLabel(action, promptPos + new Vector2(0, Lift), 12, UI.MenuStyle.Accent);
             _prompt.Visible = false;
             AddChild(_prompt);
             // Die Legendäre Schmiede zeigt ihren Namen selbst
             if (BuildingKind != Kind.Esse)
-                AddChild(MakeLabel(DisplayTitle, new Vector2(-90, BuildingKind == Kind.Truhe ? 14 : 28), 12, UI.MenuStyle.TitleColor));
+                AddChild(MakeLabel(DisplayTitle, new Vector2(-90, (BuildingKind == Kind.Truhe ? 14 : HouseDef != null ? 14 : 28) + Lift), 12, UI.MenuStyle.TitleColor));
         }
 
         private static Label MakeLabel(string text, Vector2 pos, int size, Color color)
@@ -68,6 +107,13 @@ namespace SurvivorGame.Villages
 
         public override void _Process(double delta)
         {
+            if (BuildingKind == Kind.Schrein)
+            {
+                _time += (float)delta;
+                if (_celebrate > 0f) _celebrate = Mathf.Max(0f, _celebrate - (float)delta);
+                QueueRedraw();
+            }
+
             var input = PlayerInputManager.Instance;
             if (input == null) return;
             foreach (var p in _playersInRange)
@@ -108,7 +154,10 @@ namespace SurvivorGame.Villages
         public override void _Draw()
         {
             if (BuildingKind == Kind.Esse) return; // zeichnet die Legendäre Schmiede
+            DrawSetTransform(new Vector2(0, Lift));   // ab hier: Boden = Türpunkt
             if (BuildingKind == Kind.Truhe) { DrawChest(); return; }
+            if (BuildingKind == Kind.Schrein) { DrawShrine(); return; }
+            if (HouseDef != null) { DrawSign(); return; }
 
             // Haus: Wand, Dach in Gebäudefarbe, Tür, Schild mit Symbol
             Color roof = BuildingKind switch
@@ -126,8 +175,26 @@ namespace SurvivorGame.Villages
             DrawColoredPolygon(new[] { new Vector2(-52, -40), new Vector2(0, -79), new Vector2(52, -40) }, roof);
             DrawRect(new Rect2(-11, -12, 22, 30), new Color("5F3029"));
 
-            // Symbol über der Tür
-            Vector2 s = new(0, -26);
+            DrawSymbol(new Vector2(0, -26));
+        }
+
+        /// <summary>Holzschild an zwei Ketten über der Tür, darauf das Zeichen des Gebäudes.</summary>
+        private void DrawSign()
+        {
+            float y = HouseDef.Foot.Y > 100 ? -84f : -78f;
+            Vector2 s = new(0, y);
+            foreach (float x in new[] { -11f, 11f }) DrawLine(s + new Vector2(x, -16), s + new Vector2(x, -10), new Color("4E415B"), 2f);
+            var board = new Rect2(s + new Vector2(-16, -11), new Vector2(32, 22));
+            DrawRect(board.Grow(2f), Outline);
+            DrawRect(board, new Color("9F5F3A"));
+            DrawRect(new Rect2(board.Position, new Vector2(32, 3)), new Color("BA8150"));
+            DrawRect(new Rect2(board.Position + new Vector2(0, 19), new Vector2(32, 3)), new Color("814530"));
+            DrawSetTransform(new Vector2(0, Lift) + s * 0.25f, 0f, new Vector2(0.75f, 0.75f));
+            DrawSymbol(s);
+        }
+
+        private void DrawSymbol(Vector2 s)
+        {
             switch (BuildingKind)
             {
                 case Kind.Schmied: // Amboss
@@ -154,6 +221,94 @@ namespace SurvivorGame.Villages
                     DrawRect(new Rect2(s + new Vector2(-7, -8), new Vector2(14, 16)), new Color("CA7F08"));
                     DrawRect(new Rect2(s + new Vector2(-7, -10), new Vector2(14, 4)), new Color("FCF3D9"));
                     break;
+            }
+        }
+
+        // ─── Schrein ──────────────────────────────────────────────────────
+
+        private float _time;
+        private float _celebrate;
+        private Color _celebrateColor = Colors.White;
+        private const float CelebrateTime = 3.2f;
+
+        private static readonly Color ShrineGlow = new("86CAF4");   // Wasser_6, Ruhe-Leuchten
+
+        /// <summary>
+        /// Ritual-Effekt: Die Essenz steigt als Lichtsäule auf, Druckwellen in der Elementfarbe,
+        /// Funken wirbeln in die Schale. Läuft auch, während die Zeit steht.
+        /// </summary>
+        public void Celebrate(Color color)
+        {
+            _celebrate = CelebrateTime;
+            _celebrateColor = color;
+            for (int i = 0; i < 3; i++)
+            {
+                int k = i;
+                GetTree().CreateTimer(k * 0.3f, processAlways: true).Timeout += () =>
+                {
+                    if (IsInstanceValid(this))
+                        GameWorld.AddToWorld(this, Combat.AbilityEffect.Ring(GlobalPosition + new Vector2(0, Lift - 30), 90f + 70f * k, color, 0.7f));
+                };
+            }
+        }
+
+        /// <summary>Schrein: Steinsockel mit Stufen, zwei Runensäulen und einer Schale mit schwebendem Licht.</summary>
+        private void DrawShrine()
+        {
+            Color stone = new("737058"), stoneDark = new("55543E"), stoneLite = new("9D8B7D");
+            float pulse = 0.5f + 0.5f * Mathf.Sin(_time * 1.8f);
+            float c = _celebrate / CelebrateTime;                       // 1 → 0
+            float ca = c > 0f ? Mathf.Min(1f, (1f - c) * 6f) * c : 0f;  // schnell an, langsam aus
+            Color glow = ca > 0f ? ShrineGlow.Lerp(_celebrateColor, Mathf.Min(1f, ca * 2f)) : ShrineGlow;
+
+            // Bodenschein
+            DrawCircle(new Vector2(0, 6), 46f + 30f * ca, new Color(glow, 0.10f + 0.06f * pulse + 0.2f * ca));
+
+            // Stufen
+            DrawRect(new Rect2(-46, -2, 92, 16).Grow(2f), Outline);
+            DrawRect(new Rect2(-46, -2, 92, 16), stoneDark);
+            DrawRect(new Rect2(-36, -14, 72, 13).Grow(2f), Outline);
+            DrawRect(new Rect2(-36, -14, 72, 13), stone);
+            DrawRect(new Rect2(-36, -14, 72, 2), stoneLite);
+
+            // Runensäulen links und rechts
+            foreach (float x in new[] { -30f, 22f })
+            {
+                var col = new Rect2(x, -62, 8, 48);
+                DrawRect(col.Grow(2f), Outline);
+                DrawRect(col, stone);
+                DrawRect(new Rect2(x, -62, 2, 48), stoneLite);
+                DrawRect(new Rect2(x - 2, -66, 12, 5), stoneDark);
+                for (int r = 0; r < 3; r++)
+                    DrawRect(new Rect2(x + 3, -54 + r * 13, 2, 6), new Color(glow, 0.45f + 0.35f * pulse + 0.2f * ca));
+            }
+
+            // Altar mit Schale
+            DrawRect(new Rect2(-10, -34, 20, 20).Grow(2f), Outline);
+            DrawRect(new Rect2(-10, -34, 20, 20), stoneDark);
+            DrawColoredPolygon(new[] { new Vector2(-18, -40), new Vector2(18, -40), new Vector2(11, -32), new Vector2(-11, -32) }, Outline);
+            DrawColoredPolygon(new[] { new Vector2(-16, -39), new Vector2(16, -39), new Vector2(10, -33), new Vector2(-10, -33) }, stone);
+
+            // Schwebendes Licht über der Schale
+            Vector2 orb = new(0, -52 + Mathf.Sin(_time * 2.2f) * 3f);
+            DrawCircle(orb, 12f + 8f * ca, new Color(glow, 0.18f + 0.1f * pulse));
+            DrawCircle(orb, 6f + 3f * ca, new Color(glow, 0.7f));
+            DrawCircle(orb, 3f, new Color("FCF3D9"));
+
+            if (ca <= 0f) return;
+
+            // Ritual: Lichtsäule, aufsteigende und einwirbelnde Funken
+            DrawRect(new Rect2(-26, -900, 52, 860), new Color(_celebrateColor, 0.20f * ca));
+            DrawRect(new Rect2(-10, -900, 20, 860), new Color(_celebrateColor, 0.40f * ca));
+            DrawRect(new Rect2(-3, -900, 6, 860), new Color("FCF3D9", 0.7f * ca));
+            for (int i = 0; i < 20; i++)
+            {
+                float t = ((1f - c) * 1.4f + i * 0.11f) % 1f;
+                float ang = i * 2.4f + t * 4f;
+                Vector2 s = i % 2 == 0
+                    ? new Vector2(Mathf.Sin(i * 1.7f) * (18f + 50f * t), -50f - t * 240f)          // steigt auf
+                    : orb + Vector2.FromAngle(ang) * (90f * (1f - t));                            // wirbelt in die Schale
+                DrawRect(new Rect2(s, new Vector2(3, 3)), new Color(i % 3 == 0 ? new Color("FCF3D9") : _celebrateColor, (1f - t) * ca));
             }
         }
 
