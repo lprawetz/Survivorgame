@@ -244,10 +244,20 @@ namespace SurvivorGame.UI.Menus
         {
             for (int i = 0; i < _schemeButtons.Count; i++) _schemeButtons[i].SetPressedNoSignal(i == (int)_scheme);
             foreach (Node c in _bindRows.GetChildren()) { _bindRows.RemoveChild(c); c.QueueFree(); }
+            bool menuHeader = false;
             foreach (var bind in InputBindings.BindsOf(_scheme))
             {
                 var b = bind;
+                if (InputBindings.IsMenuBind(b) && !menuHeader)
+                {
+                    menuHeader = true;
+                    var head = MenuStyle.Header("Menüs", 14);
+                    head.CustomMinimumSize = new Vector2(0, 26);
+                    head.VerticalAlignment = VerticalAlignment.Bottom;
+                    _bindRows.AddChild(head);
+                }
                 var row = new HBoxContainer();
+                row.SetMeta("bind", (int)b);
                 var name = new Label { Text = InputBindings.BindName(b), SizeFlagsHorizontal = SizeFlags.ExpandFill, VerticalAlignment = VerticalAlignment.Center };
                 name.AddThemeFontSizeOverride("font_size", 15);
                 row.AddChild(name);
@@ -259,8 +269,8 @@ namespace SurvivorGame.UI.Menus
                 _bindRows.AddChild(row);
             }
             _bindHint.Text = _scheme == BindScheme.Pad
-                ? "Bewegen und Zielen bleiben auf den Sticks. Menüs: A bestätigt, B zurück. Gilt für alle Gamepads."
-                : "Knopf wählen, dann die neue Taste drücken (Esc bricht ab). Menüs bleiben bei Richtungstasten, Enter/Leertaste und Esc/Rücktaste.";
+                ? "Bewegen und Zielen bleiben auf den Sticks, in Menüs zusätzlich das Steuerkreuz. Gilt für alle Gamepads. Menütasten dürfen wie eine Spielaktion belegt sein."
+                : "Knopf wählen, dann die neue Taste drücken (Esc bricht ab). In Menüs bleiben die Richtungstasten fest, Esc ist immer „Zurück“. Menütasten dürfen wie eine Spielaktion belegt sein.";
         }
 
         private void StartListening(GameBind bind, Button button)
@@ -306,12 +316,12 @@ namespace SurvivorGame.UI.Menus
             if (!cancel && result == null) return true;
             _listen = null;
             if (result is Binding r) InputBindings.Set(scheme, bind, r);
-            int index = Array.IndexOf(InputBindings.BindsOf(scheme), bind);
             RefreshBindRows();
             // Fokus wieder auf denselben Knopf (Gamepad-Bedienung)
             Callable.From(() =>
             {
-                if (index >= 0 && index < _bindRows.GetChildCount() && _bindRows.GetChild(index).GetChild(1) is Button b) b.GrabFocus();
+                foreach (Node row in _bindRows.GetChildren())
+                    if (row.HasMeta("bind") && row.GetMeta("bind").AsInt32() == (int)bind && row.GetChild(1) is Button b) { b.GrabFocus(); break; }
             }).CallDeferred();
             return true;
         }

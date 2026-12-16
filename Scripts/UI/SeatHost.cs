@@ -43,6 +43,17 @@ namespace SurvivorGame.UI
         /// <summary>Abdunklung hinter den Menüs: nur sichtbar, solange die Zeit steht.</summary>
         public Control Backdrop { get; set; }
 
+        /// <summary>Fenster bleiben immer voll deckend, auch wenn die Zeit weiterläuft (Dorf: Ruhezone, nichts zu sehen).</summary>
+        public bool AlwaysOpaque { get; set; }
+
+        /// <summary>
+        /// Ein Level-Up hat Vorrang vor Händler-, Dorf- und Inventarfenstern: Solange es läuft, sind diese
+        /// Fenster ausgeblendet und nehmen keine Eingaben an – jeder Spieler wählt erst seine Fähigkeit,
+        /// danach stehen die Fenster wieder genau so da.
+        /// </summary>
+        public static bool Suspended => Core.PauseController.IsPausedFor(Core.PauseController.LevelUp);
+        private bool _wasSuspended;
+
         public int  Count => _seats.Count;
         public bool IsOpen(int player) => _seats.ContainsKey(player);
         public IEnumerable<int> OpenPlayers => _seats.Keys;
@@ -150,8 +161,17 @@ namespace SurvivorGame.UI
 
         public override void _Process(double delta)
         {
+            bool suspended = Suspended && _seats.Count > 0;
+            if (suspended != _wasSuspended)
+            {
+                _wasSuspended = suspended;
+                Visible = !suspended;
+                // Zurück aus dem Level-Up: die Bestätigung der Fähigkeit nicht gleich im Fenster auslösen
+                if (!suspended) PlayerInputManager.Instance?.BlockHeldMenuInput();
+            }
+            if (suspended) { if (Backdrop != null && IsInstanceValid(Backdrop)) Backdrop.Visible = false; return; }
             if (Backdrop != null && IsInstanceValid(Backdrop)) Backdrop.Visible = _seats.Count > 0 && GetTree().Paused;
-            float alpha = WindowAlpha(GetTree().Paused);
+            float alpha = AlwaysOpaque ? 1f : WindowAlpha(GetTree().Paused);
             bool relayout = false;
             foreach (var seat in _seats.Values)
             {
@@ -189,7 +209,7 @@ namespace SurvivorGame.UI
         private void ScrollWithStick(Seat seat, double delta)
         {
             var input = PlayerInputManager.Instance;
-            if (input == null || (Blocked?.Invoke() ?? false) || !IsInstanceValid(seat.Content)) return;
+            if (input == null || Suspended || (Blocked?.Invoke() ?? false) || !IsInstanceValid(seat.Content)) return;
             float y = input.MenuScrollStick(seat.Player);
             if (!IsCoop && y == 0f) y = SoloScrollStick();
             if (y == 0f) return;
@@ -354,7 +374,7 @@ namespace SurvivorGame.UI
 
         public override void _Input(InputEvent e)
         {
-            if (_seats.Count == 0 || !IsVisibleInTree() || (Blocked?.Invoke() ?? false)) return;
+            if (_seats.Count == 0 || Suspended || !IsVisibleInTree() || (Blocked?.Invoke() ?? false)) return;
             var input = PlayerInputManager.Instance;
 
             if (e is InputEventMouse mouse)

@@ -129,7 +129,9 @@ namespace SurvivorGame.WorldArt
             // 3. Schatten (über dem Boden, unter Dörfern und Figuren)
             _shadowMat = new ShaderMaterial { Shader = GD.Load<Shader>(ShadowPath) };
             PaletteShadow.Apply(_shadowMat);
-            _shadowRoot = new Node2D { Name = "Shadows", ZIndex = -8, ZAsRelative = false };
+            // Ebene −7: über dem Boden von Dörfern und Lagern (−8), damit der Schatten-Shader deren Boden
+            // in der Bildschirmkopie sieht (die automatische Kopie entsteht beim ersten Schatten)
+            _shadowRoot = new Node2D { Name = "Shadows", ZIndex = -7, ZAsRelative = false };
 
             // Wind: Kronen wiegen sich (Bäume stärker, Büsche leicht), Felsen bleiben ohne
             var wind = GD.Load<Shader>(WindPath);
@@ -374,8 +376,7 @@ namespace SurvivorGame.WorldArt
             var villages = Villages.VillageManager.Instance;
             var forges   = GameWorld.Instance?.Forges;
             var pois     = GameWorld.Instance?.Pois;
-            var tomb     = GameWorld.Instance?.HeroTombs?.Site;
-            Vector2? tombPos = tomb != null && IsInstanceValid(tomb) ? tomb.GlobalPosition : null;
+            var tombs    = GameWorld.Instance?.HeroTombs;
             int cells = (int)(chunkPx / PlaceCell);
             Vector2 origin = new Vector2(chunk.X, chunk.Y) * chunkPx;
 
@@ -425,10 +426,12 @@ namespace SurvivorGame.WorldArt
                         }
                         if (pool == null) continue;
                         if (pool[0].Set != "reeds" && NearWater(tile)) continue;
-                        if (tombPos is Vector2 tp0 && tp0.DistanceSquaredTo(pos) < 320f * 320f) continue;
+                        if (tombs != null && tombs.IsTombSite(pos, 900f)) continue;
                     }
                     else continue;
                     if (pool == null || pool.Count == 0) continue;
+                    // Nicht auf die Felswand unter dem Gebirge (WorldGround: CLIFF_H ≈ 56 px)
+                    if (!IsHigh(here) && (IsHigh(_map.GetBiomeAt(pos - new Vector2(0, 30f))) || IsHigh(_map.GetBiomeAt(pos - new Vector2(0, 66f))))) continue;
 
                     // Frei halten: Spieler/Spawn, Dörfer, Legendäre Schmieden
                     bool blocked = false;
@@ -490,6 +493,8 @@ namespace SurvivorGame.WorldArt
         }
 
         /// <summary>Liegt Wasser in der Nähe (Uferstreifen bleibt frei)?</summary>
+        private static bool IsHigh(BiomeType b) => b is BiomeType.Mountains or BiomeType.IceMountain;
+
         private bool NearWater(Vector2I tile)
         {
             for (int dy = -1; dy <= 1; dy++)

@@ -10,8 +10,8 @@ namespace SurvivorGame.Core
     ///
     /// Gespeichert werden: Weltseed, Spielzeit, gemeinsame XP/Level, Gold je Spieler, je Spieler
     /// Charakter/Variante/Position/LP/Attribute/Fähigkeiten/Ausrüstung, Schwierigkeit und
-    /// Boss-Timer, Grab der Helden, aufgedeckte Minikarte und offene Level-Up-Auswahlen.
-    /// Nicht gespeichert: Gegner, Geschosse, Händler – sie entstehen nach dem Laden neu.
+    /// Boss-Timer, Grab der Helden, aufgedeckte Minikarte, offene Level-Up-Auswahlen und die
+    /// Händler (Ort und Angebote). Nicht gespeichert: Gegner, Geschosse – sie entstehen nach dem Laden neu.
     ///
     /// Ablauf: Pausenmenü „Speichern &amp; beenden" (oder Fenster schließen) → Save();
     /// Hauptmenü „Fortsetzen" → Load() → Charakterauswahl im Fortsetzen-Modus (Geräte neu

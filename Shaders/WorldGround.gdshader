@@ -191,6 +191,16 @@ float ridge(vec2 p, float freq, float seed) { return abs(fbm(p * freq + seed, 3)
 // Riss: dünne Linie, aber nur abschnittsweise sichtbar
 bool crack(vec2 p, float freq, float seed, float w) { return ridge(p, freq, seed) < w && fbm(p * 0.011 + seed * 3.7, 2) > 0.52; }
 
+// Biom an einer (schon verschobenen) Weltposition, −1 = außerhalb/nicht geladen
+int idAt(vec2 q)
+{
+	vec2 t = floor(q / tile_px) - biome_origin;
+	if (t.x < 0.0 || t.y < 0.0 || t.x >= biome_size || t.y >= biome_size) return -1;
+	return int(round(texture(biome_tex, (t + 0.5) / biome_size).r * 255.0)) - 1;
+}
+bool isHigh(int id) { return id == B_MOUNTAIN || id == B_ICEMOUNT; }
+const float CLIFF_H = 56.0;   // Höhe der Felswand unter der Südkante des Gebirges
+
 void vertex()
 {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
@@ -424,6 +434,55 @@ void fragment()
 		col = rp(R_BEACH, 0.35 + (fine - 0.5) * 0.5 + (big - 0.5) * 0.3 - (water_w > 0.38 ? 0.35 : 0.0));
 		blades = -1; flowers = false;
 	}
+
+	// Gebirge als 3/4-Klippen: Das Gebirge liegt erhöht. Unter seiner Südkante fällt eine Felswand ab,
+	// stellenweise ein Geröllhang; oben eine helle Abbruchkante, an der Nordkante eine dunkle Linie.
+	// Gesucht wird mit derselben Verschiebung wie die Biomgrenze, damit die Wand genau an der Kante sitzt.
+	if (!isHigh(id))
+	{
+		float top = -1.0;
+		for (int k = 1; k <= 16; k++)
+		{
+			float d = float(k) * 4.0;
+			if (isHigh(idAt(bp - vec2(0.0, d)))) { top = d; break; }
+		}
+		if (top > 0.0)
+		{
+			for (int k = 0; k < 3; k++) { if (isHigh(idAt(bp - vec2(0.0, top - 1.0)))) top -= 1.0; else break; }
+			bool icy = idAt(bp - vec2(0.0, top)) == B_ICEMOUNT;
+			float colx = floor((p.x + 13.0 * fbm(vec2(p.y * 0.01, 4.0), 2)) / 84.0);
+			bool slope = hash(vec2(colx, 3.3)) < 0.28;                          // begehbarer Hang statt Wand
+			float H = slope ? 44.0 : CLIFF_H - 10.0 * fbm(vec2(p.x * 0.02, 9.0), 2);
+			float y = top - 0.5;                                                 // 0 = Oberkante, H = Fuß
+			float tt = y / H;
+			if (y <= H)
+			{
+				if (slope)
+				{
+					// Geröllhang: helle Kiesel, schräge Rinnen, Steine
+					col = icy ? rp(R_SNOW, 0.7 - tt * 0.35 + (fine - 0.5) * 0.5) : rp(R_ROCK, 0.82 - tt * 0.4 + (fine - 0.5) * 0.4);
+					if (mod(p.x + y * 0.8, 11.0) < 1.0) col = rp(icy ? R_ICE : R_ROCK, 0.35 - tt * 0.2);
+					vec2 sc = floor(p / 7.0);
+					if (hash(sc + 4.4) < 0.10 && at(p, sc * 7.0 + 3.5)) col = rp(R_ROCK, 0.25);
+				}
+				else
+				{
+					// Felswand: Schichten quer, Risse senkrecht, unten dunkler; Eisgebirge mit Eis und Schneekappe
+					float band = fract((y + 7.0 * fbm(vec2(p.x * 0.035, 1.0), 2)) / 9.0);
+					float sh = 0.66 - tt * 0.5 + (fbm(vec2(p.x * 0.09, y * 0.2), 2) - 0.5) * 0.3;
+					col = icy ? rp(R_TOMB, sh) : rp(R_ROCK, sh);
+					if (band < 0.13) col = icy ? rp(R_ICE, sh - 0.25) : rp(R_ROCK, sh - 0.3);
+					if (ridge(vec2(p.x * 1.0, y * 0.15), 0.06, 5.0) < 0.012 && y > 6.0) col = rp(R_ROCK, 0.05);
+					if (y < 3.0) col = icy ? PAL[6] : rp(R_ROCK, 0.95);              // Lichtkante oben
+					else if (icy && y < 7.0 + 3.0 * hash(vec2(floor(p.x / 3.0), 1.0))) col = rp(R_SNOW, 0.8);
+				}
+				blades = -1; flowers = false;
+			}
+			else if (y <= H + 3.0 && !slope) col = rp(R_ROCK, 0.0);                // Fußlinie
+		}
+	}
+	else if (!isHigh(idAt(bp + vec2(0.0, 3.0)))) col = id == B_ICEMOUNT ? PAL[6] : rp(R_ROCK, 0.95);   // Abbruchkante
+	else if (!isHigh(idAt(bp - vec2(0.0, 2.0)))) col = rp(R_ROCK, 0.05);                              // Nordkante
 
 	// Grashalme: je 16×16-Zelle höchstens ein kurzer Strich, dunkler Fuß, helle Spitze
 	if (blades >= 0)

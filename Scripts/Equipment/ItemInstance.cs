@@ -42,6 +42,14 @@ namespace SurvivorGame.Equipment
         public int            Upgrade       { get; set; }
         public StatAttribute? EnchantAttr   { get; set; }
         public int            EnchantAmount { get; set; }
+        /// <summary>Seltenheit dieses Exemplars (ItemGenerator); null = wie im Katalog (alte Spielstände, Set, Unique).</summary>
+        public ItemRarity?    RarityOverride { get; set; }
+        /// <summary>Erzeugter Name (z. B. „Eisenhelm der Kraft“); null = Katalogname.</summary>
+        public string         CustomName    { get; set; }
+        /// <summary>Vom ItemGenerator erzeugt (eigene Seltenheit und Werte statt fester Katalogwerte).</summary>
+        public bool           IsGenerated   => RarityOverride != null;
+        public ItemRarity     Rarity        => RarityOverride ?? Def?.Rarity ?? ItemRarity.Normal;
+
         /// <summary>Grundwerte dieses Exemplars auf Stufe 0 (null = wie im Katalog).</summary>
         public AttributeBonus[] Rolls       { get; set; }
 
@@ -53,7 +61,9 @@ namespace SurvivorGame.Equipment
 
         public ItemDef Def => ItemCatalog.All.TryGetValue(DefId, out var d) ? d : null;
         public bool    IsValid => Def != null;
-        public string  Name    => Def?.DisplayName(Upgrade) ?? DefId;
+        public string  Name    => CustomName != null ? (Upgrade > 0 ? $"{CustomName} +{Upgrade}" : CustomName) : Def?.DisplayName(Upgrade) ?? DefId;
+        /// <summary>Name ohne Aufwertungsstufe.</summary>
+        public string  BaseName => CustomName ?? Def?.Name ?? DefId;
         public bool    IsMaxUpgrade => Upgrade >= ItemDef.MaxUpgrade;
 
         /// <summary>Grundwerte auf Stufe 0: eigene (neu gewürfelte) oder die aus dem Katalog.</summary>
@@ -92,7 +102,7 @@ namespace SurvivorGame.Equipment
             return text;
         }
 
-        public Color RarityColor => ItemCatalog.RarityColor(Def?.Rarity ?? ItemRarity.Normal);
+        public Color RarityColor => ItemCatalog.RarityColor(Rarity);
 
         // ─── Spielstand ───────────────────────────────────────────────────
 
@@ -100,6 +110,8 @@ namespace SurvivorGame.Equipment
         {
             var d = new Godot.Collections.Dictionary { ["id"] = DefId, ["up"] = Upgrade };
             if (EnchantAttr is StatAttribute a) { d["ea"] = (int)a; d["en"] = EnchantAmount; }
+            if (RarityOverride is ItemRarity rar) d["rar"] = (int)rar;
+            if (CustomName != null) d["n"] = CustomName;
             if (Rolls != null)
             {
                 var r = new Godot.Collections.Array();
@@ -117,13 +129,16 @@ namespace SurvivorGame.Equipment
                 it.EnchantAttr   = (StatAttribute)Core.SessionSave.Int(d, "ea");
                 it.EnchantAmount = Core.SessionSave.Int(d, "en");
             }
-            // Neu gewürfelte Grundwerte (nur übernehmen, wenn die Anzahl zum Katalog passt)
+            if (d.ContainsKey("rar")) it.RarityOverride = (ItemRarity)Core.SessionSave.Int(d, "rar");
+            if (d.ContainsKey("n"))   it.CustomName     = Core.SessionSave.Str(d, "n");
+            // Eigene Grundwerte: erzeugte Gegenstände beliebig viele Zeilen, alte nur passend zum Katalog
             if (it.IsValid && d.TryGetValue("r", out Variant rv) && rv.VariantType == Variant.Type.Array)
             {
                 var r = rv.AsGodotArray();
-                if (r.Count == it.Def.Bonuses.Length * 2)
+                int lines = it.IsGenerated ? r.Count / 2 : it.Def.Bonuses.Length;
+                if (r.Count == lines * 2 && lines > 0)
                 {
-                    it.Rolls = new AttributeBonus[it.Def.Bonuses.Length];
+                    it.Rolls = new AttributeBonus[lines];
                     for (int i = 0; i < it.Rolls.Length; i++)
                         it.Rolls[i] = new AttributeBonus((StatAttribute)r[i * 2].AsInt32(), r[i * 2 + 1].AsInt32());
                 }

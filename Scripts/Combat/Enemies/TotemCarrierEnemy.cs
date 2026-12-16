@@ -12,6 +12,8 @@ namespace SurvivorGame.Combat.Enemies
         [Export] public float PlantDistance { get; set; } = 320f;
 
         private bool  _planted;
+        /// <summary>Trägt den Pfahl noch (Sprengkäfer folgen ihm dann, statt vorzustürmen).</summary>
+        public bool IsCarrying => !_planted && !IsDead;
         private float _plantAnim; // kurzes Ducken beim Einrammen
 
         protected override void Behave(float dt)
@@ -37,7 +39,7 @@ namespace SurvivorGame.Combat.Enemies
                 bool elite = IsElite;
                 spawner.SpawnSupport(scene, GlobalPosition, e => { if (elite) e.MakeElite(); });
             }
-            if (Sprite != null)
+            if (Sprite != null && !IsInGroup("legendary_foe"))   // Legendäre behalten ihr eigenes Bild
             {
                 var empty = GD.Load<Texture2D>(SynergyCatalog.PfahltraegerLeerTexture);
                 if (empty != null) Sprite.Texture = empty;

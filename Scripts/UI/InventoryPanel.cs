@@ -33,7 +33,8 @@ namespace SurvivorGame.UI
         private RichTextLabel  _infoStats;
         private Label          _infoFlavor;
         private Label          _infoAction;
-        private Label          _title;
+        private VBoxContainer  _infoWorn;   // Vergleich: was in diesem Platz gerade angelegt ist
+        private Label          _title, _gold;
         private Button         _backButton;
         private Player         _player;
 
@@ -63,7 +64,8 @@ namespace SurvivorGame.UI
             // Kopf: im Solo der Titel, im Koop die Spieler-Tabs (sie nennen den Charakter schon)
             _title = new Label { Text = "Inventar", HorizontalAlignment = HorizontalAlignment.Center };
             MenuStyle.StyleTitle(_title, 26);
-            root.AddChild(_title);
+            _gold = MenuStyle.GoldLabel();
+            root.AddChild(MenuStyle.TitleWithGold(_title, _gold));
             _playerTabs = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
             _playerTabs.AddThemeConstantOverride("separation", 10);
             root.AddChild(_playerTabs);
@@ -153,6 +155,9 @@ namespace SurvivorGame.UI
             _infoFlavor.AddThemeFontSizeOverride("font_size", 12);
             _infoFlavor.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.6f));
             info.AddChild(_infoFlavor);
+            _infoWorn = new VBoxContainer { Visible = false };
+            _infoWorn.AddThemeConstantOverride("separation", 4);
+            info.AddChild(_infoWorn);
             info.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill });
             _infoAction = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
             _infoAction.AddThemeFontSizeOverride("font_size", 12);
@@ -260,6 +265,7 @@ namespace SurvivorGame.UI
             _title.Text = coop ? $"Inventar – P{_player.PlayerIndex + 1} {_player.DisplayName}" : $"Inventar – {_player.DisplayName}";
             _title.AddThemeColorOverride("font_color", coop ? _player.PlayerColor.Lerp(Colors.White, 0.25f) : MenuStyle.TitleColor);
             _playerTabs.Visible = false;
+            _gold.Text = MenuStyle.GoldText(_player.PlayerIndex);
             AddThemeStyleboxOverride("panel", MenuStyle.WindowBox(coop ? _player.PlayerColor : (Color?)null));
 
             BuildDoll(sm);
@@ -421,6 +427,7 @@ namespace SurvivorGame.UI
         {
             _infoAction.Text = action;
             RefreshAttributes(item); // Vorschau: was ändert sich beim Anlegen/Ablegen?
+            ShowWornCompare(item);
             if (item == null)
             {
                 _infoName.Text = "";
@@ -438,6 +445,32 @@ namespace SurvivorGame.UI
             _infoFlavor.Text = def.SetId != null && EquipmentSetDatabase.All.TryGetValue(def.SetId, out var set)
                 ? $"Set (4 Teile): {set.AbilityDesc}"
                 : def.Flavor ?? "";
+        }
+
+        /// <summary>
+        /// Vergleich wie beim Händler: Für einen Gegenstand aus dem Rucksack werden die Teile gezeigt,
+        /// die in seinem Platz gerade angelegt sind (farblich hinterlegt).
+        /// </summary>
+        private void ShowWornCompare(ItemInstance item)
+        {
+            ClearWorn();
+            var sm = _player?.SetManager;
+            if (item == null || sm == null) return;
+            foreach (var w in sm.Worn.Values) if (w == item) return; // ist selbst angelegt
+            var worn = ItemInfo.WornFor(sm, item.Def);
+            var head = new Label { Text = worn.Count == 0 ? "Platz frei – wird direkt angelegt." : "Angelegt:" };
+            head.AddThemeFontSizeOverride("font_size", 12);
+            head.AddThemeColorOverride("font_color", worn.Count == 0 ? ItemInfo.Better : new Color(MenuStyle.TextNormal, 0.6f));
+            _infoWorn.AddChild(head);
+            foreach (var w in worn) _infoWorn.AddChild(MerchantPanel.WornCard(w));
+            _infoWorn.Visible = true;
+        }
+
+        private void ClearWorn()
+        {
+            if (_infoWorn == null) return;
+            Clear(_infoWorn);
+            _infoWorn.Visible = false;
         }
 
         // ─── Attributübersicht ────────────────────────────────────────────
@@ -517,6 +550,7 @@ namespace SurvivorGame.UI
             _infoName.Text = $"{a.ToGerman()}  {total}";
             _infoType.Text = $"{total - items} Grundwert, Level-ups, Skilltree  ·  {items} Gegenstände";
             _infoName.AddThemeColorOverride("font_color", AttributeColor(a));
+            ClearWorn();
             var physical = _player.Data?.PhysicalAttribute ?? StatAttribute.Strength;
             string effect = a switch
             {
@@ -527,6 +561,8 @@ namespace SurvivorGame.UI
                 StatAttribute.Agility when physical == StatAttribute.Agility
                                            => $"Schaden physischer Fähigkeiten ×{s.AgilityScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nKrit-Chance {s.CritChance * 100f:0} %  (2 % je Punkt)  ·  Abklingzeiten ÷{s.AbilityHaste:0.00}  (3 % je Punkt)  ·  Ausweichchance {s.DodgeChance * 100f:0.#} %  (0,3 % je Punkt, höchstens 20 %)",
                 StatAttribute.Agility      => $"Krit-Chance {s.CritChance * 100f:0} %  (2 % je Punkt)  ·  Abklingzeiten ÷{s.AbilityHaste:0.00}  (3 % je Punkt)\nAusweichchance {s.DodgeChance * 100f:0.#} %  (0,3 % je Punkt, höchstens 20 %)",
+                StatAttribute.Constitution when physical == StatAttribute.Constitution
+                                           => $"Schaden physischer Fähigkeiten ×{s.ConstitutionScale:0.00}  (0,6 + 0,06 je Punkt){Scaling(a)}\nLeben +{s.Constitution * 15} (15 je Punkt)  ·  Regeneration {s.HpRegen:0.0}/s  ·  Schadensreduktion {s.DamageReduction * 100f:0} %  (2 % je Punkt, höchstens 40 %)",
                 StatAttribute.Constitution => $"Leben +{s.Constitution * 15} (15 je Punkt)  ·  Regeneration {s.HpRegen:0.0}/s\nSchadensreduktion {s.DamageReduction * 100f:0} %  (2 % je Punkt, höchstens 40 %)",
                 StatAttribute.Willpower    => $"Fläche ×{s.AbilityArea:0.00}  ·  Dauer ×{s.AbilityDuration:0.00}\nSet-Fähigkeit: Stärke ×{s.AbilityPower:0.00}, Abklingzeit −{s.AbilityCooldownReduction * 100f:0} %",
                 _                          => $"Bewegungstempo {s.MoveSpeed:0}  ({CharacterStats.BaseMoveSpeed:0} + {CharacterStats.MoveSpeedPerPoint:0} je Punkt)  ·  {DodgeText(s)}\nGeschosse +{s.ExtraProjectiles}  (+1 je {CharacterStats.PointsPerProjectile} Punkte, höchstens +{CharacterStats.MaxExtraProjectiles})" +
@@ -552,6 +588,7 @@ namespace SurvivorGame.UI
             RefreshAttributes(null);
             _infoName.Text = data.DisplayName;
             _infoName.AddThemeColorOverride("font_color", data.Color);
+            ClearWorn();
             _infoType.Text = $"{sm.OwnedCountOf(data.Id)}/4 gesammelt  ·  {sm.WornCountOf(data.Id)}/4 angelegt";
             _infoStats.Text = data.AbilityDesc;
             var missing = new List<string>();
@@ -617,7 +654,41 @@ namespace SurvivorGame.UI
         private void Hook(Button btn, string key, ItemInstance item, string action)
         {
             _focusables[key] = btn;
-            btn.FocusEntered += () => ShowInfo(item, action);
+            btn.FocusEntered += () =>
+            {
+                _shownItem = item; _shownKey = key; _dropArmed = false;
+                ShowInfo(item, action);
+                if (item != null) _infoAction.Text = $"{action}   ·   {DropLabel()}: fallen lassen";
+            };
+        }
+
+        // ─── Fallenlassen (X / F / Num 3) ────────────────────────────────
+        // Erst nachfragen, beim zweiten Drücken landet der Gegenstand vor den Füßen auf dem Boden –
+        // dort kann ihn jeder aufheben (z. B. ein Mitspieler).
+
+        private ItemInstance _shownItem;
+        private string       _shownKey;
+        private bool         _dropArmed;
+
+        private string DropLabel() => PlayerInputManager.Instance?.InfoLabel(_player?.PlayerIndex ?? 0) ?? "X";
+
+        public void OnInfo()
+        {
+            var sm = _player?.SetManager;
+            if (_shownItem == null || sm == null || !IsInstanceValid(_player)) return;
+            if (!_dropArmed)
+            {
+                _dropArmed = true;
+                _infoAction.Text = $"Wirklich fallen lassen? Noch einmal {DropLabel()} drücken.";
+                _infoAction.AddThemeColorOverride("font_color", ItemInfo.Worse);
+                return;
+            }
+            var item = _shownItem;
+            _dropArmed = false; _shownItem = null;
+            _infoAction.AddThemeColorOverride("font_color", MenuStyle.Accent);
+            if (!sm.Discard(item)) return;
+            Combat.ItemDrop.Drop(_player, _player.GlobalPosition + new Vector2(0, 10), item, 0.5f, playerDropped: true);
+            Rebuild(_shownKey);
         }
 
         /// <summary>Rahmen eines Buttons in einer Akzentfarbe (Seltenheit, Set).</summary>

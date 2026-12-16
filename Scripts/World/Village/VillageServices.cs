@@ -116,7 +116,7 @@ namespace SurvivorGame.Villages
                 list.Add((ItemCatalog.SetMaterial(def.SetId), 1));
             else
             {
-                int n = def.Rarity switch { ItemRarity.Magic => 2, ItemRarity.Rare => 3, ItemRarity.Legendary => 5, _ => 1 };
+                int n = item.Rarity switch { ItemRarity.Magic => 2, ItemRarity.Rare => 3, ItemRarity.Legendary or ItemRarity.Unique => 5, _ => 1 };
                 list.Add((MaterialCatalog.BaseOf(def.Material), n));
             }
             // Aufwertung von 0 auf u kostet u·(u+1) Material – die Hälfte kommt zurück
@@ -232,36 +232,15 @@ namespace SurvivorGame.Villages
 
         /// <summary>
         /// Zufälliger Gegenstand einer Art (nie ein Set-Teil – die gibt es nur beim Schmied oder
-        /// als seltenen Drop, siehe RollSetPiece). Seltenheit gewichtet: Gewöhnlich 50, Magisch 35, Selten 15.
+        /// als seltenen Drop, siehe RollSetPiece). Erzeugt vom ItemGenerator (Seltenheit, Werte, Name; selten ein Unique).
         /// </summary>
-        public static ItemInstance RollItem(GambleKind k, ItemRarity minRarity = ItemRarity.Normal)
-        {
-            var pool = new List<(ItemDef Def, int Weight)>();
-            foreach (var def in ItemCatalog.All.Values)
+        public static ItemInstance RollItem(GambleKind k, ItemRarity minRarity = ItemRarity.Normal) =>
+            ItemGenerator.Roll(slot => k switch
             {
-                if (def.Rarity == ItemRarity.Set) continue;
-                bool fits = k switch
-                {
-                    GambleKind.Schmuck => def.Slot is ItemSlot.Amulet or ItemSlot.Ring,
-                    GambleKind.Guertel => def.Slot == ItemSlot.Belt,
-                    _                  => def.Slot is ItemSlot.Head or ItemSlot.Chest or ItemSlot.Hands or ItemSlot.Feet,
-                };
-                if (!fits) continue;
-                if (def.Rarity < minRarity) continue;
-                int w = def.Rarity switch { ItemRarity.Normal => 50, ItemRarity.Magic => 35, ItemRarity.Rare => 15, _ => 10 };
-                pool.Add((def, w));
-            }
-            if (pool.Count == 0) return null;
-            int total = 0; foreach (var e in pool) total += e.Weight;
-            int roll = Rng.RandiRange(0, total - 1);
-            foreach (var e in pool)
-            {
-                roll -= e.Weight;
-                if (roll < 0)
-                    return new ItemInstance(e.Def.Id, Rng.Randf() < 0.1f ? 1 : 0); // selten schon aufgewertet
-            }
-            return new ItemInstance(pool[0].Def.Id);
-        }
+                GambleKind.Schmuck => slot is ItemSlot.Amulet or ItemSlot.Ring,
+                GambleKind.Guertel => slot == ItemSlot.Belt,
+                _                  => slot is ItemSlot.Head or ItemSlot.Chest or ItemSlot.Hands or ItemSlot.Feet,
+            }, minRarity);
 
         public static ItemInstance Gamble(Player p, GambleKind k)
         {
@@ -277,7 +256,7 @@ namespace SurvivorGame.Villages
         // verzaubern ersetzt ihn). Spätere Baustelle: echte Zufallswerte im Diablo-Stil.
 
         public static int EnchantPrice(ItemInstance item) =>
-            (item.Def.Rarity switch { ItemRarity.Rare => 200, ItemRarity.Set => 170, ItemRarity.Magic => 150, _ => 120 })
+            (item.Rarity switch { ItemRarity.Unique => 260, ItemRarity.Rare => 200, ItemRarity.Set => 170, ItemRarity.Magic => 150, _ => 120 })
             + (item.EnchantAttr != null ? 50 : 0);
 
         public static bool Enchant(Player p, ItemInstance item)
@@ -296,7 +275,7 @@ namespace SurvivorGame.Villages
             StatAttribute pick;
             do pick = attrs[Rng.RandiRange(0, attrs.Count - 1)];
             while (item.EnchantAttr == pick && attrs.Count > 1 && Rng.Randf() < 0.7f); // meist etwas Neues
-            int max = item.Def.Rarity switch { ItemRarity.Rare => 4, ItemRarity.Magic or ItemRarity.Set => 3, _ => 2 };
+            int max = item.Rarity switch { ItemRarity.Unique => 6, ItemRarity.Rare => 5, ItemRarity.Magic or ItemRarity.Set => 3, _ => 1 }; // Seltenheit deutlich spürbar
             item.EnchantAttr   = pick;
             item.EnchantAmount = pick == StatAttribute.Endurance ? Mathf.Max(1, max / 2) : Rng.RandiRange(Mathf.Max(1, max - 2), max);
             p.SetManager?.NotifyItemChanged();
@@ -308,15 +287,16 @@ namespace SurvivorGame.Villages
         // Eigenschaften, die der Gegenstand schon in anderen Zeilen hat, kommen nicht doppelt.
 
         public static int RerollPrice(ItemInstance item) =>
-            item.Def.Rarity switch { ItemRarity.Rare => 160, ItemRarity.Set => 140, ItemRarity.Magic => 120, _ => 90 };
+            item.Rarity switch { ItemRarity.Unique => 220, ItemRarity.Rare => 160, ItemRarity.Set => 140, ItemRarity.Magic => 120, _ => 90 };
 
         private static int ValuePoints(AttributeBonus b) => b.Attribute == StatAttribute.Endurance ? b.Amount * 2 : b.Amount;
 
         /// <summary>Spanne des Grundwerts (Stufe 0) für eine Zeile – für normale Attribute bzw. Ausdauer.</summary>
         public static (int Lo, int Hi, int EndLo, int EndHi) RerollRange(ItemInstance item, int line)
         {
-            int vp = ValuePoints(item.Def.Bonuses[line]);
-            int lo = Mathf.Max(1, vp - 1), hi = vp + 1;
+            int lo, hi;
+            if (item.IsGenerated) (lo, hi) = ItemGenerator.RerollPoints(item, line); // aus dem Budget der Seltenheit
+            else { int vp = ValuePoints(item.Def.Bonuses[line]); lo = Mathf.Max(1, vp - 1); hi = vp + 1; }
             return (lo, hi, Mathf.Max(1, Mathf.RoundToInt(lo / 2f)), Mathf.Max(1, Mathf.RoundToInt(hi / 2f)));
         }
 
@@ -324,7 +304,7 @@ namespace SurvivorGame.Villages
         {
             before = after = default;
             var economy = Economy;
-            if (economy == null || item?.Def == null || line < 0 || line >= item.Def.Bonuses.Length) return false;
+            if (economy == null || item?.Def == null || line < 0 || line >= item.BaseRolls.Length) return false;
             if (!economy.SpendGold(p.PlayerIndex, RerollPrice(item))) return false;
 
             var rolls = (AttributeBonus[])item.BaseRolls.Clone();

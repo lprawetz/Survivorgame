@@ -7,7 +7,7 @@ namespace SurvivorGame.Equipment
     /// <summary>Ausrüstungsplätze im Diablo-Stil. Die ersten vier sind die Set-Plätze (EquipmentSlot).</summary>
     public enum ItemSlot { Head, Chest, Hands, Feet, Amulet, Belt, Ring }
 
-    public enum ItemRarity { Normal, Magic, Rare, Legendary, Set }
+    public enum ItemRarity { Normal, Magic, Rare, Legendary, Set, Unique }
 
     /// <summary>
     /// Materialien. Die ersten sechs sind Grundmaterialien: Sie fallen je nach Biom von Gegnern und
@@ -40,6 +40,7 @@ namespace SurvivorGame.Equipment
         public string             SetId    { get; init; }   // nur Set-Teile
         public string             Icon     { get; init; }   // Dateiname in Assets/UI/Items ohne .png
         public string             Flavor   { get; init; }
+        public string             Effect   { get; init; }   // nur Uniques: besondere Wirkung (Code: Abilities/UniqueEffects)
         public MaterialType       Material { get; init; }   // Material des Schmieds für dieses Teil
         public AttributeBonus[]   Bonuses  { get; init; }
 
@@ -93,6 +94,7 @@ namespace SurvivorGame.Equipment
             ItemRarity.Rare      => "Selten",
             ItemRarity.Legendary => "Legendär",
             ItemRarity.Set       => "Set",
+            ItemRarity.Unique    => "Unique",
             _                    => "Gewöhnlich",
         };
 
@@ -103,6 +105,7 @@ namespace SurvivorGame.Equipment
             ItemRarity.Rare      => new Color("FDCA3A"), // Bernstein_4
             ItemRarity.Legendary => new Color("FE9730"), // Feuer_4
             ItemRarity.Set       => new Color("9DB033"), // Gras_6
+            ItemRarity.Unique    => new Color("C95BBA"), // Seelen_5 (Violett)
             _                    => new Color("FCF3D9"), // Neutral_7
         };
 
@@ -134,16 +137,21 @@ namespace SurvivorGame.Equipment
             AddSet("Koenigserbe", StatAttribute.Intelligence, StatAttribute.Strength,     MaterialType.Glutstein);
             AddSet("Haendler",    StatAttribute.Agility,      StatAttribute.Constitution, MaterialType.Sumpfharz);
 
+            // Grundtypen für den ItemGenerator: Platz, Icon, Material, Grundname. Neue Gegenstände bekommen
+            // Seltenheit, Werte und Namen vom Generator; die Werte hier gelten nur noch für Gegenstände aus
+            // älteren Spielständen. Wertbudget je Seltenheit (ItemGenerator.Budget, Ausdauer zählt doppelt):
+            //   Normal 2 · Magisch 4 · Selten 7   (Brustteile je +1: 3 / 5 / 8)
+            //   Set-Teile etwa wie Magisch, dazu die Set-Fähigkeit bei 4 Teilen
             // ─── Amulette ─────────────────────────────────────────────────
             Add("Amulet_Bernstein", "Bernsteinamulett", ItemSlot.Amulet, ItemRarity.Magic, MaterialType.Glutstein,
                 "In Harz gefangene Glut. Die Gedanken werden schneller.",
-                B(StatAttribute.Intelligence, 3));
+                B(StatAttribute.Intelligence, 3), B(StatAttribute.Willpower, 1));
             Add("Amulet_Sturmauge", "Sturmauge", ItemSlot.Amulet, ItemRarity.Rare, MaterialType.Frostkristall,
                 "Ein Stein, in dem ein Gewitter kreist.",
-                B(StatAttribute.Willpower, 3), B(StatAttribute.Agility, 1));
+                B(StatAttribute.Willpower, 4), B(StatAttribute.Agility, 2), B(StatAttribute.Intelligence, 1));
             Add("Amulet_Blutstein", "Blutstein-Anhänger", ItemSlot.Amulet, ItemRarity.Magic, MaterialType.Erz,
                 "Warm wie ein schlagendes Herz.",
-                B(StatAttribute.Strength, 3));
+                B(StatAttribute.Strength, 3), B(StatAttribute.Constitution, 1));
 
             // ─── Ringe (zwei Plätze) ──────────────────────────────────────
             Add("Ring_Eisen", "Eisenring", ItemSlot.Ring, ItemRarity.Normal, MaterialType.Erz,
@@ -154,24 +162,24 @@ namespace SurvivorGame.Equipment
                 B(StatAttribute.Agility, 2), B(StatAttribute.Endurance, 1));
             Add("Ring_Knochen", "Knochenring", ItemSlot.Ring, ItemRarity.Magic, MaterialType.Seelenasche,
                 "Aus dem Fingerknochen eines Totenbeschwörers geschnitzt.",
-                B(StatAttribute.Intelligence, 2), B(StatAttribute.Willpower, 1));
+                B(StatAttribute.Intelligence, 3), B(StatAttribute.Willpower, 1));
             Add("Ring_Mondstein", "Mondsteinring", ItemSlot.Ring, ItemRarity.Magic, MaterialType.Frostkristall,
                 "Sein Schimmer folgt den Gezeiten.",
-                B(StatAttribute.Willpower, 2), B(StatAttribute.Constitution, 1));
+                B(StatAttribute.Willpower, 3), B(StatAttribute.Constitution, 1));
             Add("Ring_Siegel", "Siegelring des Königs", ItemSlot.Ring, ItemRarity.Rare, MaterialType.Glutstein,
                 "Das Wappen ist abgegriffen, die Macht nicht.",
-                B(StatAttribute.Strength, 2), B(StatAttribute.Intelligence, 2));
+                B(StatAttribute.Strength, 4), B(StatAttribute.Intelligence, 3));
 
             // ─── Gürtel ───────────────────────────────────────────────────
             Add("Belt_Leder", "Ledergürtel", ItemSlot.Belt, ItemRarity.Normal, MaterialType.Sumpfharz,
                 "Hält Tränke, Beutel und den Gürtel selbst.",
-                B(StatAttribute.Constitution, 2), B(StatAttribute.Endurance, 1));
+                B(StatAttribute.Constitution, 2));
             Add("Belt_Sturm", "Sturmschärpe", ItemSlot.Belt, ItemRarity.Magic, MaterialType.Wuestenglas,
                 "Flattert auch, wenn kein Wind weht.",
-                B(StatAttribute.Endurance, 2), B(StatAttribute.Agility, 1));
+                B(StatAttribute.Endurance, 1), B(StatAttribute.Agility, 2));
             Add("Belt_Wacht", "Kettengürtel der Wacht", ItemSlot.Belt, ItemRarity.Rare, MaterialType.Erz,
                 "Getragen von den Wächtern der Kharadschen Pässe.",
-                B(StatAttribute.Constitution, 3), B(StatAttribute.Strength, 1));
+                B(StatAttribute.Constitution, 4), B(StatAttribute.Strength, 3));
 
             // ─── Rüstung ohne Set (Händler, Glücksspiel, Funde) ──────────
             // Etwa so stark wie ein Set-Teil auf demselben Platz, aber ohne Set-Fähigkeit.
@@ -181,49 +189,107 @@ namespace SurvivorGame.Equipment
                 B(StatAttribute.Constitution, 2));
             Add("Head_Eisenhelm", "Eisenhelm", ItemSlot.Head, ItemRarity.Magic, MaterialType.Erz,
                 "Verbeult, aber er hat schon manchen Schädel gerettet.",
-                B(StatAttribute.Constitution, 2), B(StatAttribute.Strength, 1));
+                B(StatAttribute.Constitution, 3), B(StatAttribute.Strength, 1));
             Add("Head_Kapuze", "Gelehrtenkapuze", ItemSlot.Head, ItemRarity.Magic, MaterialType.Seelenasche,
                 "Innen mit Formeln bestickt, die keiner mehr lesen kann.",
-                B(StatAttribute.Intelligence, 2), B(StatAttribute.Willpower, 1));
+                B(StatAttribute.Intelligence, 3), B(StatAttribute.Willpower, 1));
             Add("Head_Spaeher", "Späherhaube", ItemSlot.Head, ItemRarity.Rare, MaterialType.Wuestenglas,
                 "Die Gläser vor den Augen sehen weiter als das Auge.",
-                B(StatAttribute.Agility, 3), B(StatAttribute.Endurance, 1));
+                B(StatAttribute.Agility, 4), B(StatAttribute.Endurance, 1), B(StatAttribute.Willpower, 1));
             // Brust
             Add("Chest_Wams", "Gepolstertes Wams", ItemSlot.Chest, ItemRarity.Normal, MaterialType.Sumpfharz,
                 "Dick genug gegen Dornen, zu dünn gegen Zähne.",
                 B(StatAttribute.Constitution, 3));
             Add("Chest_Kettenhemd", "Kettenhemd", ItemSlot.Chest, ItemRarity.Magic, MaterialType.Erz,
                 "Klirrt bei jedem Schritt.",
-                B(StatAttribute.Constitution, 3), B(StatAttribute.Strength, 1));
+                B(StatAttribute.Constitution, 3), B(StatAttribute.Strength, 2));
             Add("Chest_Robe", "Robe des Adepten", ItemSlot.Chest, ItemRarity.Magic, MaterialType.Frostkristall,
                 "Der Stoff bleibt kühl, auch in der Wüste.",
-                B(StatAttribute.Willpower, 3), B(StatAttribute.Intelligence, 1));
+                B(StatAttribute.Willpower, 3), B(StatAttribute.Intelligence, 2));
             Add("Chest_Schuppen", "Schuppenpanzer", ItemSlot.Chest, ItemRarity.Rare, MaterialType.Glutstein,
                 "Aus den Schuppen eines Tiers, das niemand benennen will.",
-                B(StatAttribute.Constitution, 3), B(StatAttribute.Strength, 2));
+                B(StatAttribute.Constitution, 5), B(StatAttribute.Strength, 3));
             // Hände
             Add("Hands_Leder", "Lederhandschuhe", ItemSlot.Hands, ItemRarity.Normal, MaterialType.Sumpfharz,
                 "Weich gegriffen, fest gehalten.",
                 B(StatAttribute.Agility, 2));
             Add("Hands_Eisen", "Eisenfäuste", ItemSlot.Hands, ItemRarity.Magic, MaterialType.Erz,
                 "Für Leute, die Türen lieber nicht öffnen.",
-                B(StatAttribute.Strength, 2), B(StatAttribute.Constitution, 1));
+                B(StatAttribute.Strength, 3), B(StatAttribute.Constitution, 1));
             Add("Hands_Runen", "Runenhandschuhe", ItemSlot.Hands, ItemRarity.Rare, MaterialType.Seelenasche,
                 "Die Runen glimmen, sobald man an Zauber denkt.",
-                B(StatAttribute.Intelligence, 2), B(StatAttribute.Willpower, 2));
+                B(StatAttribute.Intelligence, 4), B(StatAttribute.Willpower, 3));
             // Füße
             Add("Feet_Wander", "Wanderstiefel", ItemSlot.Feet, ItemRarity.Normal, MaterialType.Sumpfharz,
                 "Eingelaufen auf tausend Meilen.",
-                B(StatAttribute.Endurance, 1), B(StatAttribute.Constitution, 1));
+                B(StatAttribute.Endurance, 1));
             Add("Feet_Leicht", "Leichte Treter", ItemSlot.Feet, ItemRarity.Magic, MaterialType.Wuestenglas,
                 "Man hört sie nicht kommen.",
                 B(StatAttribute.Agility, 2), B(StatAttribute.Endurance, 1));
             Add("Feet_Eisen", "Eisenbeschlagene Stiefel", ItemSlot.Feet, ItemRarity.Magic, MaterialType.Erz,
                 "Schwer, aber nichts wirft dich um.",
-                B(StatAttribute.Constitution, 2), B(StatAttribute.Strength, 1));
+                B(StatAttribute.Constitution, 3), B(StatAttribute.Strength, 1));
             Add("Feet_Sturm", "Sturmläufer", ItemSlot.Feet, ItemRarity.Rare, MaterialType.Frostkristall,
                 "Wo sie auftreten, friert der Boden kurz.",
-                B(StatAttribute.Agility, 2), B(StatAttribute.Endurance, 1), B(StatAttribute.Willpower, 1));
+                B(StatAttribute.Agility, 3), B(StatAttribute.Endurance, 1), B(StatAttribute.Willpower, 2));
+
+            AddUniques();
+        }
+
+        /// <summary>
+        /// Unique: kleiner, fest gestalteter Pool mit eigenem Namen und festen Werten (Budget etwa 9,
+        /// Brust 11 – deutlich über „Selten“). Alle anderen Gegenstände erzeugt der ItemGenerator.
+        /// Jedes Unique verändert eine Attacke, die alle Helden haben (Startattacke, Ausweichen) –
+        /// Wirkung in Abilities/UniqueEffects. Icons: Tools/gen_unique_icons.js (Dateiname = Id).
+        /// </summary>
+        private static void AddUniques()
+        {
+            Unique("U_Bettlerkrone", "Krone des Bettlerkönigs", ItemSlot.Head, MaterialType.Seelenasche,
+                "Aus Lumpen geflochten, und doch beugen sich die Klugen vor ihr.",
+                "Kritische Treffer der Startattacke verkürzen die Abklingzeit deiner anderen Fähigkeiten um 0,3 s.",
+                B(StatAttribute.Intelligence, 4), B(StatAttribute.Willpower, 3), B(StatAttribute.Agility, 2));
+            Unique("U_Steinvaterhaut", "Haut des Steinvaters", ItemSlot.Chest, MaterialType.Erz,
+                "Was den Grat hütete, hütet nun dich.",
+                "Gegenschlag: Wirst du getroffen, löst deine Startattacke sofort aus (höchstens alle 2 s).",
+                B(StatAttribute.Constitution, 6), B(StatAttribute.Strength, 3), B(StatAttribute.Endurance, 1));
+            Unique("U_Glutfaeuste", "Glutfäuste", ItemSlot.Hands, MaterialType.Glutstein,
+                "Noch warm von der Esse, in der sie nie geschmiedet wurden.",
+                "Jeder 4. Treffer der Startattacke explodiert in Glut: 80 % Schaden im Umkreis, setzt in Brand.",
+                B(StatAttribute.Strength, 5), B(StatAttribute.Intelligence, 2), B(StatAttribute.Agility, 2));
+            Unique("U_Nachtwind", "Schritte des Nachtwinds", ItemSlot.Feet, MaterialType.Wuestenglas,
+                "Wer sie trägt, hinterlässt keine Spuren – nur kühle Luft.",
+                "Ausweichen macht die Startattacke sofort wieder bereit; ihr nächster Treffer ist kritisch.",
+                B(StatAttribute.Agility, 5), B(StatAttribute.Endurance, 2));
+            Unique("U_Mondsichel", "Mondsichel", ItemSlot.Ring, MaterialType.Frostkristall,
+                "Nimmt zu und ab, aber nie ganz.",
+                "Nach 8 Treffern der Startattacke steht der Mond voll: Der nächste Treffer richtet dreifachen Schaden an und heilt 2 % Leben.",
+                B(StatAttribute.Willpower, 4), B(StatAttribute.Intelligence, 3), B(StatAttribute.Constitution, 2));
+            Unique("U_Gewitterherz", "Herz der Gewitterschwinge", ItemSlot.Amulet, MaterialType.Frostkristall,
+                "Es schlägt im Takt eines Donners, der noch nicht gefallen ist.",
+                "Treffer der Startattacke springen als Blitz auf bis zu 2 weitere Gegner über (je 40 % Schaden).",
+                B(StatAttribute.Agility, 3), B(StatAttribute.Willpower, 3), B(StatAttribute.Strength, 3));
+            Unique("U_Faehrmann", "Gürtel des Fährmanns", ItemSlot.Belt, MaterialType.Seelenasche,
+                "Jede Münze daran ist eine Überfahrt, die nie bezahlt wurde.",
+                "Die Startattacke richtet normale Gegner unter 12 % Leben hin; jede Hinrichtung bringt 1 Gold.",
+                B(StatAttribute.Constitution, 4), B(StatAttribute.Endurance, 2), B(StatAttribute.Willpower, 1));
+            Unique("U_Federsohlen", "Federleichte Sohlen", ItemSlot.Feet, MaterialType.Wuestenglas,
+                "Genäht aus den Federn eines Vogels, der nie gelandet ist.",
+                "Ausweichen lädt sich 30 % schneller auf; jedes Ausweichen heilt 3 % Leben.",
+                B(StatAttribute.Endurance, 4), B(StatAttribute.Agility, 3));
+            Unique("U_Sprungecho", "Gurt des Nachhalls", ItemSlot.Belt, MaterialType.Glutstein,
+                "Wo du eben noch standest, bist du noch ein bisschen.",
+                "Am Absprungpunkt des Ausweichens bleibt ein Echo, das nach 0,6 s explodiert (150 % Schaden der Startattacke).",
+                B(StatAttribute.Agility, 4), B(StatAttribute.Strength, 3), B(StatAttribute.Endurance, 2));
+        }
+
+        private static void Unique(string id, string name, ItemSlot slot, MaterialType material,
+                                   string flavor, string effect, params AttributeBonus[] bonuses)
+        {
+            All[id] = new ItemDef
+            {
+                Id = id, Name = name, Slot = slot, Rarity = ItemRarity.Unique, Material = material,
+                Icon = id, Flavor = flavor, Effect = effect, Bonuses = bonuses,
+            };
         }
 
         private static AttributeBonus B(StatAttribute a, int n) => new(a, n);
@@ -238,7 +304,7 @@ namespace SurvivorGame.Equipment
             };
         }
 
-        /// <summary>Kopf: Haupt +2 · Brust: Haupt +3 · Hände: Neben +2 · Füße: Ausdauer +1, Haupt +1.</summary>
+        /// <summary>Kopf: Haupt +3 · Brust: Haupt +4 · Hände: Neben +3 · Füße: Ausdauer +1, Haupt +2 (je etwa „Magisch“, dazu die Set-Fähigkeit).</summary>
         private static void AddSet(string setId, StatAttribute main, StatAttribute side, MaterialType material)
         {
             string setName = EquipmentSetDatabase.All.TryGetValue(setId, out var d) ? d.DisplayName : setId;
@@ -249,10 +315,10 @@ namespace SurvivorGame.Equipment
                     Slot = (ItemSlot)(int)slot, Rarity = ItemRarity.Set, SetId = setId, Material = material,
                     Icon = $"{setId}_{slot}", Bonuses = bonuses,
                 };
-            Piece(EquipmentSlot.Head,  B(main, 2));
-            Piece(EquipmentSlot.Chest, B(main, 3));
-            Piece(EquipmentSlot.Hands, B(side, 2));
-            Piece(EquipmentSlot.Feet,  B(StatAttribute.Endurance, 1), B(main, 1));
+            Piece(EquipmentSlot.Head,  B(main, 3));
+            Piece(EquipmentSlot.Chest, B(main, 4));
+            Piece(EquipmentSlot.Hands, B(side, 3));
+            Piece(EquipmentSlot.Feet,  B(StatAttribute.Endurance, 1), B(main, 2));
         }
     }
 

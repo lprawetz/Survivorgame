@@ -32,6 +32,7 @@ namespace SurvivorGame.Abilities
             var s = S;
             int n = N(s.Count);
             Vector2 baseDir = (target.GlobalPosition - Pos).Normalized();
+            Spawn(BendingForm.Create(BendingShape.RockBurst, Pos + baseDir * 14f, duration: 0.3f)); // der Stein bricht aus dem Boden
             for (int i = 0; i < n; i++)
             {
                 float spread = n > 1 ? Mathf.DegToRad((i - (n - 1) / 2f) * 14f) : 0f;
@@ -147,13 +148,21 @@ namespace SurvivorGame.Abilities
         }
     }
 
-    /// <summary>Großer Felsbrocken, der durch alle Gegner rollt.</summary>
+    /// <summary>
+    /// Großer Felsbrocken, der durch alle Gegner rollt. Läuft Rusk in einen rollenden Fels hinein,
+    /// stößt er ihn zum nächsten Gegner weiter: Die Rollstrecke beginnt von vorn, und der Fels darf
+    /// jeden Gegner erneut treffen – beliebig oft.
+    /// </summary>
     public class RollenderFels : Ability
     {
         public override string     Id          => "rusk_fels";
         public override bool       FiresProjectiles => true;
         public override string     Name        => "Rollender Fels";
-        public override string     Description => "Ein großer Brocken rollt langsam durch die Gegner, trifft jeden einmal und stößt ihn weg.";
+        public override string     Description => "Ein großer Brocken rollt langsam durch die Gegner, trifft jeden einmal und stößt ihn weg. Läuft Rusk in einen rollenden Fels hinein, lenkt er ihn auf den nächsten Gegner und er rollt von vorn.";
+
+        private const float RollRange   = 700f;
+        private const float KickSearch  = 600f;   // so weit sucht ein angestoßener Fels sein neues Ziel
+        private const float KickPause   = 0.4f;   // danach erst wieder anstoßbar (kein Dauer-Anstoßen beim Mitlaufen)
         public override DamageKind Kind        => DamageKind.Physical;
         public override (string Name, string Description) MasteryA => ("Lawine", "Der Fels wächst beim Rollen auf doppelte Größe, 30 % mehr Schaden.");
         public override (string Name, string Description) MasteryB => ("Geröll", "Der Fels rollt am Ende zu Rusk zurück und trifft dabei erneut.");
@@ -172,33 +181,85 @@ namespace SurvivorGame.Abilities
             var s = S;
             int n = N(s.Count);
             Vector2 baseDir = (target.GlobalPosition - Pos).Normalized();
+            Spawn(BendingForm.Create(BendingShape.RockBurst, Pos + baseDir * 14f, duration: 0.3f)); // der Stein bricht aus dem Boden
             for (int i = 0; i < n; i++)
             {
                 float spread = n > 1 ? Mathf.DegToRad((i - (n - 1) / 2f) * 25f) : 0f;
                 float baseR  = Area(s.Radius) * 0.6f;
-                const float range = 700f;
                 var rock = new SkillProjectile
                 {
-                    Owner = Owner, GlobalPosition = Pos, Direction = baseDir.Rotated(spread), Speed = 170f, Range = range,
+                    Owner = Owner, GlobalPosition = Pos, Direction = baseDir.Rotated(spread), Speed = 170f, Range = RollRange,
                     Radius = baseR, Color = Col.Darkened(0.1f), Shape = ProjectileShape.Rock, Pierce = -1,
-                    Boomerang = Mastery == 2, SpinVisual = true,
+                    SpinVisual = true,
                     OnHit = (p, e) => Hit(e, s.Damage, 400f, p.GlobalPosition),
                 };
-                if (Mastery == 1)
-                {
-                    float traveled = 0f;
-                    rock.Mover = (p, dt) =>
-                    {
-                        Vector2 step = p.Direction * p.Speed * dt;
-                        p.GlobalPosition += step;
-                        traveled += step.Length();
-                        p.Radius = baseR * (1f + traveled / range);
-                        return traveled < range;
-                    };
-                }
+                rock.Mover = RollMover(baseR, Mastery == 1, Mastery == 2);
                 Spawn(rock);
             }
             return true;
+        }
+
+        /// <summary>
+        /// Bewegung eines Felsens: rollt geradeaus (Lawine: wächst dabei bis auf doppelte Größe,
+        /// Geröll: rollt am Ende zu Rusk zurück). Läuft Rusk hinein, wird er weitergestoßen.
+        /// </summary>
+        private System.Func<SkillProjectile, float, bool> RollMover(float baseR, bool grows, bool returns)
+        {
+            float traveled = 0f, totalRolled = 0f, kickPause = 0f, emerged = 0f;
+            bool  returning = false, leftRusk = false, wasTunneling = false;
+            return (p, dt) =>
+            {
+                var owner = p.Owner;
+                bool ownerOk = owner != null && GodotObject.IsInstanceValid(owner) && !owner.IsDead;
+                kickPause -= dt;
+                emerged   -= dt;
+
+                if (ownerOk)
+                {
+                    float touch = p.Radius + 18f;
+                    float dist  = owner.GlobalPosition.DistanceTo(p.GlobalPosition);
+                    if (!leftRusk && dist > touch + 12f) leftRusk = true; // erst anstoßbar, wenn er Rusk verlassen hat
+
+                    // Unter der Erde taucht Rusk unter dem Fels hindurch, ohne ihn anzustoßen. Taucht er
+                    // direkt neben ihm auf, stößt er ihn kurz danach auch ohne Laufbewegung an.
+                    bool tunneling = owner.Dodge?.Tunneling == true;
+                    if (wasTunneling && !tunneling) emerged = 0.25f;
+                    wasTunneling = tunneling;
+
+                    if (returning && dist < 24f && !tunneling) return false; // Geröll ist zurück bei Rusk
+                    if (leftRusk && !returning && !tunneling && (owner.IsMoving || emerged > 0f) && kickPause <= 0f && dist < touch)
+                    {
+                        Kick(p, owner);
+                        traveled = 0f; kickPause = KickPause;
+                    }
+                }
+
+                if (returning && ownerOk) p.Direction = (owner.GlobalPosition - p.GlobalPosition).Normalized();
+                Vector2 step = p.Direction * p.Speed * dt;
+                p.GlobalPosition += step;
+                traveled    += step.Length();
+                totalRolled += step.Length();
+                if (grows) p.Radius = baseR * (1f + Mathf.Min(totalRolled / RollRange, 1f));
+
+                if (traveled < RollRange) return true;
+                if (returning || !returns || !ownerOk) return returning && traveled < RollRange * 3f; // Sicherheitsnetz
+                returning = true; traveled = 0f;
+                p.ClearHits();   // auf dem Rückweg trifft er erneut
+                return true;
+            };
+        }
+
+        /// <summary>Rusk stößt den Fels zum nächsten Gegner (sonst einfach von sich weg).</summary>
+        private static void Kick(SkillProjectile p, Player owner)
+        {
+            var target = Targeting.Nearest(p.GlobalPosition, KickSearch);
+            Vector2 dir = target != null
+                ? target.GlobalPosition - p.GlobalPosition
+                : p.GlobalPosition - owner.GlobalPosition;
+            if (dir.LengthSquared() < 1f) dir = owner.LastMoveDirection;
+            p.Direction = dir.Normalized();
+            p.ClearHits();
+            ElementFx.Dissolve(p, p.GlobalPosition, DamageElement.Earth, p.Radius, 10, 70f);
         }
     }
 
@@ -256,13 +317,16 @@ namespace SurvivorGame.Abilities
             float r = Area(s.Radius);
             var enemies = Targeting.EnemiesInRadius(Pos, r);
             if (enemies.Count == 0) return false;
+            int dust = 0;
             foreach (var e in enemies)
             {
                 e.ApplyKnockback((Pos - e.GlobalPosition).Normalized() * 380f);
                 e.ApplySlow(Mastery == 1 ? 0.2f : 0.7f, Mastery == 1 ? 2f : 1.5f);
                 Hit(e, s.Damage);
+                // Der Boden unter dem Gegner hebt sich und trägt ihn heran
+                if (dust++ < 12) ElementFx.Dissolve(Owner, e.GlobalPosition + new Vector2(0, 10), DamageElement.Earth, 6f, 3, 50f);
             }
-            GameWorld.AddToWorld(Owner, AbilityEffect.Ring(Pos, r, Col, 0.4f));
+            Spawn(BendingForm.Create(BendingShape.GroundWave, Pos, r, 0.55f));
             if (Mastery == 2)
             {
                 var delay = new SkillZone { Owner = Owner, Follow = Owner, Radius = Area(90f), Duration = 0.45f, Color = Col, Subtle = true };

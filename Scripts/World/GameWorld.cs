@@ -59,6 +59,7 @@ namespace SurvivorGame
         {
             if (Instance == this) Instance = null;
             if (_runWon) WorldAtlas.CommitRun(Atlas); // nach einem Sieg zählt auch das danach Erkundete
+            SecureVictoryLoot();
             PauseController.Reset(this);
             GetTree().AutoAcceptQuit = true; // außerhalb der Runde schließt das Fenster normal
         }
@@ -81,6 +82,7 @@ namespace SurvivorGame
             var hud             = GetNode<HUD>("HUD/HUDControl");
 
             Spawner = spawner;
+            _merchants = merchantSpawner;
 
             // Arbeitskopie: Aufgedecktes wird nur übernommen, wenn die Runde geschafft wird
             Atlas = WorldAtlas.Current(this).RunCopy();
@@ -105,6 +107,7 @@ namespace SurvivorGame
             Forges = new SurvivorGame.Forge.ForgeManager { Name = "ForgeManager" };
             AddChild(Forges);
             AddChild(new DiscoveryBanner { Name = "DiscoveryBanner" });
+            AddChild(new WorldMapScreen { Name = "WorldMapScreen" }); // M / Back: Weltkarte, Zeit steht
 
             // Caches (Verstecke mit Beute) und Türme (decken die Karte im Umkreis auf)
             Pois = new SurvivorGame.Poi.PoiManager { Name = "PoiManager" };
@@ -157,6 +160,7 @@ namespace SurvivorGame
         // ─── Spielstand ───────────────────────────────────────────────────
 
         private LevelUpSystem _levelUp;
+        private MerchantSpawner _merchants;
         private bool _sessionOver;
 
         /// <summary>Laufende Spielzeit dieser Runde in Sekunden (ohne Pausen).</summary>
@@ -191,11 +195,21 @@ namespace SurvivorGame
 
         public bool CanSaveSession => !_sessionOver;
 
+        /// <summary>
+        /// Nach einem Sieg beim Verlassen (Hauptmenü, Fenster schließen): Bruchstücke des Endbosses
+        /// automatisch in die Dorftruhe legen, auch wenn sie noch am Boden liegen. Mehrfach aufrufbar.
+        /// </summary>
+        public void SecureVictoryLoot()
+        {
+            if (_runWon) Legendary?.SecureBossDrops();
+        }
+
         public override void _Notification(int what)
         {
             if (what != NotificationWMCloseRequest) return;
             if (CanSaveSession) SessionSave.Save(this);
             if (_runWon) WorldAtlas.CommitRun(Atlas);
+            SecureVictoryLoot();
             GetTree().Quit();
         }
 
@@ -229,6 +243,7 @@ namespace SurvivorGame
                 ["levelUps"]   = _levelUp?.CaptureState() ?? new Godot.Collections.Array(),
                 ["memories"]   = Memories?.CaptureState() ?? new Godot.Collections.Dictionary(),
                 ["legendary"]  = Legendary?.CaptureState() ?? new Godot.Collections.Dictionary(),
+                ["merchants"]  = _merchants?.CaptureState() ?? new Godot.Collections.Dictionary(),
             };
         }
 
@@ -258,6 +273,7 @@ namespace SurvivorGame
             HeroTombs.RestoreState(SessionSave.Dict(data, "tomb"));
             Memories?.RestoreState(SessionSave.Dict(data, "memories"));
             Legendary?.RestoreState(SessionSave.Dict(data, "legendary"));
+            _merchants?.RestoreState(SessionSave.Dict(data, "merchants"));
 
             // Offene Level-Up-Auswahlen erst zeigen, wenn alles steht
             var levelUps = SessionSave.Arr(data, "levelUps");

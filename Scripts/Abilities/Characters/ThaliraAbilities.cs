@@ -210,7 +210,7 @@ namespace SurvivorGame.Abilities
     {
         public override string Id          => "tha_spiegelbild";
         public override string Name        => "Spiegelbild";
-        public override string Description => "Ein Abbild Thaliras lockt Gegner in der Umgebung an und verletzt alles um sich herum mit Wasser.";
+        public override string Description => "Ein Abbild Thaliras lockt Gegner in der Umgebung an – auch solche, die die Gruppe noch nicht bemerkt haben – und verletzt alles um sich herum mit Wasser.";
         public override (string Name, string Description) MasteryA => ("Spiegelsaal", "+2 Abbilder.");
         public override (string Name, string Description) MasteryB => ("Zerspringendes Bild", "Am Ende zerspringt das Abbild mit fünffachem Schaden in großem Umkreis.");
 
@@ -234,10 +234,14 @@ namespace SurvivorGame.Abilities
                 var decoy = new SkillDecoy
                 {
                     Owner = Owner, GlobalPosition = at, Lifetime = Dur(s.Duration), TauntRadius = Area(260f),
-                    Texture = Owner.SpriteTexture, Color = Col,
+                    Texture = Owner.SpriteTexture, Color = Col, Water = true, // Gestalt aus Wasser
                 };
                 decoy.OnPulse = d => HitAll(Targeting.EnemiesInRadius(d.GlobalPosition, Area(80f)), s.Damage);
-                if (Mastery == 2) decoy.OnEnd = d => Explosion(d.GlobalPosition, Area(130f), s.Damage * 5f, 250f);
+                decoy.OnEnd = d =>
+                {
+                    ElementFx.Dissolve(d, d.GlobalPosition + new Vector2(0, 8), DamageElement.Water, 10f, 14, 70f); // zerfließt
+                    if (Mastery == 2) Explosion(d.GlobalPosition, Area(130f), s.Damage * 5f, 250f);
+                };
                 Spawn(decoy);
             }
             return true;

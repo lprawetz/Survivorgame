@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://Scenes/World/Enemy.tscn" id="1_base"]
+[ext_resource type="Script" path="res://Scripts/Combat/Enemies/PackLeaderEnemy.cs" id="2_script"]
+
+[node name="Rudelfuehrer" instance=ExtResource("1_base")]
+script = ExtResource("2_script")
+MaxHp = 90.0
+MovementSpeed = 70.0
+ContactDamage = 8.0
+ExperienceReward = 35
+GoldReward = 8
+IsSupport = true
+Tint = Color(0.95, 0.55, 0.42, 1)
+scale = Vector2(1.35, 1.35)

@@ -90,7 +90,7 @@ namespace SurvivorGame.UI
         public override void _UnhandledInput(InputEvent e)
         {
             // Esc: das Inventar des Tastaturspielers schließen (der SeatHost lässt Esc/Start durch)
-            if (_host.Count == 0 || PauseController.IsPausedFor(PauseController.Menu)) return;
+            if (_host.Count == 0 || SeatHost.Suspended || PauseController.IsPausedFor(PauseController.Menu)) return;
             if (e is not InputEventKey { Pressed: true, Echo: false } k ||
                 (k.Keycode != Key.Escape && k.PhysicalKeycode != Key.Escape)) return;
             int slot = PlayerInputManager.Instance?.GetSlotForEvent(e) ?? -1;

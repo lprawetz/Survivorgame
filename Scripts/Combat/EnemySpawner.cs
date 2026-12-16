@@ -30,6 +30,10 @@ namespace SurvivorGame.Combat
         [Export] public PackedScene[] FireEnemies    { get; set; } = Array.Empty<PackedScene>();
         [Export] public PackedScene[] DesertEnemies  { get; set; } = Array.Empty<PackedScene>();
         [Export] public PackedScene[] SwampEnemies   { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene[] ForestEnemies     { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene[] MountainEnemies   { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene[] IslandEnemies     { get; set; } = Array.Empty<PackedScene>();
+        [Export] public PackedScene[] GraveyardEnemies  { get; set; } = Array.Empty<PackedScene>();
         [Export] public PackedScene   BossScene      { get; set; }
 
         [Export] public float BaseSpawnInterval          { get; set; } = 2.0f;
@@ -220,6 +224,14 @@ namespace SurvivorGame.Combat
                 int second = (first + _rng.RandiRange(1, unlocked.Count - 1)) % unlocked.Count;
                 SpawnEnemyAt(center + Vector2.FromAngle(_rng.RandfRange(0f, Mathf.Tau)) * 40f,
                              Enemies.SynergyCatalog.Load(unlocked[second].ScenePath), allowElite: true);
+            }
+            // Pfahlträger bringen ab Minute 14 Sprengkäfer mit (bewachen später den Blutpfahl)
+            if (unlocked[first].Id == "pfahltraeger" && (ignoreLimit || RunTime >= Enemies.SynergyCatalog.SprengkaeferUnlock))
+            {
+                var beetle = Enemies.SynergyCatalog.Load(Enemies.SynergyCatalog.SprengkaeferScene);
+                for (int i = 0; i < Enemies.SynergyCatalog.SprengkaeferPerSquad; i++)
+                    SpawnEnemyAt(center + Vector2.FromAngle(Mathf.Tau * i / Enemies.SynergyCatalog.SprengkaeferPerSquad) * 45f, beetle, allowElite: false);
+                escorts = Mathf.Max(1, escorts - Enemies.SynergyCatalog.SprengkaeferPerSquad);
             }
             var escortScene = PickScene(center); // einheitliche Eskorte
             for (int i = 0; i < escorts; i++)
@@ -497,6 +509,14 @@ namespace SurvivorGame.Combat
 
             BiomeType.Swamp or BiomeType.WetMeadow => SwampEnemies,
 
+            BiomeType.Forest => ForestEnemies,
+
+            BiomeType.Mountains or BiomeType.Highland => MountainEnemies,
+
+            BiomeType.Island or BiomeType.Water => IslandEnemies,
+
+            BiomeType.DragonGraveyard or BiomeType.HeroTomb => GraveyardEnemies,
+
             _ => Array.Empty<PackedScene>()
         };
 
@@ -524,16 +544,30 @@ namespace SurvivorGame.Combat
 
         // ─── Spielstand ───────────────────────────────────────────────────
 
-        public Godot.Collections.Dictionary CaptureState() => new()
+        public Godot.Collections.Dictionary CaptureState()
         {
-            ["difficulty"]  = _difficultyLevel,
-            ["difficultyIn"] = _difficultyTimer?.TimeLeft ?? DifficultyIncreaseInterval,
-            ["bossIn"]      = BossTimeLeft,
-            ["bossSpawned"] = _bossSpawned,
-            ["bossDefeated"] = _bossDefeated,
-            ["waveIn"]      = _waveTimer?.TimeLeft ?? FirstWaveTime,
-            ["waves"]       = _waveCount,
-        };
+            var d = new Godot.Collections.Dictionary
+            {
+                ["difficulty"]  = _difficultyLevel,
+                ["difficultyIn"] = _difficultyTimer?.TimeLeft ?? DifficultyIncreaseInterval,
+                ["bossIn"]      = BossTimeLeft,
+                ["bossSpawned"] = _bossSpawned,
+                ["bossDefeated"] = _bossDefeated,
+                ["waveIn"]      = _waveTimer?.TimeLeft ?? FirstWaveTime,
+                ["waves"]       = _waveCount,
+            };
+            // Lebender Boss: Ort und Lebenspunkte, damit er nach dem Laden dort weiterkämpft
+            if (GetTree().GetFirstNodeInGroup("boss") is EnemyBase boss && IsInstanceValid(boss))
+            {
+                d["bossX"]  = boss.GlobalPosition.X;
+                d["bossY"]  = boss.GlobalPosition.Y;
+                d["bossHp"] = boss.HpRatio;
+            }
+            return d;
+        }
+
+        private Vector2? _restoreBossPos;
+        private float    _restoreBossHp = 1f;
 
         /// <summary>Schwierigkeit und Boss-Timer setzen. War der Boss schon da, erscheint er neu.</summary>
         public void RestoreState(Godot.Collections.Dictionary d)
@@ -554,6 +588,9 @@ namespace SurvivorGame.Combat
             else if (Core.SessionSave.Bool(d, "bossSpawned"))
             {
                 _bossTimer.Stop();
+                if (d.ContainsKey("bossX"))
+                    _restoreBossPos = new Vector2(Core.SessionSave.Float(d, "bossX"), Core.SessionSave.Float(d, "bossY"));
+                _restoreBossHp = Core.SessionSave.Float(d, "bossHp", 1f);
                 CallDeferred(MethodName.SpawnBoss); // nach dem Spawnen der Spieler
             }
             else
@@ -571,10 +608,18 @@ namespace SurvivorGame.Combat
             _bossSpawned = true;
 
             var boss = BossScene.Instantiate<EnemyBase>();
-            boss.GlobalPosition = RandomOffscreenPosition(anchor.GlobalPosition);
+            // Nach dem Laden am gespeicherten Ort; sonst knapp außerhalb des Bildes. Die Kamera kann
+            // direkt nach dem Laden noch am alten Startpunkt stehen – dann zählt der Spieler als Mitte.
+            Vector2 pos = RandomOffscreenPosition(anchor.GlobalPosition);
+            if (_restoreBossPos.HasValue) pos = _restoreBossPos.Value;
+            else if (pos.DistanceTo(anchor.GlobalPosition) > 3000f)
+                pos = anchor.GlobalPosition + (pos - (GetViewport().GetCamera2D()?.GetScreenCenterPosition() ?? anchor.GlobalPosition));
+            boss.GlobalPosition = pos;
             boss.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
             boss.EnemyDied += OnEnemyDied;
             GameWorld.AddToWorld(this, boss);
+            if (_restoreBossHp < 1f) boss.SetHpRatio(_restoreBossHp);
+            _restoreBossPos = null; _restoreBossHp = 1f;
             EmitSignal(SignalName.BossSpawned);
         }
 

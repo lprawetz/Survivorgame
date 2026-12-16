@@ -129,6 +129,14 @@ namespace SurvivorGame.Combat
         private float   _bobTime;
         private float   _orbitSign = 1f;
 
+        // Rudelführer: Gefolgsleute laufen ihm nach und fliehen bei seinem Tod
+        private EnemyBase _leader;
+        private Vector2   _leaderOffset;
+        private float     _fleeTime;
+        private Vector2   _fleeFrom;
+        // Seelenband: Schaden wird auf alle Gebundenen verteilt
+        private Enemies.SoulBond _bond;
+
         // Schadenszahlen: Schaden über Zeit (Brand) wird gesammelt und gebündelt angezeigt
         private float   _dotDamage;
         private float   _dotFlush;
@@ -138,6 +146,10 @@ namespace SurvivorGame.Combat
         public const float BossHpPerLevel = 0.08f;
 
         public float  HpRatio     => MaxHp > 0 ? CurrentHp / MaxHp : 0f;
+        public float  Health      => CurrentHp;
+
+        /// <summary>Lebenspunkte als Anteil setzen (z. B. Boss beim Laden eines Spielstands).</summary>
+        public void SetHpRatio(float ratio) => CurrentHp = MaxHp * Mathf.Clamp(ratio, 0.01f, 1f);
         public float  CurrentHealth => CurrentHp;
         public bool   IsDead      => _dead;
         public int    BurnStacks  => _burnStacks;
@@ -208,13 +220,18 @@ namespace SurvivorGame.Combat
 
             _sprite = GetNodeOrNull<Sprite2D>("Sprite2D");
             if (_sprite != null) _sprite.Modulate = Tint;
+            FigureReadability.Apply(this, _sprite); // Umriss + gedämpfter Boden (neue Weltgrafik)
 
             _hurtBox = GetNodeOrNull<HurtBox>("HurtBox");
             if (_hurtBox != null)
                 _hurtBox.Hurt += damage => TakeDamage(damage);
         }
 
-        public override void _ExitTree() => Active.Remove(this);
+        public override void _ExitTree()
+        {
+            Active.Remove(this);
+            _bond?.Remove(this);
+        }
 
         public override void _PhysicsProcess(double delta)
         {
@@ -232,7 +249,27 @@ namespace SurvivorGame.Combat
             Target = _aggro;
             Vector2? goal = Target == null ? null : Abilities.SkillDecoy.FindLure(GlobalPosition) ?? Target.GlobalPosition;
 
-            if (goal == null)
+            if (_leader != null && (!IsInstanceValid(_leader) || _leader._dead)) _leader = null;
+
+            if (_fleeTime > 0f && !Stationary)
+            {
+                // Rudelführer gefallen: in Panik weg vom Ort seines Todes
+                _fleeTime -= dt;
+                Vector2 away = GlobalPosition - _fleeFrom;
+                if (away.LengthSquared() < 1f) away = Vector2.FromAngle(GD.Randf() * Mathf.Tau);
+                Velocity = away.Normalized() * EffectiveSpeed * 1.15f + _knockback;
+                if (_sprite != null && Mathf.Abs(away.X) > 4f) _sprite.FlipH = away.X < 0;
+                if (_fleeTime <= 0f) _homeSet = false; // wo die Flucht endet, ist das neue Revier
+            }
+            else if (goal == null && _leader != null && !Stationary)
+            {
+                // Gefolgsmann ohne Ziel: dem Rudelführer hinterher (lockere Formation)
+                Vector2 to = _leader.GlobalPosition + _leaderOffset - GlobalPosition;
+                float d = to.Length();
+                Velocity = (d < 18f ? Vector2.Zero : to / d * EffectiveSpeed * (d > 140f ? 0.9f : 0.45f)) + _knockback;
+                if (_sprite != null && d >= 18f && Mathf.Abs(to.X) > 4f) _sprite.FlipH = to.X < 0;
+            }
+            else if (goal == null)
             {
                 Velocity = Stationary ? Vector2.Zero : Wander(dt) + _knockback;
             }
@@ -252,7 +289,7 @@ namespace SurvivorGame.Combat
 
             _knockback = _knockback.MoveToward(Vector2.Zero, 1400f * dt);
 
-            if (Target != null && ContactDamage > 0f)
+            if (Target != null && ContactDamage > 0f && _fleeTime <= 0f)
                 ApplyContactDamage(dt);
             Behave(dt);
         }
@@ -436,9 +473,11 @@ namespace SurvivorGame.Combat
 
         public void TakeDamage(float damage) => ApplyDamage(damage, flash: true);
 
-        private void ApplyDamage(float damage, bool flash)
+        private void ApplyDamage(float damage, bool flash, bool bypassBond = false)
         {
             if (_dead || damage <= 0f) return;
+            // Seelenband: der Treffer verteilt sich gleichmäßig auf alle Gebundenen
+            if (!bypassBond && _bond != null && _bond.Share(this, damage, flash)) return;
             // Borkenschild fängt Schaden ab, bevor es an die Lebenspunkte geht
             if (_shield > 0f)
             {
@@ -487,7 +526,7 @@ namespace SurvivorGame.Combat
             if (_dead) return;
             if (source != null) LastHitBy = source;
             _shield = 0f; // Hinrichtung geht durch jeden Schild
-            ApplyDamage(CurrentHp + 1f, flash: true);
+            ApplyDamage(CurrentHp + 1f, flash: true, bypassBond: true);
         }
 
         // ─── Synergien ────────────────────────────────────────────────────
@@ -508,6 +547,42 @@ namespace SurvivorGame.Combat
             _rallySpeed  = Mathf.Max(_rallySpeed, speedMul);
             _rallyDamage = Mathf.Max(_rallyDamage, damageMul);
             _rallyTime   = Mathf.Max(_rallyTime, duration);
+        }
+
+        /// <summary>Folgt diesem Rudelführer, solange es kein eigenes Ziel hat.</summary>
+        public EnemyBase Leader => _leader;
+
+        public void JoinPack(EnemyBase leader)
+        {
+            if (_dead || leader == null || leader == this) return;
+            _leader = leader;
+            _leaderOffset = Vector2.FromAngle(GD.Randf() * Mathf.Tau) * (float)GD.RandRange(40.0, 90.0);
+        }
+
+        /// <summary>Flieht eine Weile vom Punkt weg (kein Kontaktschaden in dieser Zeit).</summary>
+        public void Flee(Vector2 from, float duration)
+        {
+            if (_dead || Stationary || IsBoss) return;
+            _leader   = null;
+            _fleeFrom = from;
+            _fleeTime = Mathf.Max(_fleeTime, duration);
+        }
+
+        public bool IsFleeing => _fleeTime > 0f;
+
+        /// <summary>Anteil eines geteilten Treffers (Seelenband), ohne erneutes Verteilen.</summary>
+        internal void TakeBondShare(float damage, bool flash, Player hitBy)
+        {
+            if (_dead) return;
+            if (hitBy != null && IsInstanceValid(hitBy)) LastHitBy = hitBy;
+            ApplyDamage(damage, flash, bypassBond: true);
+        }
+
+        /// <summary>Seelenband, in das der Gegner gerade eingebunden ist (oder null).</summary>
+        public Enemies.SoulBond Bond
+        {
+            get => _bond;
+            set { _bond = value; _statusRedraw = 0f; }
         }
 
         /// <summary>Heilt den Gegner (höchstens bis MaxHp). Gibt die tatsächliche Heilung zurück.</summary>
@@ -702,6 +777,7 @@ namespace SurvivorGame.Combat
                 float bonus = xp * LastHitBy.Stats.XpBonus;
                 xp += Mathf.FloorToInt(bonus) + (GD.Randf() < bonus - Mathf.Floor(bonus) ? 1 : 0);
             }
+            _bond?.Remove(this);
             Killed?.Invoke(this);
             EmitSignal(SignalName.EnemyDied, GlobalPosition, xp, gold, IsBoss);
             QueueFree();

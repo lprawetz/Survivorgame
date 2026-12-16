@@ -1,0 +1,178 @@
+[
+    {
+        "name":  "Shrine",
+        "kind":  "place",
+        "w":  130,
+        "h":  140,
+        "baseX":  65,
+        "baseY":  122,
+        "shadow":  true,
+        "shX":  -53,
+        "shY":  -37
+    },
+    {
+        "name":  "Forge_Hearth",
+        "kind":  "place",
+        "w":  130,
+        "h":  150,
+        "baseX":  65,
+        "baseY":  124,
+        "shadow":  true,
+        "shX":  -53,
+        "shY":  -12
+    },
+    {
+        "name":  "Forge_Pillar",
+        "kind":  "place",
+        "w":  50,
+        "h":  90,
+        "baseX":  25,
+        "baseY":  76,
+        "shadow":  true,
+        "shX":  -14,
+        "shY":  -12
+    },
+    {
+        "name":  "Forge_Anvil",
+        "kind":  "place",
+        "w":  130,
+        "h":  80,
+        "baseX":  65,
+        "baseY":  60,
+        "shadow":  true,
+        "shX":  -35,
+        "shY":  -14
+    },
+    {
+        "name":  "Tower_Watch",
+        "kind":  "place",
+        "w":  90,
+        "h":  220,
+        "baseX":  45,
+        "baseY":  200,
+        "shadow":  true,
+        "shX":  -27,
+        "shY":  -10
+    },
+    {
+        "name":  "Tower_Light",
+        "kind":  "place",
+        "w":  80,
+        "h":  230,
+        "baseX":  40,
+        "baseY":  212,
+        "shadow":  true,
+        "shX":  -28,
+        "shY":  -17
+    },
+    {
+        "name":  "Tower_Lookout",
+        "kind":  "place",
+        "w":  110,
+        "h":  130,
+        "baseX":  55,
+        "baseY":  104,
+        "shadow":  true,
+        "shX":  -51,
+        "shY":  -39
+    },
+    {
+        "name":  "Tomb_Gate",
+        "kind":  "place",
+        "w":  110,
+        "h":  120,
+        "baseX":  55,
+        "baseY":  104,
+        "shadow":  true,
+        "shX":  -44,
+        "shY":  -15
+    },
+    {
+        "name":  "Crypt",
+        "kind":  "place",
+        "w":  340,
+        "h":  330,
+        "baseX":  170,
+        "baseY":  300,
+        "shadow":  true,
+        "shX":  -155,
+        "shY":  -102
+    },
+    {
+        "name":  "Crypt_Door",
+        "kind":  "place",
+        "w":  340,
+        "h":  330,
+        "baseX":  170,
+        "baseY":  300,
+        "shadow":  false,
+        "shX":  -28,
+        "shY":  -8
+    },
+    {
+        "name":  "Stele",
+        "kind":  "place",
+        "w":  60,
+        "h":  150,
+        "baseX":  30,
+        "baseY":  132,
+        "shadow":  true,
+        "shX":  -20,
+        "shY":  -15
+    },
+    {
+        "name":  "Grave_1",
+        "kind":  "place",
+        "w":  50,
+        "h":  60,
+        "baseX":  25,
+        "baseY":  50,
+        "shadow":  true,
+        "shX":  -16,
+        "shY":  -4
+    },
+    {
+        "name":  "Grave_2",
+        "kind":  "place",
+        "w":  50,
+        "h":  60,
+        "baseX":  25,
+        "baseY":  50,
+        "shadow":  true,
+        "shX":  -7,
+        "shY":  -4
+    },
+    {
+        "name":  "Grave_3",
+        "kind":  "place",
+        "w":  50,
+        "h":  60,
+        "baseX":  25,
+        "baseY":  50,
+        "shadow":  true,
+        "shX":  -18,
+        "shY":  -4
+    },
+    {
+        "name":  "Fence_H",
+        "kind":  "place",
+        "w":  76,
+        "h":  64,
+        "baseX":  38,
+        "baseY":  52,
+        "shadow":  true,
+        "shX":  -39,
+        "shY":  -4
+    },
+    {
+        "name":  "Fence_Post",
+        "kind":  "place",
+        "w":  24,
+        "h":  64,
+        "baseX":  12,
+        "baseY":  52,
+        "shadow":  true,
+        "shX":  -7,
+        "shY":  -1
+    }
+]

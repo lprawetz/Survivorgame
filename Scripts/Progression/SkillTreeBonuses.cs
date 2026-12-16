@@ -43,7 +43,12 @@ namespace SurvivorGame.Progression
         }
 
         public static StatAttribute MainAttribute(string characterId) =>
-            characterId is "Rusk" or "Vehyr" ? StatAttribute.Strength : StatAttribute.Intelligence;
+            characterId switch
+            {
+                "Rusk"  => StatAttribute.Constitution,
+                "Vehyr" => StatAttribute.Strength,
+                _       => StatAttribute.Intelligence,
+            };
 
         /// <summary>Kopie mit zusätzlichen Boni (z. B. einer legendären Waffe).</summary>
         public SkillTreeBonuses With(IEnumerable<(string Key, float Value)> extra)

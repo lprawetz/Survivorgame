@@ -46,12 +46,13 @@ namespace SurvivorGame.Characters
         // Doppelt so viel wie früher: Es gibt deutlich weniger Level-Ups (ExperienceSystem.ComputeXpRequired)
         public static int PointsPerPick(this StatAttribute a) => 4;
 
-        /// <summary>Wirkung eines Attributs für diesen Charakter (Vehyr: Geschick statt Stärke für Schaden).</summary>
+        /// <summary>Wirkung eines Attributs für diesen Charakter (Vehyr: Geschick, Rusk: Konstitution statt Stärke für Schaden).</summary>
         public static string Effect(this StatAttribute a, CharacterData character)
         {
             var physical = character?.PhysicalAttribute ?? StatAttribute.Strength;
-            if (physical == StatAttribute.Agility && a == StatAttribute.Agility)  return "Schaden physischer Fähigkeiten, Krit-Chance, kürzere Abklingzeiten, Ausweichchance";
-            if (physical == StatAttribute.Agility && a == StatAttribute.Strength) return "Leben, Rückstoß";
+            if (physical == StatAttribute.Agility && a == StatAttribute.Agility)            return "Schaden physischer Fähigkeiten, Krit-Chance, kürzere Abklingzeiten, Ausweichchance";
+            if (physical == StatAttribute.Constitution && a == StatAttribute.Constitution) return "Schaden physischer Fähigkeiten, Leben, Regeneration und Widerstand";
+            if (physical != StatAttribute.Strength && a == StatAttribute.Strength) return "Leben, Rückstoß";
             return a.Effect();
         }
 
@@ -118,11 +119,14 @@ namespace SurvivorGame.Characters
         public float PhysicalScale => 0.6f + Strength * 0.06f;
         /// <summary>Schadensfaktor physischer Fähigkeiten von Geschick-Kämpfern (Vehyr).</summary>
         public float AgilityScale  => 0.6f + Agility * 0.06f;
+        /// <summary>Schadensfaktor physischer Fähigkeiten von Konstitutions-Kämpfern (Rusk).</summary>
+        public float ConstitutionScale => 0.6f + Constitution * 0.06f;
         /// <summary>Schadensfaktor zum jeweiligen Skalierungsattribut.</summary>
         public float ScaleFor(StatAttribute a) => a switch
         {
             StatAttribute.Intelligence => MagicScale,
             StatAttribute.Agility      => AgilityScale,
+            StatAttribute.Constitution => ConstitutionScale,
             _                          => PhysicalScale,
         };
         /// <summary>Teiler der Abklingzeiten (Beweglichkeit).</summary>
@@ -320,7 +324,8 @@ namespace SurvivorGame.Characters
                     {
                         W(StatAttribute.Constitution, 3), W(StatAttribute.Strength, 3), W(StatAttribute.Willpower, 2),
                         W(StatAttribute.Agility), W(StatAttribute.Endurance), W(StatAttribute.Intelligence),
-                    })
+                    },
+                    physicalAttribute: StatAttribute.Constitution)
             },
             {
                 "Thalira", new CharacterData(

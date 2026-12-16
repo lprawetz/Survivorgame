@@ -19,6 +19,8 @@ namespace SurvivorGame.Abilities
 
         public new Player      Owner { get; private set; }
         public CharacterTrait  Trait { get; private set; }
+        /// <summary>Effekte angelegter Unique-Gegenstände (verändern Startattacke, Ausweichen, Gegenschlag).</summary>
+        public UniqueEffects   Uniques { get; private set; }
         public readonly Ability[] Slots = new Ability[SlotCount];
         public readonly List<Ability> Pool = new();
 
@@ -29,6 +31,7 @@ namespace SurvivorGame.Abilities
             Owner = owner;
             Trait = CharacterTrait.Create(owner.CharacterId);
             Trait?.Attach(owner, this);
+            Uniques = new UniqueEffects(this);
 
             Pool.AddRange(AbilityCatalog.CreatePool(owner.CharacterId, owner.WeaponId));
             if (Pool.Count > 0) Learn(Pool[0], 0, 1, 0);
@@ -39,6 +42,7 @@ namespace SurvivorGame.Abilities
         public override void _ExitTree()
         {
             EnemyBase.Killed -= OnEnemyKilled;
+            Uniques?.Detach();
             foreach (var a in Slots) a?.Detach();
         }
 
@@ -148,6 +152,7 @@ namespace SurvivorGame.Abilities
                 a.OnOwnerHit(ref damage, attacker, ref dodged);
                 if (dodged) return;
             }
+            if (damage > 0f) Uniques?.OnOwnerHit(attacker);
         }
 
         public void NotifyDamageDealt(float amount)

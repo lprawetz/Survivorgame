@@ -12,6 +12,7 @@ namespace SurvivorGame.Progression
     ///       dmg/rad/dur/ext = Prozent (0.1 = +10 %), cnt/prc = absolut, cd = Prozent kürzer
     ///   attr:&lt;Attribut&gt; | attr:main                 Attributpunkte zu Rundenbeginn
     ///   g:crit | g:critdmg | g:elite | g:dr | g:gold | g:mat | g:reroll   allgemeine Werte
+    ///   g:dodge_cd (Prozent kürzer) | g:dodge_dmg (Schaden kurz nach dem Ausweichen)
     ///   t:...                                            Merkmal des Charakters
     ///   ks:...                                           Schlussstein (Regeländerung)
     /// </summary>
@@ -109,6 +110,8 @@ namespace SurvivorGame.Progression
             Node(0, 0, "st_goldader", "Goldader",    5, "+5 % Gold",                                   ("g:gold", 0.05f));
             Node(0, 0, "st_sammler",  "Sammler",     3, "+20 % Materialfunde",                         ("g:mat", 0.2f));
             Node(0, 0, "st_glueck",   "Glückspilz",  2, "1× kostenlos „Neu würfeln“ pro Runde",        ("g:reroll", 1f));
+            Node(0, 0, "st_leichtfuss", "Leichtfuß", 3, "Ausweichen −6 % Abklingzeit",                 ("g:dodge_cd", 0.06f));
+            Node(0, 0, "st_nachhall",   "Nachhall",  2, "2 s nach dem Ausweichen +8 % Fähigkeitsschaden", ("g:dodge_dmg", 0.08f));
         }
 
         private static void Build()
@@ -147,7 +150,7 @@ namespace SurvivorGame.Progression
                 ("ks:phoenixglut", 1f));
 
             // ═══ Rusk – Steinhaut ═══
-            Begin("Rusk", "Stärke",
+            Begin("Rusk", "Konstitution",
                 "Bollwerk",    "Stillstehen und Gegenschlag",
                 "Steinschlag", "Würfe und Felsen",
                 "Erdhüter",    "Schilde und Schutz");

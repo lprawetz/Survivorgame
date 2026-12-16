@@ -161,6 +161,8 @@ namespace SurvivorGame.UI.Menus
             }
 
             _view.Setup(_graph, _save.GetLearned(id), _element);
+            _view.EssenceColor = Essence.Color(id);
+            _view.EssenceNow   = () => _save.GetEssence(id);
             _view.Cursor = _graph.Start;
             _view.Flight = false;
             _view.FocusOn(_graph.Start.Position, instant: true);
@@ -515,6 +517,10 @@ namespace SurvivorGame.UI.Menus
                             rng.RandfRange(0.8f, 2.2f), rng.RandfRange(0.15f, 0.6f)));
         }
 
+        /// <summary>Für das Essenz-Symbol an Kernpunkten: Farbe und aktueller Vorrat des Charakters.</summary>
+        public Color EssenceColor { get; set; } = Colors.White;
+        public System.Func<int> EssenceNow { get; set; }
+
         public void Setup(SkillGraph graph, HashSet<string> learned, Color element)
         {
             _graph = graph;
@@ -654,14 +660,20 @@ namespace SurvivorGame.UI.Menus
             // Zierringe und Leuchten um den Ursprung
             Vector2 c = WorldToScreen(Vector2.Zero);
             DrawCircle(c, 260f * Zoom, new Color(_element, 0.05f));
+            // Zierringe folgen der Netzform des Charakters (Quadrat bei Rusk, Wellen bei Thalira …)
             foreach (float r in new[] { 190f, 560f, 880f, 1180f })
-                DrawArc(c, r * Zoom, 0f, Mathf.Tau, 96, new Color(Grey, 0.18f), 1.5f);
+            {
+                var ringPts = new Vector2[97];
+                for (int i = 0; i <= 96; i++)
+                    ringPts[i] = WorldToScreen(_graph.Warp(Vector2.FromAngle(Mathf.Tau * i / 96f) * r));
+                DrawPolyline(ringPts, new Color(Grey, 0.18f), 1.5f);
+            }
 
             // Astnamen groß im Hintergrund
             for (int b = 1; b <= 3; b++)
             {
                 string name = _graph.Tree.BranchNames[b].ToUpperInvariant();
-                Vector2 p = WorldToScreen(Vector2.FromAngle(SkillGraph.BranchAngle(b)) * 1420f);
+                Vector2 p = WorldToScreen(_graph.BranchLabelPosition(b));
                 int fs = Mathf.Clamp((int)(46 * Zoom), 12, 60);
                 var s = font.GetStringSize(name, HorizontalAlignment.Left, -1, fs);
                 DrawString(font, p - new Vector2(s.X / 2f, -fs * 0.35f), name, HorizontalAlignment.Left, -1, fs, new Color(_element, 0.28f));
@@ -787,8 +799,41 @@ namespace SurvivorGame.UI.Menus
                 }
             }
 
+            if (!learned && SkillGraph.EssenceCostOf(n) is var ess and > 0)
+                DrawEssenceMark(p + new Vector2(r * 0.78f, r * 0.72f), Mathf.Max(5f, 7f * Zoom), ess);
+
             if (n == Hover)
                 DrawArc(p, r + 6f, 0f, Mathf.Tau, 40, new Color(Light, 0.8f), 2f);
+        }
+
+        /// <summary>
+        /// Essenz-Symbol an Kernpunkten und Schlusssteinen: kleine Kristalle in der Elementfarbe,
+        /// einer je Essenz. Grau, wenn die Essenz noch nicht reicht.
+        /// </summary>
+        private void DrawEssenceMark(Vector2 at, float s, int count)
+        {
+            bool enough = (EssenceNow?.Invoke() ?? 0) >= count;
+            Color c = enough ? EssenceColor : Grey;
+            Color hi = enough ? c.Lightened(0.45f) : Light.Darkened(0.3f);
+            for (int o = 0; o < count; o++)
+            {
+                // Mehrere Kristalle fächern sich leicht auf; die äußeren zuerst, der mittlere liegt vorn
+                int i = count == 3 ? new[] { 0, 2, 1 }[o] : o;
+                float k = count == 1 ? 0f : i - (count - 1) * 0.5f;
+                Vector2 c0 = at + new Vector2(k * s * 0.9f, Mathf.Abs(k) * s * 0.25f);
+                float sz = count > 1 && k == 0f ? s * 1.1f : s;
+                var gem = new[]
+                {
+                    c0 + new Vector2(0, -sz * 1.25f), c0 + new Vector2(sz * 0.7f, -sz * 0.2f),
+                    c0 + new Vector2(0, sz),          c0 + new Vector2(-sz * 0.7f, -sz * 0.2f),
+                };
+                var outline = new Vector2[4];
+                for (int j = 0; j < 4; j++) outline[j] = c0 + (gem[j] - c0) * 1f + (gem[j] - c0).Normalized() * 2f;
+                DrawColoredPolygon(outline, Outline);
+                DrawColoredPolygon(gem, c);
+                // Lichtkante oben links
+                DrawColoredPolygon(new[] { gem[0], c0 + new Vector2(0, -sz * 0.2f), gem[3] }, hi);
+            }
         }
 
         private void DrawPolygonRing(Vector2 p, float r, int sides, float rot, Color? fill, Color? line)

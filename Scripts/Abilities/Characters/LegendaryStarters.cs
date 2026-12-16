@@ -53,12 +53,16 @@ namespace SurvivorGame.Abilities
 
         private void EmberPool(Vector2 at, float radius)
         {
+            float r = Area(Mathf.Max(34f, radius * 1.2f));
+            float dur = Dur(2f);
+            // Wirkung: unsichtbare Fläche; zu sehen ist die brodelnde Glutlache
             Spawn(new SkillZone
             {
-                Owner = Owner, GlobalPosition = at, Radius = Area(Mathf.Max(34f, radius * 1.2f)), Duration = Dur(2f),
-                TickInterval = 0.5f, Color = new Color("FDCA3A"), Subtle = true,
+                Owner = Owner, GlobalPosition = at, Radius = r, Duration = dur,
+                TickInterval = 0.5f, Color = new Color(1f, 1f, 1f, 0f), Subtle = true,
                 OnTick = (z, enemies) => { foreach (var e in enemies) Burn(e, 1); },
             });
+            Spawn(BendingForm.Create(BendingShape.EmberPool, at, r, dur));
         }
     }
 
@@ -94,7 +98,7 @@ namespace SurvivorGame.Abilities
                         Hit(e, s.Damage, 200f, p.GlobalPosition - p.Direction * 10f);
                         Stun(e);
                         float r = Area(Mastery == 1 ? 110f : 80f);
-                        Spawn(AbilityEffect.Ring(e.GlobalPosition, r, Col, 0.35f));
+                        Spawn(BendingForm.Create(BendingShape.Shockwave, e.GlobalPosition, r, 0.4f)); // Fels schlägt ein
                         foreach (var o in Targeting.EnemiesInRadius(e.GlobalPosition, r))
                             if (o != e) { Hit(o, s.Damage * 0.7f, 160f, e.GlobalPosition); Stun(o); }
                     },
@@ -212,10 +216,16 @@ namespace SurvivorGame.Abilities
             int swings = Mastery == 2 ? 2 : 1;
             for (int i = 0; i < swings; i++)
             {
+                // Sichtbar: die Sense fegt durch den Halbkreis (Zweithieb mit kurzem Versatz zurück)
+                Spawn(new BendingForm
+                {
+                    Shape = BendingShape.ScytheSweep, GlobalPosition = Pos, Follow = Owner,
+                    Direction = i == 0 ? dir : -dir, Radius = reach, Duration = 0.3f,
+                });
                 Spawn(new SkillZone
                 {
                     Owner = Owner, GlobalPosition = Pos, Shape = ZoneShape.Cone, Direction = i == 0 ? dir : -dir,
-                    HalfAngle = Mathf.Pi / 2f, Radius = reach, Duration = 0.22f, Color = Col, AboveEntities = true,
+                    HalfAngle = Mathf.Pi / 2f, Radius = reach, Duration = 0.22f, Color = Col, AboveEntities = true, Subtle = true,
                     OnTick = (z, enemies) =>
                     {
                         foreach (var e in enemies)

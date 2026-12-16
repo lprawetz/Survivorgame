@@ -31,7 +31,7 @@ namespace SurvivorGame.UI
             _backdrop.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             MenuStyle.StyleOverlay(_backdrop, 0.5f);
             AddChild(_backdrop);
-            _host = new SeatHost { Name = "Seats", Theme = MenuStyle.Theme, MenuSource = PauseController.Shop, Backdrop = _backdrop };
+            _host = new SeatHost { Name = "Seats", Theme = MenuStyle.Theme, MenuSource = PauseController.Shop, Backdrop = _backdrop, AlwaysOpaque = true };
             _host.Blocked = () => PauseController.IsPausedFor(PauseController.Menu);
             _host.AllClosed += () =>
             {
@@ -46,6 +46,24 @@ namespace SurvivorGame.UI
             // Nur für den Spieler, der eintritt – die anderen spielen weiter (Zeit steht erst, wenn alle in Menüs sind)
             if (building == null || !IsInstanceValid(building) || _host.IsOpen(playerIndex)) return;
             if (Engine.GetProcessFrames() <= _closedFrame + 1 || PauseController.JustLeftMenu(playerIndex)) return; // gleiche Taste wie „Schließen"
+
+            // Außerhalb eines Dorfes (Esse der Legendären Schmiede): Fenster für ALLE, die Zeit steht
+            // bis alle es geschlossen haben – wie Händler in der Wildnis (GroupMenu)
+            Player opener = null;
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && IsInstanceValid(p) && p.PlayerIndex == playerIndex) opener = p;
+            if (GroupMenu.IsWilderness(opener))
+            {
+                bool any = false;
+                foreach (Node node in GetTree().GetNodesInGroup("player"))
+                    if (node is Player p && IsInstanceValid(p) && !PauseController.IsInMenu(p.PlayerIndex))
+                    {
+                        OpenSeat(building, p.PlayerIndex, 0);
+                        any = true;
+                    }
+                if (any) GroupMenu.Begin(this);
+                return;
+            }
             OpenSeat(building, playerIndex, 0);
         }
 
@@ -94,6 +112,8 @@ namespace SurvivorGame.UI
         private readonly bool            _coop;
         private string          _focusKey;
         private ItemInstance    _enchantItem;   // Verzauberer: aufgerufener Gegenstand
+        private string          _enchantReturnKey;    // Verzauberer: Listeneintrag, aus dem der Gegenstand aufgerufen wurde
+        private int             _enchantReturnScroll; // … und die Scrollposition der Liste dabei
         private bool            _keepStatus;    // Truhe: Ergebnis-Meldung nach dem Drücken stehen lassen
         private int             _smithTab;      // gewählter Reiter (Schmied: 0 Aufwerten, 1 Veredeln, 2 Set schmieden, 3 Verwerten; Truhe; Verzauberer)
 
@@ -190,8 +210,19 @@ namespace SurvivorGame.UI
         /// <summary>B / Rücktaste / Esc: Verzauberer erst zurück zur Gegenstandsauswahl, sonst schließen.</summary>
         public void OnCancel()
         {
-            if (_enchantItem != null) { _enchantItem = null; _focusKey = null; _status.Text = ""; Refresh(); }
+            if (_enchantItem != null) LeaveEnchantDetail();
             else Close();
+        }
+
+        /// <summary>Verzauberer: zurück zur Liste – Markierung und Scrollposition wie beim Aufrufen.</summary>
+        private void LeaveEnchantDetail()
+        {
+            _enchantItem = null;
+            _focusKey    = _enchantReturnKey;
+            _status.Text = "";
+            Refresh();
+            int scroll = _enchantReturnScroll;
+            if (_scroll != null) Callable.From(() => { if (IsInstanceValid(_scroll)) _scroll.ScrollVertical = scroll; }).CallDeferred();
         }
 
         private void Close() => _ui?.CloseSeat(_player.PlayerIndex);
@@ -490,8 +521,34 @@ namespace SurvivorGame.UI
             var b = new Button { Text = text, Disabled = !enabled, CustomMinimumSize = new Vector2(44, 36) };
             b.AddThemeFontSizeOverride("font_size", 20);
             b.SetMeta("key", key);
-            b.Pressed += () => { _focusKey = key; onPress(); Refresh(); };
+            b.ActionMode = BaseButton.ActionModeEnum.Press; // Maus: schon beim Drücken, damit Halten wiederholen kann
+            b.Pressed += () =>
+            {
+                _focusKey = key; onPress(); Refresh();
+                // Gedrückt halten: nach kurzer Pause wiederholt kaufen/verkaufen
+                _repeatKey = key; _repeatAction = onPress; _repeatTimer = RepeatDelay;
+            };
             return b;
+        }
+
+        // ─── Gedrückt halten (Materialhändler ±) ────────────────────────
+        private const float RepeatDelay = 0.4f, RepeatInterval = 0.08f;
+        private string _repeatKey;
+        private Action _repeatAction;
+        private float  _repeatTimer;
+
+        public override void _Process(double delta)
+        {
+            if (_repeatKey == null) return;
+            bool held = (PlayerInputManager.Instance?.IsMenuConfirmHeld(_player.PlayerIndex) ?? false)
+                        || Input.IsMouseButtonPressed(MouseButton.Left);
+            var btn = FindByKey(_entries, _repeatKey); // null, sobald der Knopf gesperrt ist (kein Gold/Material mehr)
+            if (!held || btn == null || _focusKey != _repeatKey) { _repeatKey = null; _repeatAction = null; return; }
+            _repeatTimer -= (float)delta;
+            if (_repeatTimer > 0f) return;
+            _repeatTimer = RepeatInterval;
+            _repeatAction?.Invoke();
+            Refresh();
         }
 
         private void BuildGamble()
@@ -505,7 +562,7 @@ namespace SurvivorGame.UI
                 {
                     var item = VillageServices.Gamble(_player, kind);
                     _status.Text = item == null ? "Zu wenig Gold."
-                        : $"Gewonnen: {item.Name} ({ItemCatalog.RarityName(item.Def.Rarity)}) – {item.DescribeBonuses()}"
+                        : $"Gewonnen: {item.Name} ({ItemCatalog.RarityName(item.Rarity)}) – {item.DescribeBonuses()}"
                           + (_player.SetManager.IsWorn(item) ? "\nDirekt angelegt." : "\nLiegt im Rucksack.");
                 });
             }
@@ -523,9 +580,13 @@ namespace SurvivorGame.UI
             foreach (var item in sm.AllItems())
             {
                 var it = item;
-                var b = Entry($"e{i++}", $"{it.Name}\n   {it.DescribeBonuses()}", ItemIcons.ForItem(it.Def), true, () =>
+                string key = $"e{i++}";
+                var b = Entry(key, $"{it.Name}\n   {it.DescribeBonuses()}", ItemIcons.ForItem(it.Def), true, () =>
                 {
                     _enchantItem = it;
+                    _enchantReturnKey    = key;
+                    _enchantReturnScroll = _scroll?.ScrollVertical ?? 0;
+                    if (_scroll != null) Callable.From(() => _scroll.ScrollVertical = 0).CallDeferred();
                     _focusKey    = null;
                     _status.Text = "";
                 }, it.RarityColor);
@@ -542,7 +603,7 @@ namespace SurvivorGame.UI
             var head = new HBoxContainer();
             head.AddThemeConstantOverride("separation", 10);
             head.AddChild(ItemIcons.Rect(ItemIcons.ForItem(it.Def), 48f));
-            var name = new Label { Text = $"{it.Name}\n{ItemCatalog.RarityName(it.Def.Rarity)}", VerticalAlignment = VerticalAlignment.Center };
+            var name = new Label { Text = $"{it.Name}\n{ItemCatalog.RarityName(it.Rarity)}", VerticalAlignment = VerticalAlignment.Center };
             name.AddThemeColorOverride("font_color", it.RarityColor);
             name.AddThemeFontSizeOverride("font_size", 16);
             head.AddChild(name);
@@ -786,6 +847,24 @@ namespace SurvivorGame.UI
             }, color);
         }
 
+        /// <summary>Gerücht am Tresen: Sage und grobe Lage eines noch unentdeckten Legendären Gegners.</summary>
+        private void InnRumor()
+        {
+            var lm = Legendary.LegendaryManager.Instance;
+            if (lm == null || _building?.Village == null) return;
+            if (lm.Rumor(_building.Village.GlobalPosition) is not { } r)
+            {
+                Info("Der Wirt kennt heute keine neuen Geschichten.");
+                return;
+            }
+            var l = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, AutowrapMode = TextServer.AutowrapMode.WordSmart };
+            l.AddThemeFontSizeOverride("normal_font_size", 13);
+            l.AddThemeFontSizeOverride("italics_font_size", 13);
+            string c = r.Foe.Tint.Clamp(new Color(0, 0, 0, 0), new Color(1, 1, 1, 1)).Lerp(Colors.White, 0.35f).ToHtml(false);
+            l.Text = $"[color=#{c}]Gerücht am Tresen: {r.Foe.FullName}[/color]\n[i]„{r.Foe.Lore}“[/i]\nMan sagt, der Hort liegt {r.Where}.";
+            _entries.AddChild(l);
+        }
+
         private void BuildInn()
         {
             var vm = VillageManager.Instance;
@@ -796,6 +875,7 @@ namespace SurvivorGame.UI
                 Entry("abandon", "Auftrag aufgeben", null, true, () => { vm.Abandon(); _status.Text = "Auftrag aufgegeben."; });
                 return;
             }
+            InnRumor();
             if (vm.Offers.Count == 0) vm.RefreshOffers();
             for (int i = 0; i < vm.Offers.Count; i++)
             {

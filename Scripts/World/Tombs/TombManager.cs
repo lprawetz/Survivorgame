@@ -6,239 +6,307 @@ using SurvivorGame.Core;
 namespace SurvivorGame.Tombs
 {
     /// <summary>
-    /// Lässt im Laufe einer Runde ein Grab der Helden „erwachen".
+    /// Feste Grabplätze der Helden – mehrere pro Runde, von Beginn an.
     ///
-    ///   1. Nach AwakenTime sucht der Manager das nächste natürliche Grab der Helden im
-    ///      Abstand SearchMinTiles–SearchMaxTiles von der Gruppe (MapGenerator.IsNaturalHeroTomb).
-    ///   2. Gibt es dort keins, wird eine kleine Grabinsel erzeugt (MapGenerator.AddForcedTomb).
-    ///   3. An der Stelle entsteht eine TombSite (Eingang, Prüfung, Sarkophag).
-    ///
-    /// Im Grab liegt ein zufälliger, noch nicht befreiter Charakter. Charaktere, die schon einmal
-    /// frei waren und ins Grab zurückgekehrt sind, werden bevorzugt. Sind alle frei, enthält das
-    /// Grab stattdessen eine Gabe (Gold + Erfahrung).
+    ///   • Die Welt ist in Zellen (CellTiles × CellTiles) geteilt. Jede Zelle hat höchstens einen
+    ///     festen Grabplatz: ein natürliches Grab der Helden, das in ihr liegt
+    ///     (MapGenerator.IsNaturalHeroTomb), sonst mit <see cref="ForcedChance"/> eine kleine Grabinsel
+    ///     an einer festen Stelle (MapGenerator.AddForcedTomb). Lage = f(Weltseed, Zelle) – in jeder
+    ///     Runde derselbe Ort.
+    ///   • Was im Grab liegt, wird pro Runde vergeben, sobald der Platz zum ersten Mal in Reichweite
+    ///     kommt: ein gefangener Held (jeder höchstens in einem Grab), manchmal ein Griff-Bruchstück,
+    ///     sonst eine Gabe (Gold + Erfahrung).
+    ///   • Die TombSite (Eingang, Prüfung, Sarkophag) entsteht, wenn eine Gruppe in LoadRange kommt,
+    ///     und bleibt danach bis Rundenende stehen.
     ///
     /// Es gibt keinen Richtungspfeil: Das HUD lässt nur ab und zu ein Leuchten am Bildschirmrand
-    /// aufblitzen (TombGlowHint), und die Minikarte zeigt das Grab erst, wenn es aufgedeckt ist.
+    /// aufblitzen (TombGlowHint, nächstes Grab mit totem Helden), die Minikarte zeigt ein Grab erst,
+    /// wenn es aufgedeckt ist.
     /// </summary>
     public partial class TombManager : Node
     {
-        [Export] public float AwakenTime     { get; set; } = 480f; // 8 Minuten
-        [Export] public int   SearchMinTiles { get; set; } = 60;
-        [Export] public int   SearchMaxTiles { get; set; } = 260;
-        [Export] public int   SearchStep     { get; set; } = 2;
-        [Export] public int   ForcedMinTiles { get; set; } = 110;
+        [Export] public int   CellTiles      { get; set; } = 220;
+        [Export] public float ForcedChance   { get; set; } = 0.5f;
+        [Export] public int   StartClearTiles { get; set; } = 60;   // kein Grab direkt am Start
+        [Export] public float LoadRange      { get; set; } = 6500f; // px – ab hier steht die TombSite
+        [Export] public int   ScanCells      { get; set; } = 2;     // Zellen rund um die Spieler, die vorab berechnet werden
+        /// <summary>Reichweite des Randleuchtens in Kacheln (so weit wie früher ein Grab höchstens entfernt erschien).</summary>
         [Export] public int   ForcedMaxTiles { get; set; } = 170;
-        [Export] public float DiscoverRange  { get; set; } = 750f; // px – ab hier gilt das Grab als gefunden
+        [Export] public float DiscoverRange  { get; set; } = 750f;  // px – ab hier gilt ein Grab als gefunden
 
         [Signal] public delegate void AnnouncementEventHandler(string text, float seconds);
 
-        public TombSite Site       { get; private set; }
-        public bool     Discovered { get; private set; }
+        /// <summary>Ein fester Grabplatz und sein Inhalt in dieser Runde.</summary>
+        public sealed class Place
+        {
+            public Vector2I Cell;
+            public Vector2I Tile;
+            public Vector2  Position;
+            public bool     Forced;
+            public string   Character;   // gefangener Held (null = keiner)
+            public string   Fragment;    // Griff-Bruchstück (null = keins)
+            public bool     Opened;
+            public bool     Discovered;
+            public TombSite Site;
 
-        /// <summary>True solange das Grab noch etwas zu bieten hat (Hinweise sinnvoll).</summary>
-        public bool IsCalling => Site != null && IsInstanceValid(Site) && !Site.IsFinished;
+            public bool HasHero => Character != null && !Opened;
+            public bool Calling => !Opened && (Site == null || !GodotObject.IsInstanceValid(Site) || !Site.IsFinished);
+        }
 
+        private readonly Dictionary<Vector2I, Place> _places = new(); // null = Zelle ohne Grab
+        private readonly Dictionary<Vector2I, Godot.Collections.Dictionary> _restored = new();
         private readonly RandomNumberGenerator _rng = new();
-        private float _timer;
-        private bool  _awakened;
+        private float _scanTimer;
+        private int   _seed;
+
+        public IEnumerable<Place> Places { get { foreach (var p in _places.Values) if (p != null) yield return p; } }
 
         public override void _Ready()
         {
             AddToGroup("tomb_manager");
             _rng.Randomize();
-            _timer = AwakenTime;
+            _seed = GetNodeOrNull<SaveSystem>("/root/SaveSystem")?.WorldSeed ?? 1;
         }
 
         public override void _Process(double delta)
         {
-            if (!_awakened)
-            {
-                _timer -= (float)delta;
-                if (_timer <= 0f) Awaken();
-                return;
-            }
+            _scanTimer -= (float)delta;
+            if (_scanTimer > 0f) return;
+            _scanTimer = 0.5f;
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return;
 
-            if (!Discovered && IsCalling)
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
             {
-                foreach (Node node in GetTree().GetNodesInGroup("player"))
-                    if (node is Player p && !p.IsDead &&
-                        p.GlobalPosition.DistanceTo(Site.GlobalPosition) <= DiscoverRange)
+                if (node is not Player p || p.IsDead) continue;
+                Vector2I tile = map.WorldToTile(p.GlobalPosition);
+                Vector2I cell = new(Mathf.FloorToInt((float)tile.X / CellTiles), Mathf.FloorToInt((float)tile.Y / CellTiles));
+                for (int dy = -ScanCells; dy <= ScanCells; dy++)
+                    for (int dx = -ScanCells; dx <= ScanCells; dx++)
                     {
-                        Discovered = true;
-                        EmitSignal(SignalName.Announcement, "Ein Grab der Helden!", 3f);
-                        break;
+                        var place = GetPlace(map, cell + new Vector2I(dx, dy));
+                        if (place == null || place.Opened) continue;
+                        float dist = p.GlobalPosition.DistanceTo(place.Position);
+                        if (place.Site == null && dist <= LoadRange) CreateSite(place);
+                        if (!place.Discovered && dist <= DiscoverRange)
+                        {
+                            place.Discovered = true;
+                            EmitSignal(SignalName.Announcement, "Ein Grab der Helden!", 3f);
+                        }
                     }
             }
         }
 
-        // Testhilfe (nur in Debug-Builds, also beim Start aus dem Editor): F9 weckt das Grab sofort
-        public override void _UnhandledInput(InputEvent e)
+        // ─── Plätze ───────────────────────────────────────────────────────
+
+        private int CellHash(Vector2I cell) =>
+            (int)((uint)(cell.X * 83492791) ^ (uint)(cell.Y * 19349663) ^ (uint)(_seed * 73856093) ^ 0x5bd1e995u);
+
+        /// <summary>Grabplatz einer Zelle (deterministisch, gecacht; null = keiner).</summary>
+        private Place GetPlace(MapGenerator map, Vector2I cell)
         {
-            if (OS.IsDebugBuild() && !_awakened && e is InputEventKey k && k.Pressed && !k.Echo &&
-                k.PhysicalKeycode == Key.F9)
+            if (_places.TryGetValue(cell, out var cached)) return cached;
+            var place = ComputePlace(map, cell);
+            _places[cell] = place;
+            if (place == null) return null;
+            if (place.Forced)
             {
-                Awaken();
-                GetViewport().SetInputAsHandled();
+                map.AddForcedTomb(place.Tile);
+                GameWorld.Instance?.Fog?.RefreshArea(place.Tile, MapGenerator.ForcedTombLake + 3);
             }
+            AssignContents(place);
+            return place;
         }
 
-        /// <summary>Lässt das Grab sofort erwachen (zum Testen oder für Ereignisse).</summary>
-        public void Awaken()
+        private Place ComputePlace(MapGenerator map, Vector2I cell)
         {
-            if (_awakened) return;
-            var world = GameWorld.Instance;
-            if (world?.Map == null) return;
+            int ox = cell.X * CellTiles, oy = cell.Y * CellTiles;
+            var center = new Vector2I(ox + CellTiles / 2, oy + CellTiles / 2);
 
-            Vector2 groupCenter = GroupCenter();
-            if (groupCenter == Vector2.Inf) return; // keine Spieler – später erneut versuchen
-            _awakened = true;
+            // 1. Natürliches Grab in der Zelle (das der Zellmitte nächste; nur, wenn seine Mitte in der Zelle liegt)
+            Vector2I? best = null; int bestD = int.MaxValue;
+            for (int y = oy; y < oy + CellTiles; y += 4)
+                for (int x = ox; x < ox + CellTiles; x += 4)
+                {
+                    if (!map.IsNaturalHeroTomb(x, y)) continue;
+                    int d = (x - center.X) * (x - center.X) + (y - center.Y) * (y - center.Y);
+                    if (d < bestD) { bestD = d; best = new Vector2I(x, y); }
+                }
+            if (best is Vector2I hit && Refine(map, hit, out var tile) && InCell(tile, ox, oy) && FarFromStart(tile))
+                return NewPlace(map, cell, tile, forced: false);
 
-            var map  = world.Map;
-            var from = map.WorldToTile(groupCenter);
-
-            _forced = !TryFindNaturalTomb(map, from, out var tile);
-            if (_forced)
+            // 2. Sonst manchmal eine Grabinsel an fester Stelle
+            var rng = new RandomNumberGenerator { Seed = (ulong)(uint)CellHash(cell) };
+            if (rng.Randf() >= ForcedChance) return null;
+            int margin = MapGenerator.ForcedTombLake + 20;
+            for (int tries = 0; tries < 8; tries++)
             {
-                tile = PickForcedTombTile(from);
-                map.AddForcedTomb(tile);
-                world.Fog?.RefreshArea(tile, MapGenerator.ForcedTombLake + 3);
+                var t = new Vector2I(ox + rng.RandiRange(margin, CellTiles - margin), oy + rng.RandiRange(margin, CellTiles - margin));
+                if (!FarFromStart(t)) continue;
+                Vector2 pos = map.TileToWorld(t);
+                if (!PlaceFree(pos)) continue;
+                return NewPlace(map, cell, t, forced: true);
             }
+            return null;
+        }
 
-            _siteTile = tile;
+        private Place NewPlace(MapGenerator map, Vector2I cell, Vector2I tile, bool forced) =>
+            new() { Cell = cell, Tile = tile, Position = map.TileToWorld(tile), Forced = forced };
+
+        private bool InCell(Vector2I t, int ox, int oy) => t.X >= ox && t.Y >= oy && t.X < ox + CellTiles && t.Y < oy + CellTiles;
+        private bool FarFromStart(Vector2I t) => t.X * t.X + t.Y * t.Y >= StartClearTiles * StartClearTiles;
+
+        /// <summary>Grabinsel nicht auf Dörfer, Schmieden, Orte oder Horte legen.</summary>
+        private static bool PlaceFree(Vector2 pos)
+        {
+            const float clear = 1500f;
+            if (Villages.VillageManager.Instance?.IsVillageSite(pos, clear) == true) return false;
+            if (GameWorld.Instance?.Forges?.IsForgeSite(pos, clear) == true) return false;
+            if (Poi.PoiManager.Instance?.IsPoiSite(pos, clear) == true) return false;
+            if (Legendary.LegendaryManager.Instance?.IsLairSite(pos, clear) == true) return false;
+            return true;
+        }
+
+        /// <summary>In der Umgebung eines Grab-Tiles das mit den meisten Grab-Nachbarn (Mitte der Fläche).</summary>
+        private static bool Refine(MapGenerator map, Vector2I at, out Vector2I result)
+        {
+            result = at;
+            if (!map.IsNaturalHeroTomb(at.X, at.Y)) return false;
+            int best = -1;
+            for (int dy = -3; dy <= 3; dy++)
+                for (int dx = -3; dx <= 3; dx++)
+                {
+                    if (!map.IsNaturalHeroTomb(at.X + dx, at.Y + dy)) continue;
+                    int score = 0;
+                    for (int ny = -2; ny <= 2; ny++)
+                        for (int nx = -2; nx <= 2; nx++)
+                            if (map.IsNaturalHeroTomb(at.X + dx + nx, at.Y + dy + ny)) score++;
+                    if (score > best) { best = score; result = new Vector2I(at.X + dx, at.Y + dy); }
+                }
+            return true;
+        }
+
+        /// <summary>Liegt an dieser Stelle (± margin) ein Grabplatz? Für Weltgrafik und Händler – berechnet bei Bedarf.</summary>
+        public bool IsTombSite(Vector2 pos, float margin)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return false;
+            Vector2I tile = map.WorldToTile(pos);
+            Vector2I cell = new(Mathf.FloorToInt((float)tile.X / CellTiles), Mathf.FloorToInt((float)tile.Y / CellTiles));
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (GetPlace(map, cell + new Vector2I(dx, dy)) is { } p && p.Position.DistanceTo(pos) < margin) return true;
+            return false;
+        }
+
+        /// <summary>Nächstes Grab mit gefangenem Held, das noch ruft (für das Randleuchten).</summary>
+        public Place NearestHeroTomb(Vector2 from)
+        {
+            Place best = null; float bd = float.MaxValue;
+            foreach (var p in Places)
+            {
+                if (!p.HasHero || !p.Calling) continue;
+                float d = p.Position.DistanceSquaredTo(from);
+                if (d < bd) { bd = d; best = p; }
+            }
+            return best;
+        }
+
+        // ─── Inhalt (pro Runde) ───────────────────────────────────────────
+
+        private void AssignContents(Place place)
+        {
+            if (_restored.Remove(place.Cell, out var d))
+            {
+                place.Opened     = SessionSave.Bool(d, "opened");
+                place.Discovered = SessionSave.Bool(d, "discovered");
+                string id = SessionSave.Str(d, "character");
+                var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+                // Inzwischen anderweitig befreit? Dann enthält das Grab eine Gabe.
+                place.Character = id == "" || (save != null && save.IsCharacterUnlocked(id)) ? null : id;
+                string frag = SessionSave.Str(d, "fragment");
+                place.Fragment = frag == "" || place.Character != null ? null : frag;
+                return;
+            }
             string hero = PickCharacter();
             string fragment = PickFragment(hero != null);
-            CreateSite(map, tile, fragment != null ? null : hero, fragment);
-            EmitSignal(SignalName.Announcement, "Ein Grab der Helden ruft…", 4f);
+            place.Character = fragment != null ? null : hero;
+            place.Fragment  = fragment;
         }
 
-        private Vector2I _siteTile;
-        private bool     _forced;
-
-        private void CreateSite(MapGenerator map, Vector2I tile, string characterId, string fragmentId = null)
+        private void CreateSite(Place place)
         {
-            Site = new TombSite
+            var site = new TombSite
             {
-                CharacterId    = characterId,
-                FragmentId     = fragmentId,
-                GlobalPosition = map.TileToWorld(tile),
-                Name           = "TombSite",
+                CharacterId    = place.Character,
+                FragmentId     = place.Fragment,
+                GlobalPosition = place.Position,
+                Name           = $"TombSite_{place.Cell.X}_{place.Cell.Y}",
             };
-            Site.Announcement += (text, seconds) => EmitSignal(SignalName.Announcement, text, seconds);
-            GameWorld.AddToWorld(this, Site);
+            site.Announcement += (text, seconds) => EmitSignal(SignalName.Announcement, text, seconds);
+            site.TreeExiting  += () => { if (site.IsFinished) place.Opened = true; };
+            place.Site = site;
+            GameWorld.AddToWorld(this, site);
+        }
+
+        public override void _ExitTree()
+        {
+            foreach (var p in Places)
+                if (p.Site != null && IsInstanceValid(p.Site) && p.Site.IsFinished) p.Opened = true;
         }
 
         // ─── Spielstand ───────────────────────────────────────────────────
 
         public Godot.Collections.Dictionary CaptureState()
         {
-            bool hasSite = Site != null && IsInstanceValid(Site);
-            return new Godot.Collections.Dictionary
+            var list = new Godot.Collections.Array();
+            foreach (var p in Places)
             {
-                ["timer"]      = _timer,
-                ["awakened"]   = _awakened,
-                ["discovered"] = Discovered,
-                ["tileX"]      = _siteTile.X,
-                ["tileY"]      = _siteTile.Y,
-                ["forced"]     = _forced,
-                ["character"]  = hasSite ? Site.CharacterId ?? "" : "",
-                ["fragment"]   = hasSite ? Site.FragmentId ?? "" : "",
-                ["finished"]   = !hasSite || Site.IsFinished,
-            };
+                bool opened = p.Opened || (p.Site != null && IsInstanceValid(p.Site) && p.Site.IsFinished);
+                list.Add(new Godot.Collections.Dictionary
+                {
+                    ["cx"] = p.Cell.X, ["cy"] = p.Cell.Y,
+                    ["character"] = p.Character ?? "", ["fragment"] = p.Fragment ?? "",
+                    ["opened"] = opened, ["discovered"] = p.Discovered,
+                });
+            }
+            // Noch nicht wieder berechnete Plätze aus einem geladenen Stand nicht verlieren
+            foreach (var d in _restored.Values) list.Add(d);
+            return new Godot.Collections.Dictionary { ["places"] = list };
         }
 
         /// <summary>
-        /// Erwachtes Grab an derselben Stelle mit demselben Helden wiederherstellen. Eine
-        /// begonnene Prüfung startet von vorn; ein geöffnetes Grab erscheint nicht erneut.
+        /// Inhalte der Plätze dieser Runde wiederherstellen (die Lage ergibt sich aus dem Seed).
+        /// Eine begonnene Prüfung startet von vorn; ein geöffnetes Grab bleibt offen.
+        /// Ältere Spielstände (ein einzelnes erwachtes Grab) werden ignoriert.
         /// </summary>
         public void RestoreState(Godot.Collections.Dictionary d)
         {
-            _timer     = Core.SessionSave.Float(d, "timer", AwakenTime);
-            _awakened  = Core.SessionSave.Bool(d, "awakened");
-            Discovered = Core.SessionSave.Bool(d, "discovered");
-            if (!_awakened) return;
-
-            var world = GameWorld.Instance;
-            if (world?.Map == null) return;
-            _siteTile = new Vector2I(Core.SessionSave.Int(d, "tileX"), Core.SessionSave.Int(d, "tileY"));
-            _forced   = Core.SessionSave.Bool(d, "forced");
-            if (_forced) AddForcedTombAt(world, _siteTile);
-
-            if (Core.SessionSave.Bool(d, "finished", true)) return;
-            string id = Core.SessionSave.Str(d, "character");
-            // Inzwischen anderweitig befreit? Dann enthält das Grab eine Gabe.
-            var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
-            if (id == "" || (save != null && save.IsCharacterUnlocked(id))) id = null;
-            string frag = Core.SessionSave.Str(d, "fragment");
-            if (frag == "" || id != null) frag = null;
-            CreateSite(world.Map, _siteTile, id, frag);
-        }
-
-        private static void AddForcedTombAt(GameWorld world, Vector2I tile)
-        {
-            world.Map.AddForcedTomb(tile);
-            world.Fog?.RefreshArea(tile, MapGenerator.ForcedTombLake + 3);
-        }
-
-        // ─── Suche ────────────────────────────────────────────────────────
-
-        /// <summary>
-        /// Sucht ringförmig (quadratische Ringe, nah → fern) nach einem natürlichen Grab-Tile und
-        /// wählt in dessen Umgebung das Tile mit den meisten Grab-Nachbarn (Mitte der Fläche).
-        /// </summary>
-        private bool TryFindNaturalTomb(MapGenerator map, Vector2I from, out Vector2I result)
-        {
-            int step = Mathf.Max(1, SearchStep);
-            for (int r = SearchMinTiles; r <= SearchMaxTiles; r += step)
+            _restored.Clear();
+            foreach (var v in SessionSave.Arr(d, "places"))
             {
-                for (int i = -r; i <= r; i += step)
-                {
-                    if (Check(map, from.X + i, from.Y - r, out result)) return true;
-                    if (Check(map, from.X + i, from.Y + r, out result)) return true;
-                    if (Check(map, from.X - r, from.Y + i, out result)) return true;
-                    if (Check(map, from.X + r, from.Y + i, out result)) return true;
-                }
+                var e = v.AsGodotDictionary();
+                _restored[new Vector2I(SessionSave.Int(e, "cx"), SessionSave.Int(e, "cy"))] = e;
             }
-            result = default;
-            return false;
-        }
-
-        private static bool Check(MapGenerator map, int x, int y, out Vector2I result)
-        {
-            result = default;
-            if (!map.IsNaturalHeroTomb(x, y)) return false;
-
-            int best = -1;
-            for (int dy = -3; dy <= 3; dy++)
-                for (int dx = -3; dx <= 3; dx++)
-                {
-                    if (!map.IsNaturalHeroTomb(x + dx, y + dy)) continue;
-                    int score = 0;
-                    for (int ny = -2; ny <= 2; ny++)
-                        for (int nx = -2; nx <= 2; nx++)
-                            if (map.IsNaturalHeroTomb(x + dx + nx, y + dy + ny)) score++;
-                    if (score > best) { best = score; result = new Vector2I(x + dx, y + dy); }
-                }
-            return true;
-        }
-
-        private Vector2I PickForcedTombTile(Vector2I from)
-        {
-            float angle = _rng.RandfRange(0f, Mathf.Tau);
-            float dist  = _rng.RandfRange(ForcedMinTiles, ForcedMaxTiles);
-            return from + new Vector2I(Mathf.RoundToInt(Mathf.Cos(angle) * dist),
-                                       Mathf.RoundToInt(Mathf.Sin(angle) * dist));
-        }
-
-        private Vector2 GroupCenter()
-        {
-            Vector2 sum = Vector2.Zero;
-            int count = 0;
-            foreach (Node node in GetTree().GetNodesInGroup("player"))
-                if (node is Player p && !p.IsDead) { sum += p.GlobalPosition; count++; }
-            return count == 0 ? Vector2.Inf : sum / count;
         }
 
         // ─── Welcher Held liegt im Grab? ──────────────────────────────────
+
+        private HashSet<string> Assigned(bool fragments)
+        {
+            var set = new HashSet<string>();
+            foreach (var p in Places)
+            {
+                string v = fragments ? p.Fragment : p.Character;
+                if (v != null && !p.Opened) set.Add(v);
+            }
+            foreach (var d in _restored.Values)
+            {
+                string v = SessionSave.Str(d, fragments ? "fragment" : "character");
+                if (v != "") set.Add(v);
+            }
+            return set;
+        }
 
         /// <summary>
         /// Manchmal ruft statt eines gefangenen Helden das Grab eines bereits befreiten: Es enthält das
@@ -250,9 +318,10 @@ namespace SurvivorGame.Tombs
             var lm   = Legendary.LegendaryManager.Instance;
             if (save == null || lm == null) return null;
             if (_rng.Randf() >= (heroesLocked ? FragmentTombChance : FragmentTombChanceAllFree)) return null;
+            var taken = Assigned(fragments: true);
             var pool = new List<string>();
             foreach (var id in CharacterDatabase.All.Keys)
-                if (save.IsCharacterUnlocked(id) && Legendary.LegendaryCatalog.TombFragment(id) is { } f && !lm.IsKnown(f.Id))
+                if (save.IsCharacterUnlocked(id) && Legendary.LegendaryCatalog.TombFragment(id) is { } f && !lm.IsKnown(f.Id) && !taken.Contains(f.Id))
                     pool.Add(f.Id);
             return pool.Count == 0 ? null : pool[_rng.RandiRange(0, pool.Count - 1)];
         }
@@ -260,15 +329,17 @@ namespace SurvivorGame.Tombs
         public const float FragmentTombChance        = 0.2f;
         public const float FragmentTombChanceAllFree = 0.4f;
 
+        /// <summary>Gefangener Held, der noch in keinem anderen Grab dieser Runde liegt (Zurückgekehrte zuerst).</summary>
         private string PickCharacter()
         {
             var save = GetNodeOrNull<SaveSystem>("/root/SaveSystem");
+            var taken = Assigned(fragments: false);
             var returned = new List<string>();
             var locked   = new List<string>();
 
             foreach (var id in CharacterDatabase.All.Keys)
             {
-                if (save == null || save.IsCharacterUnlocked(id)) continue;
+                if (save == null || save.IsCharacterUnlocked(id) || taken.Contains(id)) continue;
                 if (save.WasReturnedToTomb(id)) returned.Add(id);
                 else locked.Add(id);
             }

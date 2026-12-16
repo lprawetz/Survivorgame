@@ -60,16 +60,17 @@ namespace SurvivorGame.Abilities
         /// <summary>Charakter, zu dessen Pool die Fähigkeit gehört (für die Skalierung vor dem Erlernen).</summary>
         public Characters.CharacterData Character { get; set; }
 
-        /// <summary>Magisch: Intelligenz; physisch: Stärke bzw. das Kampfattribut des Charakters (Vehyr: Geschick).</summary>
+        /// <summary>Magisch: Intelligenz; physisch: Stärke bzw. das Kampfattribut des Charakters (Vehyr: Geschick, Rusk: Konstitution).</summary>
         public static Characters.StatAttribute ScalingFor(DamageKind kind, Characters.CharacterData character) =>
             kind == DamageKind.Magic ? Characters.StatAttribute.Intelligence
                                      : character?.PhysicalAttribute ?? Characters.StatAttribute.Strength;
 
-        /// <summary>Kurzform für den HUD (INT / STR / GES).</summary>
+        /// <summary>Kurzform für den HUD (INT / STR / GES / KON).</summary>
         public string ScalingShort => ScalingAttribute switch
         {
             Characters.StatAttribute.Intelligence => "INT",
             Characters.StatAttribute.Agility      => "GES",
+            Characters.StatAttribute.Constitution => "KON",
             _                                     => "STR",
         };
 
@@ -103,6 +104,10 @@ namespace SurvivorGame.Abilities
         public virtual bool FiresProjectiles => false;
 
         private float _cooldownLeft = 0.5f;
+        private float _cooldownTotal;     // Länge der laufenden Abklingzeit (0 = bereit / wartet auf ein Ziel)
+
+        /// <summary>Anteil der verbleibenden Abklingzeit (1 = gerade ausgelöst, 0 = bereit) – für die HUD-Uhr.</summary>
+        public float CooldownRatio => _cooldownTotal > 0f ? Mathf.Clamp(_cooldownLeft / _cooldownTotal, 0f, 1f) : 0f;
 
         /// <summary>Werte für eine Stufe und Meisterschaft.</summary>
         public abstract AbilityStats GetStats(int level, int mastery);
@@ -130,7 +135,8 @@ namespace SurvivorGame.Abilities
             if (s.Cooldown <= 0f) return;
             _cooldownLeft -= dt;
             if (_cooldownLeft > 0f) return;
-            _cooldownLeft = Trigger() ? EffectiveCooldown(s.Cooldown) : 0.25f;
+            if (Trigger()) { _cooldownLeft = _cooldownTotal = EffectiveCooldown(s.Cooldown); }
+            else { _cooldownLeft = 0.25f; _cooldownTotal = 0f; } // kein Ziel: bereit, nur kurz warten
         }
 
         // Hooks (vom AbilityManager weitergereicht)
@@ -167,7 +173,10 @@ namespace SurvivorGame.Abilities
             float damage = Dmg(baseDamage);
             var tree = Owner.Tree;
             bool crit = GD.Randf() < Manager.CritChance + bonusCrit;
-            if (crit) damage *= 2f + tree.Get("g:critdmg");
+            float critMul = 2f + tree.Get("g:critdmg");
+            if (crit) damage *= critMul;
+            var uniques = IsStarter ? Manager.Uniques : null; // Unique-Effekte verändern die Startattacke
+            uniques?.BeforeStarterHit(ref damage, ref crit, critMul);
             if (e.IsElite || e.IsBoss) damage *= 1f + tree.Get("g:elite");
             if (!tree.IsEmpty) Progression.SkillTreeHooks.OnAbilityHit(this, Owner, e, damage, crit);
             knockback *= Owner.Stats.KnockbackScale; // Stärke: mehr Rückstoß
@@ -179,6 +188,25 @@ namespace SurvivorGame.Abilities
             }
             Manager.Trait?.OnAbilityHit(e);
             e.TakeHit(damage, element ?? Element, Owner);
+            uniques?.AfterStarterHit(this, e, baseDamage, crit);
+        }
+
+        // ─── Zugriffe für Unique-Effekte (UniqueEffects) ──────────────────
+
+        /// <summary>Treffer im Namen dieser Fähigkeit (zählt Attribute, Krit und Boni mit).</summary>
+        internal void EffectHit(EnemyBase e, float baseDamage, DamageElement? element = null) => Hit(e, baseDamage, 0f, null, 0f, element);
+        internal void EffectBurn(EnemyBase e, int stacks) => Burn(e, stacks);
+        internal float EffectBaseDamage => S.Damage;
+        internal void ReduceCooldown(float seconds) => _cooldownLeft = Mathf.Max(0f, _cooldownLeft - seconds);
+        internal void ResetCooldown() { _cooldownLeft = 0f; _cooldownTotal = 0f; }
+
+        /// <summary>Sofort auslösen (Gegenschlag); bei Erfolg beginnt die Abklingzeit neu.</summary>
+        internal bool ForceTrigger()
+        {
+            if (!Alive || S.Cooldown <= 0f) return false;
+            if (!Trigger()) return false;
+            _cooldownLeft = _cooldownTotal = EffectiveCooldown(S.Cooldown);
+            return true;
         }
 
         protected void HitAll(IEnumerable<EnemyBase> enemies, float baseDamage, float knockback = 0f, Vector2? from = null)

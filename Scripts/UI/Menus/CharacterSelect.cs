@@ -11,10 +11,10 @@ namespace SurvivorGame.UI.Menus
     /// Aufbau (komplett im Code):
     ///   • oben die Porträtreihe aller Helden; unter jedem Porträt die Marken der Spieler, deren
     ///     Cursor dort steht (P1, P2 ✓ …), der Rahmen in Spielerfarbe
-    ///   • darunter eine eigene Karte JE SPIELER: gewählter Held mit Rolle, Element, Werten,
-    ///     Kampfstil, Beschreibung und Waffe, dazu Gerät und Bereit-Status. So springt keine
-    ///     gemeinsame Infoanzeige zwischen den Eingaben hin und her, und man sieht auf einen Blick,
-    ///     wer welchen Helden genommen hat. Der rechte Stick scrollt die eigene Karte.
+    ///   • darunter eine eigene Karte JE SPIELER, bewusst knapp: Held mit Rolle, Element, dem Attribut,
+    ///     mit dem sein Schaden wächst, den Namen von Startattacke, Merkmal und Ausweichen, Waffe,
+    ///     Gerät und Bereit-Status. Die Info-Taste (X · F · Num 3) klappt die eigene Karte auf:
+    ///     alle Grundwerte, ausführlicher Kampfstil und Beschreibung. Der rechte Stick scrollt die Karte.
     ///
     /// Jedes Gerät ist ein eigener Kanal (PlayerInputManager):
     ///   • Beitreten:  Start am Gamepad · Leertaste (WASD) · Enter (Pfeiltasten) · Mausklick
@@ -45,6 +45,7 @@ namespace SurvivorGame.UI.Menus
             public int  Cursor; // Index in _ids
             public bool Ready;
             public string Weapon; // legendäre Waffe (null = keine), wählbar per Hoch/Runter, wenn bereit
+            public bool   Details; // Info-Taste: volle Beschreibung statt der kompakten Karte
         }
         private readonly Picker[] _pickers = new Picker[PlayerInputManager.MaxPlayers];
 
@@ -126,6 +127,19 @@ namespace SurvivorGame.UI.Menus
                 else if (padSlot >= 0 && _pickers[padSlot] != null) LeavePlayer(padSlot);
                 else if (JoinedCount == 0) BackToMainMenu();
                 return;
+            }
+
+            // Info-Taste: eigene Karte zwischen kompakt und ausführlich umschalten
+            if (PlayerInputManager.IsInfoEvent(@event))
+            {
+                int infoSlot = input.GetSlotForEvent(@event);
+                if (infoSlot >= 0 && _pickers[infoSlot] != null)
+                {
+                    GetViewport().SetInputAsHandled();
+                    _pickers[infoSlot].Details = !_pickers[infoSlot].Details;
+                    RefreshUi();
+                    return;
+                }
             }
 
             var action = input.ReadMenuAction(@event);
@@ -640,15 +654,27 @@ namespace SurvivorGame.UI.Menus
             role.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.75f));
             names.AddChild(role);
 
-            // Werte kompakt, einheitliche Schrift; das Attribut, mit dem der Schaden wächst, ist hervorgehoben
+            // Das Attribut, mit dem der Schaden wächst – das Wichtigste aus den Werten
             var pool = Abilities.AbilityCatalog.CreatePool(id, p.Weapon);
             StatAttribute? scaling = pool.Count > 0 ? pool[0].ScalingAttribute : null;
-            var stats = new GridContainer { Columns = narrow ? 3 : 6 };
-            stats.AddThemeConstantOverride("h_separation", 4);
-            stats.AddThemeConstantOverride("v_separation", 2);
-            foreach (StatAttribute a in System.Enum.GetValues(typeof(StatAttribute)))
-                stats.AddChild(StatCell(a, data.BaseStats.Get(a), a == scaling));
-            box.AddChild(stats);
+            if (scaling is StatAttribute sa)
+            {
+                var grows = new Label { Text = $"★ Schaden wächst mit {sa.ToGerman()}" };
+                grows.AddThemeFontSizeOverride("font_size", 11);
+                grows.AddThemeColorOverride("font_color", ItemInfo.AttributeColor(sa));
+                names.AddChild(grows);
+            }
+
+            // Ausführlich (Info-Taste): alle Grundwerte
+            if (p.Details)
+            {
+                var stats = new GridContainer { Columns = narrow ? 3 : 6 };
+                stats.AddThemeConstantOverride("h_separation", 4);
+                stats.AddThemeConstantOverride("v_separation", 2);
+                foreach (StatAttribute a in System.Enum.GetValues(typeof(StatAttribute)))
+                    stats.AddChild(StatCell(a, data.BaseStats.Get(a), a == scaling));
+                box.AddChild(stats);
+            }
 
             // Waffe (nur, wenn eine für diesen Charakter geschmiedet ist)
             if (WeaponOptions(id).Count > 1)
@@ -672,15 +698,40 @@ namespace SurvivorGame.UI.Menus
             var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
             text.AddThemeConstantOverride("separation", 6);
             scroll.AddChild(text);
-            var combat = new Label { Text = CombatInfo(id, p.Weapon), AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            var combat = new Label
+            {
+                Text = p.Details ? CombatInfo(id, p.Weapon) : CombatSummary(id, p.Weapon),
+                AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            };
             combat.AddThemeFontSizeOverride("font_size", 11);
             combat.AddThemeColorOverride("font_color", CardText);
             text.AddChild(combat);
-            var desc = new Label { Text = data.Description, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            desc.AddThemeFontSizeOverride("font_size", 11);
-            desc.AddThemeColorOverride("font_color", CardText);
-            text.AddChild(desc);
+            if (p.Details)
+            {
+                var desc = new Label { Text = data.Description, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+                desc.AddThemeFontSizeOverride("font_size", 11);
+                desc.AddThemeColorOverride("font_color", CardText);
+                text.AddChild(desc);
+            }
+
+            // Dezenter Hinweis auf die Info-Taste
+            var hint = new Label { Text = $"[{Input_?.InfoLabel(slot) ?? "X"}] " + (p.Details ? "weniger" : "Details"), HorizontalAlignment = HorizontalAlignment.Right };
+            hint.AddThemeFontSizeOverride("font_size", 10);
+            hint.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.45f));
+            box.AddChild(hint);
             return panel;
+        }
+
+        /// <summary>Kompakte Karte: nur die Namen von Startattacke, Merkmal und Ausweichen.</summary>
+        private static string CombatSummary(string id, string weaponId)
+        {
+            var pool  = Abilities.AbilityCatalog.CreatePool(id, weaponId);
+            var trait = Abilities.CharacterTrait.Create(id);
+            var dodge = Abilities.DodgeMove.StyleOf(id);
+            if (pool.Count == 0) return "";
+            return $"Start: {pool[0].Name}" +
+                   (trait != null ? $"   ·   Merkmal: {trait.Name}" : "") +
+                   $"\nAusweichen: {dodge.Name}";
         }
 
         /// <summary>Einheitliche Schriftfarbe der Kartentexte.</summary>

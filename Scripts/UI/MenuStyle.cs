@@ -8,11 +8,18 @@ namespace SurvivorGame.UI
     /// </summary>
     public static class MenuStyle
     {
-        public static readonly Color Accent     = new("#6FE3F0");
-        public static readonly Color AccentDim  = new("#2E6B73");
-        public static readonly Color TextNormal = new("#CFE8EC");
-        public static readonly Color TitleColor = new("#E6FAFC");
-        public static readonly Color Glass      = new(0.03f, 0.09f, 0.12f, 0.72f);
+        // Alle Grundfarben aus der Spielpalette (Assets/Palette/Survivorgame_Palette.gpl).
+        // Mischfarben durch Transparenz sind erlaubt (wie Leuchten/Modulate).
+        public static readonly Color Accent     = new("#3DE2DD"); // Tuerkis_4
+        public static readonly Color AccentDim  = new("#07697B"); // Tuerkis_1
+        public static readonly Color TextNormal = new("#D6EDEE"); // Wind_4
+        public static readonly Color TitleColor = new("#FCF3D9"); // Neutral_7 (Creme)
+        /// <summary>Hellste Schrift (Hover/Fokus) – Creme statt Reinweiß.</summary>
+        public static readonly Color Bright     = new("#FCF3D9"); // Neutral_7
+        /// <summary>Grundton aller Glasflächen, Panels und Abdunklungen.</summary>
+        public static readonly Color Deep       = new("#161F30"); // Kuehlgrau_1
+        public static readonly Color DeepHover  = new("#2E3E53"); // Kuehlgrau_2
+        public static readonly Color Glass      = new(Deep, 0.78f);
 
         private static Theme _theme;
 
@@ -42,42 +49,42 @@ namespace SurvivorGame.UI
             focus.ShadowColor = new Color(Accent, 0.35f);
             focus.ShadowSize  = 6;
             theme.SetStylebox("normal",   "Button", Box(Glass, new Color(AccentDim, 0.8f), 1, 3));
-            theme.SetStylebox("hover",    "Button", Box(new Color(0.05f, 0.17f, 0.21f, 0.88f), Accent, 1, 6));
-            theme.SetStylebox("pressed",  "Button", Box(new Color(0.08f, 0.25f, 0.30f, 0.95f), Accent, 2, 6));
+            theme.SetStylebox("hover",    "Button", Box(new Color(DeepHover, 0.92f), Accent, 1, 6));
+            theme.SetStylebox("pressed",  "Button", Box(new Color(AccentDim, 0.95f), Accent, 2, 6));
             theme.SetStylebox("focus",    "Button", focus);
-            theme.SetStylebox("disabled", "Button", Box(new Color(0.03f, 0.06f, 0.08f, 0.5f), new Color(AccentDim, 0.4f), 1, 3));
+            theme.SetStylebox("disabled", "Button", Box(new Color(Deep, 0.5f), new Color(AccentDim, 0.4f), 1, 3));
             theme.SetColor("font_color",          "Button", TextNormal);
-            theme.SetColor("font_hover_color",    "Button", Colors.White);
-            theme.SetColor("font_focus_color",    "Button", Colors.White);
+            theme.SetColor("font_hover_color",    "Button", Bright);
+            theme.SetColor("font_focus_color",    "Button", Bright);
             theme.SetColor("font_pressed_color",  "Button", Accent);
             theme.SetColor("font_disabled_color", "Button", new Color(TextNormal, 0.4f));
-            theme.SetColor("font_outline_color",  "Button", new Color("#04090C"));
+            theme.SetColor("font_outline_color",  "Button", Outline);
             theme.SetConstant("outline_size", "Button", 3);
             theme.SetFontSize("font_size", "Button", 18);
 
             // Labels
             theme.SetColor("font_color", "Label", TextNormal);
-            theme.SetColor("font_outline_color", "Label", new Color("#04090C"));
+            theme.SetColor("font_outline_color", "Label", Outline);
             theme.SetConstant("outline_size", "Label", 2);
 
             // Panels (Infofeld, Auswahlleiste)
-            var panel = Box(new Color(0.02f, 0.07f, 0.10f, 0.80f), new Color(AccentDim, 0.9f), 1, 1, 12, 10);
+            var panel = Box(new Color(Deep, 0.80f), new Color(AccentDim, 0.9f), 1, 1, 12, 10);
             panel.SetCornerRadiusAll(6);
             theme.SetStylebox("panel", "Panel", panel);
             theme.SetStylebox("panel", "PanelContainer", panel);
 
             // Textfeld (Seed)
-            theme.SetStylebox("normal", "LineEdit", Box(new Color(0.02f, 0.06f, 0.08f, 0.85f), new Color(AccentDim, 0.9f), 1, 1, 10, 6));
+            theme.SetStylebox("normal", "LineEdit", Box(new Color(Deep, 0.85f), new Color(AccentDim, 0.9f), 1, 1, 10, 6));
             theme.SetStylebox("focus",  "LineEdit", Box(new Color(0, 0, 0, 0), Accent, 2, 2, 10, 6));
-            theme.SetColor("font_color",           "LineEdit", Colors.White);
+            theme.SetColor("font_color",           "LineEdit", Bright);
             theme.SetColor("caret_color",          "LineEdit", Accent);
             theme.SetColor("selection_color",      "LineEdit", new Color(Accent, 0.35f));
             theme.SetColor("font_placeholder_color", "LineEdit", new Color(TextNormal, 0.4f));
 
             // Schieberegler (Lautstärke)
-            var track = Box(new Color(0.02f, 0.06f, 0.08f, 0.9f), new Color(AccentDim, 0.9f), 1, 1, 0, 3);
+            var track = Box(new Color(Deep, 0.9f), new Color(AccentDim, 0.9f), 1, 1, 0, 3);
             var fill  = Box(new Color(Accent, 0.75f), new Color(Accent, 0.9f), 0, 0, 0, 3);
-            var fillFocus = Box(Accent, Colors.White, 0, 0, 0, 3);
+            var fillFocus = Box(Accent, Bright, 0, 0, 0, 3);
             theme.SetStylebox("slider",                 "HSlider", track);
             theme.SetStylebox("grabber_area",           "HSlider", fill);
             theme.SetStylebox("grabber_area_highlight", "HSlider", fillFocus);
@@ -87,7 +94,7 @@ namespace SurvivorGame.UI
             sliderFocus.ShadowSize  = 4;
             theme.SetStylebox("focus", "HSlider", sliderFocus);
             theme.SetIcon("grabber",           "HSlider", Grabber(TextNormal));
-            theme.SetIcon("grabber_highlight", "HSlider", Grabber(Colors.White));
+            theme.SetIcon("grabber_highlight", "HSlider", Grabber(Bright));
 
             // Fortschrittsbalken (HP, XP, Boss): dunkle Glasrinne mit türkisem Rand
             theme.SetStylebox("background", "ProgressBar", BarTrack());
@@ -96,7 +103,7 @@ namespace SurvivorGame.UI
             theme.SetColor("font_outline_color", "ProgressBar", Outline);
 
             // Scrollleisten (Inventar)
-            var scroll     = Box(new Color(0.02f, 0.06f, 0.08f, 0.6f), new Color(AccentDim, 0.6f), 1, 1, 3, 3);
+            var scroll     = Box(new Color(Deep, 0.6f), new Color(AccentDim, 0.6f), 1, 1, 3, 3);
             var grab       = Box(new Color(AccentDim, 0.9f), new Color(AccentDim, 0.9f), 0, 0, 3, 3);
             var grabActive = Box(new Color(Accent, 0.8f), Accent, 0, 0, 3, 3);
             theme.SetStylebox("scroll",              "VScrollBar", scroll);
@@ -105,15 +112,15 @@ namespace SurvivorGame.UI
             theme.SetStylebox("grabber_pressed",     "VScrollBar", grabActive);
 
             // Aufklapplisten (OptionButton im Optionsmenü)
-            theme.SetStylebox("panel", "PopupMenu", Box(new Color(0.02f, 0.07f, 0.10f, 0.97f), Accent, 1, 1, 6, 6));
+            theme.SetStylebox("panel", "PopupMenu", Box(new Color(Deep, 0.97f), Accent, 1, 1, 6, 6));
             theme.SetStylebox("hover", "PopupMenu", Box(new Color(Accent, 0.22f), Accent, 0, 3, 8, 4));
             theme.SetColor("font_color",          "PopupMenu", TextNormal);
-            theme.SetColor("font_hover_color",    "PopupMenu", Colors.White);
+            theme.SetColor("font_hover_color",    "PopupMenu", Bright);
             theme.SetColor("font_disabled_color", "PopupMenu", new Color(TextNormal, 0.4f));
             theme.SetFontSize("font_size",        "PopupMenu", 16);
 
             // Tooltips
-            theme.SetStylebox("panel", "TooltipPanel", Box(new Color(0.02f, 0.07f, 0.10f, 0.95f), Accent, 1, 1, 10, 6));
+            theme.SetStylebox("panel", "TooltipPanel", Box(new Color(Deep, 0.95f), Accent, 1, 1, 10, 6));
             theme.SetColor("font_color", "TooltipLabel", TextNormal);
             theme.SetFontSize("font_size", "TooltipLabel", 13);
 
@@ -124,12 +131,12 @@ namespace SurvivorGame.UI
             return theme;
         }
 
-        public static readonly Color Outline = new("#04090C");
+        public static readonly Color Outline = new("#1B051C"); // Neutral_1 (Umrissfarbe der Palette)
 
         /// <summary>Rinne eines Fortschrittsbalkens.</summary>
         public static StyleBoxFlat BarTrack()
         {
-            var s = Box(new Color(0.02f, 0.06f, 0.08f, 0.85f), new Color(AccentDim, 0.9f), 1, 1, 0, 0);
+            var s = Box(new Color(Deep, 0.85f), new Color(AccentDim, 0.9f), 1, 1, 0, 0);
             s.SetCornerRadiusAll(3);
             return s;
         }
@@ -144,7 +151,7 @@ namespace SurvivorGame.UI
         }
 
         /// <summary>Glasfenster (Inventar, Laden, Level-Up-Karten) mit türkiser Kopfkante.</summary>
-        /// <summary>Hintergrund angelegter Gegenstände in allen Menüs (sattes Waldgrün, Palette 03532F).</summary>
+        /// <summary>Hintergrund angelegter Gegenstände in allen Menüs (sattes Waldgrün, Palette Gras_2 #03532F).</summary>
         public static readonly Color WornBg = new(0.012f, 0.325f, 0.184f, 0.88f);
 
         /// <summary>
@@ -179,7 +186,7 @@ namespace SurvivorGame.UI
         public static StyleBoxFlat WindowBox(Color? accent = null)
         {
             Color a = accent ?? Accent;
-            var s = Box(new Color(0.02f, 0.07f, 0.10f, 0.90f), new Color(a.Lerp(AccentDim, 0.35f), 0.95f), 1, 1, 22, 18);
+            var s = Box(new Color(Deep, 0.90f), new Color(a.Lerp(AccentDim, 0.35f), 0.95f), 1, 1, 22, 18);
             s.BorderWidthTop = 3;   // kräftigere Kopfkante
             s.SetCornerRadiusAll(6);
             s.ShadowColor    = new Color(a, 0.18f);
@@ -190,7 +197,7 @@ namespace SurvivorGame.UI
         /// <summary>Halbtransparente HUD-Box (Spielerfelder) – dezenter als ein Fenster.</summary>
         public static StyleBoxFlat HudBox(Color accent)
         {
-            var s = Box(new Color(0.02f, 0.07f, 0.10f, 0.55f), new Color(AccentDim, 0.6f), 1, 3, 10, 8);
+            var s = Box(new Color(Deep, 0.55f), new Color(AccentDim, 0.6f), 1, 3, 10, 8);
             s.BorderColor = new Color(accent, 0.85f);
             s.BorderWidthTop = s.BorderWidthRight = s.BorderWidthBottom = 0;
             s.SetCornerRadiusAll(4);
@@ -201,8 +208,39 @@ namespace SurvivorGame.UI
         public static void StyleOverlay(Panel backdrop, float alpha = 0.72f)
         {
             backdrop.Theme        = Theme;
-            backdrop.SelfModulate = Colors.White;
-            backdrop.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(0.01f, 0.03f, 0.05f, alpha) });
+            backdrop.SelfModulate = Colors.White; // Filter, keine Farbe
+            backdrop.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(Deep, alpha) });
+        }
+
+        public static readonly Color GoldColor = new("#FFCC44");
+
+        /// <summary>Anzeige des eigenen Golds (rechts im Kopf eines Menüs). Text mit <see cref="GoldText"/> setzen.</summary>
+        public static Label GoldLabel(int fontSize = 18)
+        {
+            var l = new Label
+            {
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            l.AddThemeFontSizeOverride("font_size", fontSize);
+            l.AddThemeColorOverride("font_color", GoldColor);
+            return l;
+        }
+
+        public static string GoldText(int playerIndex) => $"{GameWorld.Instance?.Experience?.GetGold(playerIndex) ?? 0} Gold";
+
+        /// <summary>
+        /// Kopfzeile mit mittigem Titel und Gold rechts: links ein gleich breiter Platzhalter,
+        /// damit der Titel genau in der Mitte bleibt.
+        /// </summary>
+        public static HBoxContainer TitleWithGold(Label title, Label gold)
+        {
+            var head = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            head.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore });
+            title.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+            head.AddChild(title);
+            head.AddChild(gold);
+            return head;
         }
 
         /// <summary>Abschnittsüberschrift (türkis, wie im Fortschrittsmenü).</summary>
@@ -257,7 +295,7 @@ namespace SurvivorGame.UI
             title.AddThemeConstantOverride("shadow_offset_x", 0);
             title.AddThemeConstantOverride("shadow_offset_y", 0);
             title.AddThemeConstantOverride("shadow_outline_size", 10);
-            title.AddThemeColorOverride("font_outline_color", new Color("#06141C"));
+            title.AddThemeColorOverride("font_outline_color", Outline);
             title.AddThemeConstantOverride("outline_size", 6);
         }
 

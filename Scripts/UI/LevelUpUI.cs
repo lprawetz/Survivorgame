@@ -223,7 +223,9 @@ namespace SurvivorGame.UI
             var title = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center };
             MenuStyle.StyleTitle(title, PlayerCount() > 1 ? 20 : 28);
             if (PlayerCount() > 1) title.AddThemeColorOverride("font_color", CoopCamera.GetPlayerColor(v.Player));
-            v.Box.AddChild(title);
+            var gold = MenuStyle.GoldLabel(PlayerCount() > 1 ? 13 : 16);
+            gold.Text = MenuStyle.GoldText(v.Player);
+            v.Box.AddChild(MenuStyle.TitleWithGold(title, gold));
             return title;
         }
 

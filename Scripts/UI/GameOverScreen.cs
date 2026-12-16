@@ -119,7 +119,9 @@ namespace SurvivorGame.UI
 
         private void OnMenu()
         {
-            // Verlassen beendet die Runde endgültig (auch nach einem Sieg) – kein Fortsetzen
+            // Verlassen beendet die Runde endgültig (auch nach einem Sieg) – kein Fortsetzen.
+            // Bruchstücke des Endbosses landen dabei automatisch in der Truhe.
+            GameWorld.Instance?.SecureVictoryLoot();
             GameWorld.Instance?.EndSession();
             PauseController.Reset(this);
             GetTree().ChangeSceneToFile("res://Scenes/UI/MainMenu.tscn");

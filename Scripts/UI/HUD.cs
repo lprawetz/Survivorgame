@@ -7,7 +7,9 @@ namespace SurvivorGame.UI
     /// <summary>
     /// In-Game HUD für 1–4 Spieler (GamesPlan 13.3):
     ///   - Je Spieler ein Feld in einer Bildschirmecke (P1 oben links, P2 oben rechts,
-    ///     P3 unten links, P4 unten rechts) mit HP-Balken in Spielerfarbe, Gold und Set-Status.
+    ///     P3 unten links, P4 unten rechts): schlanke Box mit Name, HP-Balken in Spielerfarbe, Lebenszahlen
+    ///     und Gold; darunter frei stehend die Fähigkeits-Icons (Abklingzeit-Uhr, Stufe) und dünn die
+    ///     Leiste des Charakter-Merkmals (z. B. Seelen bis zum Seelensturm).
     ///   - Oben mittig: gemeinsames Level, XP-Balken, Spielzeit, Endboss-Countdown.
     ///   - Boss-Lebensbalken, sobald der Endboss erscheint.
     ///
@@ -21,11 +23,8 @@ namespace SurvivorGame.UI
             public ProgressBar HpBar;
             public Label       HpLabel;
             public Label       GoldLabel;
-            public Label       SetLabel;
-            public Label       AbilityLabel;
-            public Label       TraitLabel;
             public ProgressBar TraitBar;   // z. B. Seelen bis zum nächsten Sturm
-            public TextureRect[] SlotIcons; // getragene Set-Teile (Kopf, Brust, Hände, Füße)
+            public AbilitySlotIcon[] Slots; // Fähigkeiten mit Abklingzeit-Uhr
         }
 
         private readonly Dictionary<int, PlayerPanel> _panels = new();
@@ -36,6 +35,7 @@ namespace SurvivorGame.UI
         private Label        _bossTimerLabel;
         private Label        _messageLabel;
         private ProgressBar  _bossBar;
+        private Label        _bossHpLabel;
         private EnemySpawner _spawner;
         private float        _elapsedSeconds;
         private float        _messageTime;
@@ -98,12 +98,7 @@ namespace SurvivorGame.UI
             UpdateBossBar();
 
             foreach (var panel in _panels.Values)
-            {
-                UpdateSetLabel(panel);
-                var trait = panel.Player.Abilities?.Trait;
-                panel.TraitLabel.Text = trait?.StatusText ?? "";
-                UpdateTraitBar(panel.TraitBar, trait);
-            }
+                if (IsInstanceValid(panel.Player)) UpdateTraitBar(panel.TraitBar, panel.Player.Abilities?.Trait);
 
             if (_messageTime > 0f)
             {
@@ -156,11 +151,18 @@ namespace SurvivorGame.UI
             _bossBar = new ProgressBar
             {
                 MaxValue          = 1, ShowPercentage = false, Visible = false,
-                CustomMinimumSize = new Vector2(400, 14),
+                CustomMinimumSize = new Vector2(400, 18),
                 MouseFilter       = MouseFilterEnum.Ignore,
             };
             _bossBar.AddThemeStyleboxOverride("fill", FillStyle(new Color("#9E2228")));
             top.AddChild(_bossBar);
+
+            // Lebenspunkte als Zahl mittig im Balken
+            _bossHpLabel = OutlinedLabel("", 12, MenuStyle.TitleColor);
+            _bossHpLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            _bossHpLabel.VerticalAlignment   = VerticalAlignment.Center;
+            _bossHpLabel.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            _bossBar.AddChild(_bossHpLabel);
         }
 
         private void BuildMessage()
@@ -181,8 +183,9 @@ namespace SurvivorGame.UI
             bool  right  = index is 1 or 3;
             bool  bottom = index is 2 or 3;
 
-            // Glasbox in Spielerfarbe; wächst vom Bildschirmrand weg (unten: nach oben)
-            var frame = new PanelContainer
+            // Ecke: Glasbox in Spielerfarbe und darunter frei stehend die Fähigkeiten
+            // (unten liegende Spieler: Fähigkeiten über der Box, alles wächst vom Bildschirmrand weg)
+            var corner = new VBoxContainer
             {
                 AnchorLeft     = right ? 1f : 0f, AnchorRight  = right ? 1f : 0f,
                 AnchorTop      = bottom ? 1f : 0f, AnchorBottom = bottom ? 1f : 0f,
@@ -194,9 +197,11 @@ namespace SurvivorGame.UI
                 GrowVertical   = bottom ? GrowDirection.Begin : GrowDirection.End,
                 MouseFilter    = MouseFilterEnum.Ignore,
             };
-            var frameBox = MenuStyle.HudBox(color);
-            frame.AddThemeStyleboxOverride("panel", frameBox);
-            AddChild(frame);
+            corner.AddThemeConstantOverride("separation", 5);
+            AddChild(corner);
+
+            var frame = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+            frame.AddThemeStyleboxOverride("panel", MenuStyle.HudBox(color));
             var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
             box.AddThemeConstantOverride("separation", 3);
             frame.AddChild(box);
@@ -223,43 +228,36 @@ namespace SurvivorGame.UI
             info.AddChild(hpLabel);
             info.AddChild(goldLabel);
 
-            // Getragene Set-Teile als Icons, daneben Set-Status
-            var setRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-            setRow.AddThemeConstantOverride("separation", 3);
-            box.AddChild(setRow);
-            var slotIcons = new TextureRect[Equipment.EquipmentSetData.SlotCount];
-            for (int i = 0; i < slotIcons.Length; i++)
+            // Fähigkeiten: Icons mit Abklingzeit-Uhr und Stufe; darunter dünn die Leiste des Merkmals
+            var abilities = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+            abilities.AddThemeConstantOverride("separation", 3);
+            var iconRow = new HBoxContainer
             {
-                var slotFrame = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-                var slotBox   = MenuStyle.BarTrack();
-                slotBox.SetContentMarginAll(1);
-                slotFrame.AddThemeStyleboxOverride("panel", slotBox);
-                slotIcons[i] = ItemIcons.Rect(null, 22f);
-                slotFrame.AddChild(slotIcons[i]);
-                setRow.AddChild(slotFrame);
+                MouseFilter = MouseFilterEnum.Ignore,
+                Alignment   = right ? BoxContainer.AlignmentMode.End : BoxContainer.AlignmentMode.Begin,
+            };
+            iconRow.AddThemeConstantOverride("separation", 4);
+            abilities.AddChild(iconRow);
+            var slots = new AbilitySlotIcon[Abilities.AbilityManager.SlotCount];
+            for (int i = 0; i < slots.Length; i++)
+            {
+                slots[i] = new AbilitySlotIcon(34f);
+                iconRow.AddChild(slots[i]);
             }
-            var setLabel = OutlinedLabel("", 11);
-            setLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            setLabel.VerticalAlignment   = VerticalAlignment.Center;
-            setRow.AddChild(setLabel);
-
-            // Fähigkeiten-Plätze (Stufe, Meisterschaft) und Charakter-Merkmal
-            var abilityLabel = OutlinedLabel("", 11);
-            box.AddChild(abilityLabel);
-            var traitLabel = OutlinedLabel("", 11);
-            traitLabel.AddThemeColorOverride("font_color", new Color(1f, 0.9f, 0.7f));
-            box.AddChild(traitLabel);
             var traitBar = new ProgressBar
             {
                 MinValue = 0, MaxValue = 1, Step = 0, ShowPercentage = false, Visible = false,
-                CustomMinimumSize = new Vector2(220, 6), MouseFilter = MouseFilterEnum.Ignore,
+                CustomMinimumSize = new Vector2(3 * 34 + 8, 4), MouseFilter = MouseFilterEnum.Ignore,
+                SizeFlagsHorizontal = right ? SizeFlags.ShrinkEnd : SizeFlags.ShrinkBegin,
             };
-            box.AddChild(traitBar);
+            abilities.AddChild(traitBar);
+
+            if (bottom) { corner.AddChild(abilities); corner.AddChild(frame); }
+            else        { corner.AddChild(frame); corner.AddChild(abilities); }
 
             var panel = new PlayerPanel
             {
-                Player = player, HpBar = bar, HpLabel = hpLabel, GoldLabel = goldLabel, SetLabel = setLabel,
-                AbilityLabel = abilityLabel, TraitLabel = traitLabel, TraitBar = traitBar, SlotIcons = slotIcons,
+                Player = player, HpBar = bar, HpLabel = hpLabel, GoldLabel = goldLabel, TraitBar = traitBar, Slots = slots,
             };
             _panels[index] = panel;
 
@@ -268,8 +266,8 @@ namespace SurvivorGame.UI
             player.PlayerDied    += () => panel.HpLabel.Text = "Geist – Mitspieler kann wiederbeleben";
             player.PlayerRevived += () => OnHpChanged(panel, player.CurrentHp, player.MaxHp);
             OnHpChanged(panel, player.CurrentHp, player.MaxHp);
-            if (player.Abilities != null) player.Abilities.AbilitiesChanged += () => UpdateAbilityLabel(panel);
-            UpdateAbilityLabel(panel);
+            if (player.Abilities != null) player.Abilities.AbilitiesChanged += () => UpdateAbilitySlots(panel);
+            UpdateAbilitySlots(panel);
         }
 
         // ─── Updates ──────────────────────────────────────────────────────
@@ -296,48 +294,20 @@ namespace SurvivorGame.UI
             _xpBar.Value    = current;
         }
 
-        private static void UpdateAbilityLabel(PlayerPanel panel)
+        private static void UpdateAbilitySlots(PlayerPanel panel)
         {
             var mgr = panel.Player.Abilities;
-            if (mgr == null) { panel.AbilityLabel.Text = ""; return; }
-            var lines = new List<string>();
-            for (int i = 0; i < Abilities.AbilityManager.SlotCount; i++)
-            {
-                var a = mgr.Slots[i];
-                if (a == null) lines.Add($"{i + 1}  —");
-                else if (a.Mastery > 0) lines.Add($"{i + 1}  {a.Name} ★ {a.MasteryName}  [{a.ScalingShort}]");
-                else lines.Add($"{i + 1}  {a.Name}  St. {a.Level}  [{a.ScalingShort}]");
-            }
-            panel.AbilityLabel.Text = string.Join("\n", lines);
-        }
-
-        private static void UpdateSetLabel(PlayerPanel panel)
-        {
-            var sm = panel.Player.SetManager;
-            if (sm == null || !IsInstanceValid(panel.Player)) return;
-            for (int i = 0; i < panel.SlotIcons.Length; i++)
-            {
-                var slot = (Equipment.EquipmentSlot)i;
-                panel.SlotIcons[i].Texture = sm.WornPieces.TryGetValue(slot, out var setId)
-                    ? ItemIcons.ForPiece(setId, slot) : null;
-            }
-            Color labelColor = MenuStyle.TextNormal;
-            if (sm.HasActiveSet)
-            {
-                bool ready = sm.CooldownLeft <= 0f;
-                panel.SetLabel.Text = ready ? $"{sm.ActiveSetName}: BEREIT" : $"{sm.ActiveSetName}: {sm.CooldownLeft:0}s";
-                labelColor = ready ? sm.ActiveSet.Color : new Color(MenuStyle.TextNormal, 0.7f);
-            }
-            else
-                panel.SetLabel.Text = sm.WornPieces.Count > 0 ? $"Ausrüstung {sm.WornPieces.Count}/4" : "";
-            panel.SetLabel.AddThemeColorOverride("font_color", labelColor);
+            for (int i = 0; i < panel.Slots.Length; i++)
+                panel.Slots[i].Ability = mgr?.Slots[i];
         }
 
         private void UpdateBossBar()
         {
             var boss = GetTree().GetFirstNodeInGroup("boss") as EnemyBase;
             _bossBar.Visible = boss != null && IsInstanceValid(boss);
-            if (_bossBar.Visible) _bossBar.Value = boss.HpRatio;
+            if (!_bossBar.Visible) return;
+            _bossBar.Value = boss.HpRatio;
+            _bossHpLabel.Text = $"{Mathf.CeilToInt(Mathf.Max(0f, boss.Health))} / {Mathf.CeilToInt(boss.MaxHp)}";
         }
 
         // ─── Hilfen ───────────────────────────────────────────────────────
