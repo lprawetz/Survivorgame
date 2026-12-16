@@ -80,6 +80,23 @@ namespace SurvivorGame.Poi
 
             ScanCells(map, players, CacheCellTiles * map.TileSizePx, _caches, TryCache);
             ScanCells(map, players, TowerCellTiles * map.TileSizePx, _towers, TryTower);
+            RecordTowers(map);
+        }
+
+        /// <summary>
+        /// Türme, deren Platz auf der Karte aufgedeckt ist, kommen in den WorldAtlas – so erscheinen
+        /// sie auch auf dem Kartenbildschirm (nach einem Sieg dauerhaft, wie alles Entdeckte).
+        /// </summary>
+        private void RecordTowers(MapGenerator map)
+        {
+            var world = GameWorld.Instance;
+            if (world?.Fog == null || world.Atlas == null) return;
+            foreach (var (cell, tower) in _towers)
+            {
+                if (tower == null || !IsInstanceValid(tower) || world.Atlas.FindTower(cell) != null) continue;
+                if (world.Fog.IsRevealed(map.WorldToTile(tower.GlobalPosition)))
+                    world.Atlas.AddTower(cell, tower.GlobalPosition, Watchtower.KindName(tower.Kind));
+            }
         }
 
         private delegate T Factory<T>(MapGenerator map, Vector2I cell, float cellPx) where T : Node2D;
@@ -556,10 +573,23 @@ namespace SurvivorGame.Poi
             _                        => 72,
         };
 
+        private bool _art;   // Sprite der neuen Weltgrafik statt der gezeichneten Form
+
         public override void _Ready()
         {
             base._Ready();
             AddToGroup("watchtower");
+            string sprite = Kind switch
+            {
+                TowerKind.Leuchtturm     => "Tower_Light",
+                TowerKind.Aussichtspunkt => "Tower_Lookout",
+                _                        => "Tower_Watch",
+            };
+            if (World.PlaceArt.Get(sprite) is { } def)
+            {
+                World.PlaceArt.Attach(this, def, Vector2.Zero);
+                _art = true;
+            }
         }
 
         public bool IsUsed => Used;
@@ -605,12 +635,46 @@ namespace SurvivorGame.Poi
 
         public override void _Draw()
         {
+            if (_art) { DrawArtOverlay(); return; }
             DrawColoredPolygon(Rect(-30, -8, 60, 16, 0), new Color(0.04f, 0.03f, 0.06f, 0.35f)); // Bodenschatten
             switch (Kind)
             {
                 case TowerKind.Leuchtturm:     DrawLighthouse(); break;
                 case TowerKind.Aussichtspunkt: DrawLookout();    break;
                 default:                       DrawTower();      break;
+            }
+        }
+
+        /// <summary>Über dem Sprite: Licht des Leuchtturms bzw. Wimpel am Aussichtspunkt.</summary>
+        private void DrawArtOverlay()
+        {
+            switch (Kind)
+            {
+                case TowerKind.Leuchtturm:
+                {
+                    if (!Used) return;
+                    Vector2 lamp = new(0, -179);
+                    DrawRect(new Rect2(-8, -186, 16, 16), new Color(Lamp, 0.85f));
+                    DrawRect(new Rect2(-5, -184, 6, 10), LampHi);
+                    DrawCircle(lamp, 22f, new Color(LampHi, 0.15f));
+                    float a = _time * 1.4f;
+                    for (int side = 0; side < 2; side++)
+                    {
+                        Vector2 d = Vector2.FromAngle(a + side * Mathf.Pi), n = new(-d.Y, d.X);
+                        DrawColoredPolygon(new[] { lamp, lamp + d * 260f + n * 40f, lamp + d * 260f - n * 40f }, new Color(LampHi, 0.12f));
+                    }
+                    break;
+                }
+                case TowerKind.Aussichtspunkt:
+                {
+                    DrawLine(new Vector2(18, -52), new Vector2(18, -112), Outline, 4f);
+                    DrawLine(new Vector2(18, -52), new Vector2(18, -112), Wood2, 2f);
+                    float wave = Mathf.Sin(_time * 3f) * 2f;
+                    var flag = new[] { new Vector2(19, -112), new Vector2(40, -106 + wave), new Vector2(19, -98) };
+                    DrawColoredPolygon(new[] { flag[0] + new Vector2(0, -1), flag[1] + new Vector2(2, 0), flag[2] + new Vector2(0, 1) }, Outline);
+                    DrawColoredPolygon(flag, Used ? Lamp : Flag);
+                    break;
+                }
             }
         }
 

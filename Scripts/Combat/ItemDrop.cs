@@ -28,13 +28,15 @@ namespace SurvivorGame.Combat
 
         public bool  IsFlying => _flyTo != null;
         public float Age      => _age;
-        private bool Expires  => Item.Def.Rarity is ItemRarity.Normal or ItemRarity.Magic;
+        /// <summary>Von einem Spieler fallen gelassen: bleibt liegen, bis jemand ihn aufhebt.</summary>
+        public bool PlayerDropped { get; private set; }
+        private bool Expires  => !PlayerDropped && Item.Rarity is ItemRarity.Normal or ItemRarity.Magic;
 
         /// <summary>Lässt einen Gegenstand an <paramref name="position"/> fallen.</summary>
-        public static void Drop(Node caller, Vector2 position, ItemInstance item, float hop = 1f)
+        public static void Drop(Node caller, Vector2 position, ItemInstance item, float hop = 1f, bool playerDropped = false)
         {
             if (item?.Def == null || caller == null || !GodotObject.IsInstanceValid(caller)) return;
-            var drop = new ItemDrop { Item = item, GlobalPosition = position };
+            var drop = new ItemDrop { Item = item, GlobalPosition = position, PlayerDropped = playerDropped };
             drop._velocity = Vector2.FromAngle((float)GD.RandRange(0, Mathf.Tau)) * (float)GD.RandRange(70, 120) * hop;
             Callable.From(() =>
             {
@@ -94,7 +96,7 @@ namespace SurvivorGame.Combat
         {
             Color c = Item.RarityColor;
             float pulse = 0.5f + 0.5f * Mathf.Sin(_age * 3.5f);
-            var rarity = Item.Def.Rarity;
+            var rarity = Item.Rarity;
 
             // Lichtschein nach oben ab „Selten“ (Legendär/Set kräftiger)
             if (rarity >= ItemRarity.Rare && _flyTo == null)
@@ -242,7 +244,7 @@ namespace SurvivorGame.Combat
         {
             drops.Sort((a, b) =>
             {
-                int r = a.Item.Def.Rarity.CompareTo(b.Item.Def.Rarity);
+                int r = a.Item.Rarity.CompareTo(b.Item.Rarity);
                 return r != 0 ? r : b.Age.CompareTo(a.Age);
             });
             for (int i = 0; i < drops.Count - MaxDrops; i++) drops[i].QueueFree();

@@ -84,6 +84,10 @@ namespace SurvivorGame.Combat
             YSortEnabled = true;
 
             _shadows = new Node2D { Name = "Shadows", ZIndex = -7, ZAsRelative = false };
+            // Frische Bildschirmkopie für den Schatten-Shader: Die automatische Kopie entsteht schon beim
+            // ersten Weltgrafik-Schatten (Ebene −8), also bevor der Boden hier gezeichnet ist – ohne diese
+            // Kopie lesen die Schatten veralteten Boden (dunkle Rechtecke, fremde Streifen).
+            _shadows.AddChild(new BackBufferCopy { CopyMode = BackBufferCopy.CopyModeEnum.Viewport });
             AddChild(_shadows);
             _solid = new StaticBody2D { Name = "Solid", CollisionLayer = WorldArt.WorldArtLayer.SolidLayer, CollisionMask = 0 };
             AddChild(_solid);

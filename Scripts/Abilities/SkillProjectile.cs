@@ -173,56 +173,69 @@ namespace SurvivorGame.Abilities
             if (keep != null) _hits[keep.GetInstanceId()] = Age;
         }
 
+        private static readonly Color Silhouette = new(0.106f, 0.02f, 0.11f, 0.8f); // Neutral_1, Umriss
+
         public override void _Draw()
         {
             float rot = SpinVisual ? Age * 12f : Direction.Angle();
             float t = Mathf.Clamp(Age / FormTime, 0f, 1f);
             float grow = 0.35f + 0.65f * (1f - (1f - t) * (1f - t)); // Form wächst aus dem gesammelten Element heran
-            DrawSetTransform(Vector2.Zero, rot, Vector2.One * grow);
             float r = Radius;
-            Color light = Color.Lerp(Colors.White, 0.55f);
+            // Lesbarkeit: erst eine dunkle, etwas größere Silhouette (Umriss), dann die Form selbst
+            float outline = 1f + 2.2f / Mathf.Max(3f, r);
+            DrawSetTransform(Vector2.Zero, rot, Vector2.One * grow * outline);
+            DrawShape(r, Silhouette, Silhouette, true);
+            DrawSetTransform(Vector2.Zero, rot, Vector2.One * grow);
+            DrawShape(r, Color, Color.Lerp(Colors.White, 0.55f), false);
+            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        }
 
+        /// <summary>Die Form des Geschosses; als Silhouette ohne Leuchthof und einfarbig.</summary>
+        private void DrawShape(float r, Color col, Color light, bool silhouette)
+        {
+            Color bone = silhouette ? col : new Color(0.92f, 0.9f, 0.82f);
             switch (Shape)
             {
                 case ProjectileShape.Orb:
-                    DrawCircle(Vector2.Zero, r * 1.4f, new Color(Color, 0.25f));
-                    DrawCircle(Vector2.Zero, r, Color);
+                    if (!silhouette) DrawCircle(Vector2.Zero, r * 1.4f, new Color(col, 0.25f));
+                    DrawCircle(Vector2.Zero, r, col);
                     DrawCircle(Vector2.Zero, r * 0.45f, light);
                     break;
                 case ProjectileShape.Flame:
-                    DrawCircle(Vector2.Zero, r * 1.5f, new Color(Color, 0.25f));
-                    DrawColoredPolygon(new[] { new Vector2(r * 1.4f, 0), new Vector2(-r, r * 0.9f), new Vector2(-r * 0.4f, 0), new Vector2(-r, -r * 0.9f) }, Color);
+                    if (!silhouette) DrawCircle(Vector2.Zero, r * 1.5f, new Color(col, 0.25f));
+                    DrawColoredPolygon(new[] { new Vector2(r * 1.4f, 0), new Vector2(-r, r * 0.9f), new Vector2(-r * 0.4f, 0), new Vector2(-r, -r * 0.9f) }, col);
                     DrawCircle(new Vector2(r * 0.3f, 0), r * 0.45f, light);
                     break;
                 case ProjectileShape.Blade:
-                    DrawArc(Vector2.Zero, r, -1.2f, 1.2f, 12, Color, r * 0.45f);
+                    DrawArc(Vector2.Zero, r, -1.2f, 1.2f, 12, col, r * 0.45f);
                     DrawArc(Vector2.Zero, r * 0.8f, -0.9f, 0.9f, 10, light, 2f);
                     break;
                 case ProjectileShape.Arrow:
-                    DrawLine(new Vector2(-r * 1.8f, 0), new Vector2(r, 0), Color, 2.5f);
+                    DrawLine(new Vector2(-r * 1.8f, 0), new Vector2(r, 0), col, 2.5f);
                     DrawColoredPolygon(new[] { new Vector2(r * 1.6f, 0), new Vector2(r * 0.6f, r * 0.6f), new Vector2(r * 0.6f, -r * 0.6f) }, light);
                     break;
                 case ProjectileShape.Rock:
-                    DrawCircle(Vector2.Zero, r, Color.Darkened(0.2f));
-                    DrawCircle(new Vector2(-r * 0.25f, -r * 0.25f), r * 0.7f, Color);
-                    DrawArc(Vector2.Zero, r, 0f, Mathf.Tau, 16, Color.Darkened(0.5f), 2f);
+                    DrawCircle(Vector2.Zero, r, silhouette ? col : col.Darkened(0.2f));
+                    DrawCircle(new Vector2(-r * 0.25f, -r * 0.25f), r * 0.7f, col);
+                    DrawArc(Vector2.Zero, r, 0f, Mathf.Tau, 16, silhouette ? col : col.Darkened(0.5f), 2f);
                     break;
                 case ProjectileShape.Feather:
-                    DrawColoredPolygon(new[] { new Vector2(r * 1.6f, 0), new Vector2(0, r * 0.55f), new Vector2(-r * 1.4f, 0), new Vector2(0, -r * 0.55f) }, Color);
+                    DrawColoredPolygon(new[] { new Vector2(r * 1.6f, 0), new Vector2(0, r * 0.55f), new Vector2(-r * 1.4f, 0), new Vector2(0, -r * 0.55f) }, col);
                     DrawLine(new Vector2(-r * 1.4f, 0), new Vector2(r * 1.6f, 0), light, 1.5f);
                     break;
                 case ProjectileShape.Paper:
-                    DrawColoredPolygon(new[] { new Vector2(r, 0), new Vector2(0, r * 0.7f), new Vector2(-r, r * 0.3f), new Vector2(-r * 0.6f, 0), new Vector2(-r, -r * 0.3f), new Vector2(0, -r * 0.7f) }, new Color(0.08f, 0.1f, 0.12f, 0.85f));
-                    DrawPolyline(new[] { new Vector2(r, 0), new Vector2(0, r * 0.7f), new Vector2(-r, r * 0.3f), new Vector2(-r * 0.6f, 0), new Vector2(-r, -r * 0.3f), new Vector2(0, -r * 0.7f), new Vector2(r, 0) }, Color, 1.5f);
+                    var paper = new[] { new Vector2(r, 0), new Vector2(0, r * 0.7f), new Vector2(-r, r * 0.3f), new Vector2(-r * 0.6f, 0), new Vector2(-r, -r * 0.3f), new Vector2(0, -r * 0.7f) };
+                    if (silhouette) { DrawColoredPolygon(paper, col); break; }
+                    DrawColoredPolygon(paper, new Color(0.08f, 0.1f, 0.12f, 0.85f));
+                    DrawPolyline(new[] { paper[0], paper[1], paper[2], paper[3], paper[4], paper[5], paper[0] }, col, 1.5f);
                     break;
                 case ProjectileShape.Bone:
-                    DrawLine(new Vector2(-r * 1.6f, 0), new Vector2(r * 1.6f, 0), new Color(0.92f, 0.9f, 0.82f), r * 0.5f);
-                    DrawCircle(new Vector2(r * 1.6f, 0), r * 0.4f, new Color(0.92f, 0.9f, 0.82f));
-                    DrawCircle(new Vector2(-r * 1.6f, 0), r * 0.4f, new Color(0.92f, 0.9f, 0.82f));
-                    DrawCircle(Vector2.Zero, r * 0.35f, new Color(Color, 0.8f));
+                    DrawLine(new Vector2(-r * 1.6f, 0), new Vector2(r * 1.6f, 0), bone, r * 0.5f);
+                    DrawCircle(new Vector2(r * 1.6f, 0), r * 0.4f, bone);
+                    DrawCircle(new Vector2(-r * 1.6f, 0), r * 0.4f, bone);
+                    DrawCircle(Vector2.Zero, r * 0.35f, silhouette ? col : new Color(col, 0.8f));
                     break;
             }
-            DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         }
     }
 }

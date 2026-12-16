@@ -110,6 +110,10 @@ namespace SurvivorGame.Villages
             if (!_hasArt) AddChild(new VillageSmoke { Position = new Vector2(-150, -150), ZAsRelative = false, ZIndex = 30 });
 
             _shadows = new Node2D { Name = "Shadows", ZIndex = -7, ZAsRelative = false };
+            // Frische Bildschirmkopie für den Schatten-Shader: Die automatische Kopie entsteht schon beim
+            // ersten Weltgrafik-Schatten (Ebene −8), also bevor der Boden hier gezeichnet ist – ohne diese
+            // Kopie lesen die Schatten veralteten Boden (dunkle Rechtecke, fremde Streifen).
+            _shadows.AddChild(new BackBufferCopy { CopyMode = BackBufferCopy.CopyModeEnum.Viewport });
             AddChild(_shadows);
             if (_hasArt) AddChild(VillageArt.BuildGround(_layout, Site));
 
@@ -192,6 +196,7 @@ namespace SurvivorGame.Villages
                 });
 
                 var def = VillageArt.Get(h.Def);
+                if (h.Kind == VillageBuilding.Kind.Schrein && _hasArt) def = World.PlaceArt.GetAlways("Shrine");
                 if (h.Kind is VillageBuilding.Kind kind)
                 {
                     var b = new VillageBuilding

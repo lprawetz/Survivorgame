@@ -198,6 +198,24 @@ namespace SurvivorGame.Progression
             }
             for (int i = 0; i < ring.Count; i++) Link(ring[i], ring[(i + 1) % ring.Count]);
 
+            // ── Ausweich-Kette (Leichtfuß → Nachhall): hängt unten am Ring, zwischen den unteren Ästen ──
+            {
+                TreePoint prev = null; float bestD = float.MaxValue;
+                Vector2 down = Polar(RingRadius, Mathf.Pi / 2f);
+                foreach (var n in ring) { float d = n.Position.DistanceSquaredTo(down); if (d < bestD) { bestD = d; prev = n; } }
+                float r = RingRadius + 70f;
+                foreach (var grp in new[] { tree.Find("st_leichtfuss"), tree.Find("st_nachhall") })
+                {
+                    if (grp == null || prev == null) continue;
+                    for (int i = 1; i <= grp.MaxRank; i++, r += 58f)
+                    {
+                        var n = g.Add(grp, i, 0, Polar(r, Mathf.Pi / 2f));
+                        Link(prev, n);
+                        prev = n;
+                    }
+                }
+            }
+
             // Ringpunkt in Richtung jedes Astes = Eingang
             TreePoint Entry(int branch)
             {
@@ -208,6 +226,7 @@ namespace SurvivorGame.Progression
             }
 
             // ── Drei Äste ──
+            var extra = new List<(TreePoint, TreePoint)>();   // Querwege je Element, gesetzt nach der Verformung
             var tier2Left  = new TreePoint[4];
             var tier2Right = new TreePoint[4];
             for (int b = 1; b <= 3; b++)
@@ -221,7 +240,8 @@ namespace SurvivorGame.Progression
                 var entry = Entry(b);
                 Link(g.Start, entry);
 
-                const float Spread1 = 0.23f, Spread2 = 0.33f;   // Winkelversatz der Seitenketten
+                var arch = ArchFor(tree.CharacterId);
+                float Spread1 = arch.Spread1, Spread2 = arch.Spread2;   // Winkelversatz der Seitenketten
                 var c1L = t1.Count > 0 ? g.Chain(t1[0], b, a - Spread1, 330f, 58f) : null;
                 var c1R = t1.Count > 1 ? g.Chain(t1[1], b, a + Spread1, 330f, 58f) : null;
                 if (c1L != null) Link(entry, c1L[0]);
@@ -242,11 +262,33 @@ namespace SurvivorGame.Progression
                     Link(c2R?[^1], c3[0]);
                 }
 
+                TreePoint k = null;
                 if (ks != null)
                 {
-                    float r = c3 != null ? c3[^1].Position.Length() + 160f : 1100f;
-                    var k = g.Add(ks, 1, b, Polar(r, a));
+                    float r = c3 != null ? c3[^1].Position.Length() + arch.KeystoneGap : 1100f;
+                    k = g.Add(ks, 1, b, Polar(r, a + arch.KeystoneTurn));
                     Link(c3?[^1] ?? c2L?[^1], k);
+                }
+
+                // Eigene Querwege je Element (laufen neben den Ketten, kreuzen keine Linie)
+                switch (arch.Extra)
+                {
+                    case ArchExtra.Tongues:   // Feuer: drei Flammenzungen laufen im Glutkern zusammen
+                        if (c3 != null) { extra.Add((c2L?[^1], c3[^1])); extra.Add((c2R?[^1], c3[^1])); }
+                        break;
+                    case ArchExtra.Ladder:    // Erde: Sprossen zwischen den Seitenketten
+                        if (c1L != null && c1R != null) extra.Add((c1L[0], c1R[0]));
+                        if (c2L != null && c2R != null) extra.Add((c2L[c2L.Count / 2], c2R[c2R.Count / 2]));
+                        break;
+                    case ArchExtra.Eddy:      // Wasser: die linke Kette strömt an der Stufe 3 vorbei bis zu ihrem Ende
+                        if (c3 != null) extra.Add((c2L?[^1], c3[^1]));
+                        break;
+                    case ArchExtra.Gust:      // Wind: Böe von der rechten Kette direkt zum Schlussstein
+                        if (k != null) extra.Add((c2R?[^1], k));
+                        break;
+                    case ArchExtra.Roots:     // Tod: Schlussstein hängt an zwei Wurzeln
+                        if (k != null) extra.Add((c2L?[^1], k));
+                        break;
                 }
             }
 
@@ -274,7 +316,101 @@ namespace SurvivorGame.Progression
                 Link(prev, to);
             }
 
+            // ── Netzform je Charakter: alle Punkte werden gemeinsam verformt (Ids und Verbindungen bleiben) ──
+            foreach (var n in g.Nodes) n.Position = g.Warp(n.Position);
+
+            // Querwege nur, wenn sie in der fertigen Form keine Verbindung kreuzen
+            foreach (var (a, b) in extra)
+                if (a != null && b != null && !CrossesAny(g, a.Position, b.Position)) Link(a, b);
             return g;
         }
+
+        // ─── Astarchitektur je Element ───────────────────────────────────
+
+        private static bool CrossesAny(SkillGraph g, Vector2 a, Vector2 b)
+        {
+            foreach (var n in g.Nodes)
+                foreach (var m in n.Links)
+                {
+                    Vector2 c = n.Position, d = m.Position;
+                    if (c == a || c == b || d == a || d == b) continue;
+                    if (Geometry2D.SegmentIntersectsSegment(a, b, c, d).VariantType != Variant.Type.Nil) return true;
+                }
+            return false;
+        }
+
+        private enum ArchExtra { None, Tongues, Ladder, Eddy, Gust, Roots }
+
+        private readonly record struct Arch(float Spread1, float Spread2, float KeystoneGap, float KeystoneTurn, ArchExtra Extra);
+
+        /// <summary>
+        /// Wie die Äste gebaut sind: Fächerung der Seitenketten, Abstand und Seitenversatz des Schlusssteins,
+        /// zusätzliche Querwege. Die Punkte und Ids bleiben gleich – Spielstände passen weiter.
+        ///   Feuer – weit auflodernd, Schlussstein ganz außen, drei Wege in die Spitze
+        ///   Erde  – parallele Wände mit Sprossen, Schlussstein dicht am Ast
+        ///   Wasser – Schlussstein zur Seite getrieben, Strudel zurück in den Ast
+        ///   Wind  – Schlussstein im Drehsinn versetzt, Böe als Abkürzung
+        ///   Tod   – enge Äste, Schlussstein hängt seitlich an zwei Wurzeln
+        /// </summary>
+        private static Arch ArchFor(string characterId) => characterId switch
+        {
+            "Esmeralda" => new Arch(0.18f, 0.40f, 240f,  0f,    ArchExtra.Tongues),
+            "Rusk"      => new Arch(0.27f, 0.27f, 110f,  0f,    ArchExtra.Ladder),
+            "Thalira"   => new Arch(0.23f, 0.33f, 170f,  0.26f, ArchExtra.Eddy),
+            "Vehyr"     => new Arch(0.21f, 0.36f, 180f,  0.34f, ArchExtra.Gust),
+            "Morvaine"  => new Arch(0.20f, 0.30f, 130f, -0.24f, ArchExtra.Roots),
+            _           => new Arch(0.23f, 0.33f, 160f,  0f,    ArchExtra.None),
+        };
+
+        // ─── Netzform je Charakter ───────────────────────────────────────
+
+        /// <summary>
+        /// Verformt eine Position des Grundnetzes in die Form des Charakters (stetig, die Reihenfolge
+        /// der Punkte nach außen bleibt erhalten, es entstehen also keine Überschneidungen):
+        ///   Esmeralda – Flamme: Äste züngeln, der obere Ast lodert lang nach oben
+        ///   Rusk      – Fels: kantiges Quadrat auf einem groben Raster
+        ///   Thalira   – Welle: Äste schlängeln sich wie Strömungen
+        ///   Vehyr     – Wirbel: das ganze Netz dreht sich nach außen zur Spirale
+        ///   Morvaine  – Grab: Äste hängen nach unten wie Wurzeln, der Stamm sinkt ab
+        /// Auch für Zierringe und Astnamen in der Ansicht genutzt.
+        /// </summary>
+        public Vector2 Warp(Vector2 p)
+        {
+            float r = p.Length();
+            if (r < 1f) return p;
+            float a = p.Angle();
+            switch (CharacterId)
+            {
+                case "Esmeralda":
+                {
+                    a += 0.16f * Mathf.Sin(r / 140f + a * 2f);
+                    var q = Polar(r, a);
+                    if (q.Y < 0f) q.Y *= 1f + 0.18f * Mathf.Min(1f, r / 900f); // nach oben gestreckt
+                    return q;
+                }
+                case "Rusk":
+                {
+                    Vector2 d = Vector2.FromAngle(a);
+                    float sq = r / Mathf.Max(Mathf.Abs(d.X), Mathf.Abs(d.Y)) * 0.86f;
+                    Vector2 q = d * Mathf.Lerp(r, sq, Mathf.Min(1f, r / 400f));
+                    return (q / 24f).Round() * 24f;                                // grobes Raster
+                }
+                case "Thalira":
+                    return Polar(r, a + 0.2f * Mathf.Sin(r / 95f));
+                case "Vehyr":
+                    return Polar(r, a + r / 1000f);
+                case "Morvaine":
+                {
+                    var q = Polar(r, a + Mathf.Pi);                                // Äste nach unten
+                    q.Y += r * 0.07f;
+                    return q;
+                }
+                default:
+                    return p;
+            }
+        }
+
+        /// <summary>Lage des Astnamens im Hintergrund (folgt der Netzform).</summary>
+        public Vector2 BranchLabelPosition(int branch) => Warp(Polar(1420f, BranchAngle(branch)));
     }
 }

@@ -11,6 +11,7 @@ namespace SurvivorGame.Progression
     public static class SkillTreeHooks
     {
         public const float SturmschneideChance = 0.25f;
+        public const float NachhallTime = 2f;
 
         /// <summary>Vor dem Verrechnen eines Fähigkeitstreffers (damage = endgültiger Schaden).</summary>
         public static void OnAbilityHit(Ability ability, Player owner, EnemyBase e, float damage, bool crit)
@@ -43,6 +44,8 @@ namespace SurvivorGame.Progression
             if (owner == null) return 0f;
             float bonus = 0f;
             if (owner.Shield > 0f && owner.Tree.Has("ks:kristallherz")) bonus += 0.25f;
+            // Stamm – Nachhall: kurz nach dem Ausweichen mehr Schaden
+            if (owner.Dodge != null && owner.Dodge.SinceDodge < NachhallTime) bonus += owner.Tree.Get("g:dodge_dmg");
             return bonus;
         }
     }

@@ -33,7 +33,7 @@ Priorität: **1** = gleich als Nächstes, **2** = bald, **3** = später/Feinschl
 | Wiederbelebung im Coop | 2 | aufsteigender Schimmer |
 | Niedrige Lebenspunkte | 2 | leiser Herzschlag, keine Dauer-Sirene |
 | Heiltrank trinken | 2 | Gluckern + heller Ton |
-| Ausweichen / Sprint | 3 | kurzes Wischen |
+| Ausweichen / Sprint | 3 | ✅ dodge, dodge_fire, dodge_earth (+ _rise), dodge_water, dodge_wind, dodge_shadow – je Charakter eigenes Wischen |
 
 ## Aufsammeln & Fortschritt
 

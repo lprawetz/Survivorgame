@@ -21,6 +21,11 @@ namespace SurvivorGame.Abilities
         public float      Size        = 1f;
         public Color      Color       = new(0.9f, 0.88f, 0.8f);
         public MinionLook Look        = MinionLook.Skeleton;
+        /// <summary>&gt; 0: Gegner in diesem Umkreis greifen den Diener an statt die Spieler (Köder, siehe SkillDecoy).</summary>
+        public float      LureRadius  = 0f;
+
+        /// <summary>Diener, die gerade Gegner auf sich ziehen.</summary>
+        public static readonly System.Collections.Generic.List<SkillMinion> Lures = new();
 
         /// <summary>Wird bei jedem Schlag aufgerufen (Schaden verrechnet die Fähigkeit).</summary>
         public Action<SkillMinion, EnemyBase> OnStrike;
@@ -30,7 +35,13 @@ namespace SurvivorGame.Abilities
         private EnemyBase _target;
         private float     _swing;
 
-        public override void _Ready() => ZIndex = 2;
+        public override void _Ready()
+        {
+            ZIndex = 2;
+            if (LureRadius > 0f) Lures.Add(this);
+        }
+
+        public override void _ExitTree() => Lures.Remove(this);
 
         public override void _PhysicsProcess(double delta)
         {

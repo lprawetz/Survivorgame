@@ -63,9 +63,9 @@ namespace SurvivorGame
 
         // Erzwungene Grabinseln (falls in Reichweite kein natürliches Grab der Helden liegt)
         private readonly List<Vector2I> _forcedTombs = new();
-        public const int ForcedTombCore   = 3; // Grab der Helden
-        public const int ForcedTombIsland = 6; // Inselrand
-        public const int ForcedTombLake   = 9; // umgebender See
+        public const int ForcedTombCore   = 10; // Grab der Helden (Friedhof ~1400×1000 px)
+        public const int ForcedTombIsland = 15; // Inselrand
+        public const int ForcedTombLake   = 19; // umgebender See
 
         private readonly Dictionary<Vector2I, BiomeType> _rawCache   = new();
         private readonly Dictionary<Vector2I, BiomeType> _cleanCache = new();

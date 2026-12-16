@@ -70,6 +70,17 @@ namespace SurvivorGame
         /// <summary>Zusätzliche Bewegung von außen (Gummiband der Coop-Kamera), in px/s.</summary>
         public Vector2 ExternalPull { get; set; }
 
+        // Verlangsamung durch Gegner (z. B. Frost Legendärer Gegner): stärkste zählt, läuft ab
+        private float _slowFactor = 1f, _slowTime;
+        private float SlowFactor => _slowTime > 0f ? _slowFactor : 1f;
+
+        /// <summary>Verlangsamt den Spieler (factor 0.6 = 60 % Tempo) für duration Sekunden.</summary>
+        public void ApplySlow(float factor, float duration)
+        {
+            if (_slowTime <= 0f || factor < _slowFactor) _slowFactor = Mathf.Clamp(factor, 0.2f, 1f);
+            _slowTime = Mathf.Max(_slowTime, duration);
+        }
+
         /// <summary>Händler in Interaktionsreichweite (gesetzt vom Merchant).</summary>
         public Merchant NearbyMerchant { get; set; }
 
@@ -181,6 +192,7 @@ namespace SurvivorGame
                 if (_sprite != null && ResourceLoader.Exists(_data.SpritePath))
                     _sprite.Texture = GD.Load<Texture2D>(_data.SpritePath);
                 SetupAnimation();
+                FigureReadability.Apply(this, _sprite); // Umriss + gedämpfter Boden (neue Weltgrafik)
                 Name = $"P{PlayerIndex + 1}_{_data.GetVariantName(VariantIndex)}";
             }
             else
@@ -326,6 +338,7 @@ namespace SurvivorGame
             }
 
             UpdateAnimation(dt);
+            if (_slowTime > 0f) _slowTime -= dt;
             if (_invulnerableTime > 0f) _invulnerableTime -= dt;
             if (_undeadCooldown > 0f) _undeadCooldown -= dt;
 
@@ -350,18 +363,14 @@ namespace SurvivorGame
                 else if (faceX < 0) _sprite.FlipH = true;
             }
 
-            if (Dodge?.Rooted == true)
-            {
-                Velocity = ExternalPull; // Rusk als Stein: reglos
-            }
-            else             if (_dashTimeLeft > 0f)
+            if (_dashTimeLeft > 0f)
             {
                 _dashTimeLeft -= dt;
                 Velocity = _dashVelocity;
             }
             else
             {
-                Velocity = direction * _baseMoveSpeed * _moveSpeedMultiplier * (Abilities?.MoveSpeedMultiplier ?? 1f) + ExternalPull;
+                Velocity = direction * _baseMoveSpeed * _moveSpeedMultiplier * (Abilities?.MoveSpeedMultiplier ?? 1f) * SlowFactor + ExternalPull;
             }
             MoveAndSlide();
 
@@ -395,7 +404,13 @@ namespace SurvivorGame
         public void TakeDamage(float damage) => TakeDamage(damage, null);
 
         /// <summary>Schaden von einem Gegner (Fähigkeiten können ausweichen/zurückschlagen).</summary>
-        public void TakeDamage(float damage, EnemyBase attacker)
+        public void TakeDamage(float damage, EnemyBase attacker) => TakeDamage(damage, attacker, false);
+
+        /// <summary>
+        /// Schaden; <paramref name="ignoreReduction"/> umgeht Rüstung und Schadensminderung (z. B. der Sturmangriff
+        /// des Kryptalords, der einen festen Anteil des Lebens nimmt). Ausweichen schützt weiterhin.
+        /// </summary>
+        public void TakeDamage(float damage, EnemyBase attacker, bool ignoreReduction)
         {
             if (IsDead || _invulnerableTime > 0f) return;
             if (Villages.Village.IsInside(GlobalPosition)) return; // Ruhezone: im Dorf kein Schaden
@@ -411,7 +426,7 @@ namespace SurvivorGame
             Abilities?.ModifyIncomingDamage(ref damage, attacker, out dodged);
             if (dodged || damage <= 0f) return;
 
-            float reduction = Mathf.Min(0.75f, _stats.DamageReduction + (Abilities?.DamageReductionBonus ?? 0f) + Tree.Get("g:dr"));
+            float reduction = ignoreReduction ? 0f : Mathf.Min(0.75f, _stats.DamageReduction + (Abilities?.DamageReductionBonus ?? 0f) + Tree.Get("g:dr"));
             damage *= 1f - reduction;
 
             if (Shield > 0f)

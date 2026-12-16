@@ -7,7 +7,8 @@ namespace SurvivorGame.Abilities
     /// Ausweich-Move eines Spielers (B am Gamepad, linke Strg für WASD, rechte Strg für die Pfeiltasten).
     /// Jeder Charakter weicht in seinem Stil aus:
     ///   Esmeralda – Flammensprung: kurzer Satz nach vorn, am Absprung lodert eine Flamme auf (Brand)
-    ///   Rusk      – Steinhaut: erstarrt zu Stein (unverwundbar, aber reglos), stößt nahe Gegner weg
+    ///   Rusk      – Erdtunnel: taucht in den Boden ab, gräbt sich ein Stück weit und bricht an anderer Stelle
+    ///               hervor (unverwundbar); beim Auftauchen werden nahe Gegner weggestoßen
     ///   Thalira   – Wellengleiten: gleitet als Welle, wer berührt wird, ist nass und verlangsamt
     ///   Vehyr     – Windschritt: weiter, sehr schneller Sprung mit kurzer Abklingzeit
     ///   Morvaine  – Schattenschritt: wird zum Schatten (unverwundbar, kurzer starker Tempo-Schub) und zieht weiter
@@ -23,7 +24,7 @@ namespace SurvivorGame.Abilities
         public static Style StyleOf(string characterId) => characterId switch
         {
             "Esmeralda" => new("Flammensprung",    "Ein kurzer Satz nach vorn. Am Absprung lodert eine Flamme auf und setzt Gegner in Brand.", 7f),
-            "Rusk"      => new("Steinhaut",        "Erstarrt kurz zu Stein: unverwundbar, aber reglos. Nahe Gegner werden weggestoßen.", 10f),
+            "Rusk"      => new("Erdtunnel",        "Taucht in den Boden ab und bricht ein Stück weiter wieder hervor – unterwegs unverwundbar. Beim Auftauchen werden nahe Gegner weggestoßen.", 8f),
             "Thalira"   => new("Wellengleiten",    "Gleitet als Welle ein Stück weit. Berührte Gegner werden nass und langsamer.", 7f),
             "Vehyr"     => new("Windschritt",      "Ein weiter, blitzschneller Sprung mit dem Wind.", 4f),
             "Morvaine"  => new("Schattenschritt",  "Wird für einen Moment zum Schatten: unverwundbar und kurz sehr schnell – ideal zum Neupositionieren.", 8f),
@@ -31,16 +32,44 @@ namespace SurvivorGame.Abilities
         };
 
         public Style Move { get; private set; }
-        public float Cooldown     => Move.BaseCooldown / CooldownDivisor;
+        public float Cooldown     => Move.BaseCooldown / CooldownDivisor * CooldownFactor;
+
+        /// <summary>Skilltree „Leichtfuß“ (g:dodge_cd) und Unique „Federleichte Sohlen“ verkürzen die Abklingzeit.</summary>
+        private float CooldownFactor
+        {
+            get
+            {
+                if (Caster == null) return 1f;
+                float f = 1f - Mathf.Clamp(Caster.Tree.Get("g:dodge_cd"), 0f, 0.5f);
+                if (Caster.Abilities?.Uniques?.Has(UniqueEffects.Federsohlen) == true) f *= 0.7f;
+                return f;
+            }
+        }
+
+        private ulong _lastDodgeMs;
+        /// <summary>Sekunden seit dem letzten Ausweichen (groß, wenn noch nie).</summary>
+        public float SinceDodge => _lastDodgeMs == 0 ? 999f : (Time.GetTicksMsec() - _lastDodgeMs) / 1000f;
         public float CooldownLeft { get; private set; }
         public float Ratio        => Cooldown > 0f ? CooldownLeft / Cooldown : 0f;
 
-        /// <summary>Rusk als Stein: keine Bewegung (Player fragt das ab).</summary>
-        public bool Rooted => _stoneTime > 0f;
+        /// <summary>Rusk ist gerade unter der Erde.</summary>
+        public bool Tunneling => _tunnelTime > 0f;
+
+        /// <summary>
+        /// Rusk ist wieder aufgetaucht: (Einstieg, Ausgang). Ansatzpunkt z. B. für eine legendäre Waffe,
+        /// die entlang des Tunnels Felszacken aus dem Boden treibt.
+        /// </summary>
+        public event System.Action<Vector2, Vector2> TunnelFinished;
+        /// <summary>Nach jedem ausgelösten Ausweichen (z. B. Unique „Schritte des Nachtwinds“).</summary>
+        public event System.Action Dodged;
 
         private float CooldownDivisor => Caster?.Stats.DodgeCooldownDivisor ?? 1f;
 
-        private float _stoneTime, _shadowTime, _waveTime, _readyFlash;
+        private const float TunnelDuration = 0.45f;
+        private const float TunnelDistance = 260f;
+
+        private float _tunnelTime, _shadowTime, _waveTime, _readyFlash, _moundTimer;
+        private Vector2 _tunnelFrom;
         private float _shadowBonus;
         private System.Collections.Generic.HashSet<EnemyBase> _wetted = new();
 
@@ -63,10 +92,17 @@ namespace SurvivorGame.Abilities
             }
             if (_readyFlash > 0f) _readyFlash -= dt;
 
-            if (_stoneTime > 0f)
+            if (_tunnelTime > 0f)
             {
-                _stoneTime -= dt;
-                if (_stoneTime <= 0f) EndStone();
+                _tunnelTime -= dt;
+                // Aufgeworfene Erde zeigt, wo Rusk sich unter dem Boden entlanggräbt
+                _moundTimer -= dt;
+                if (_moundTimer <= 0f)
+                {
+                    _moundTimer = 0.04f;
+                    ElementFx.Trail(Caster, Caster.GlobalPosition + new Vector2(0f, 14f), Caster.LastMoveDirection, DamageElement.Earth, 12f);
+                }
+                if (_tunnelTime <= 0f || Caster.IsDead) EndTunnel();
             }
             if (_shadowTime > 0f)
             {
@@ -95,7 +131,7 @@ namespace SurvivorGame.Abilities
         /// <summary>Ausweichen, falls bereit. Gibt true zurück, wenn ausgelöst.</summary>
         public bool TryDodge()
         {
-            if (CooldownLeft > 0f || Caster.IsDead || Rooted || _shadowTime > 0f) return false;
+            if (CooldownLeft > 0f || Caster.IsDead || Tunneling || _shadowTime > 0f) return false;
             Vector2 dir = Caster.IsMoving ? Caster.LastMoveDirection : Caster.AimDirection;
             if (dir == Vector2.Zero) dir = Vector2.Right;
             dir = dir.Normalized();
@@ -109,10 +145,15 @@ namespace SurvivorGame.Abilities
                     FireBurst(from);
                     break;
                 case "Rusk":
-                    _stoneTime = 0.9f;
-                    Caster.GrantInvulnerability(0.9f);
-                    Caster.SetDodgeTint(new Color(0.62f, 0.6f, 0.56f));
-                    Shockwave(from);
+                    // Abtauchen: unsichtbar und unverwundbar, unter der Erde ein Stück in Laufrichtung
+                    _tunnelTime = TunnelDuration;
+                    _tunnelFrom = from;
+                    _moundTimer = 0f;
+                    Caster.StartDash(dir, TunnelDistance, TunnelDuration);
+                    Caster.GrantInvulnerability(TunnelDuration + 0.2f);
+                    Caster.SetDodgeTint(new Color(1f, 1f, 1f, 0f));
+                    GameWorld.AddToWorld(Caster, AbilityEffect.Ring(from, 34f, new Color("9C8A6E"), 0.3f));
+                    ElementFx.Dissolve(Caster, from, DamageElement.Earth, 18f, 12, 60f);
                     break;
                 case "Thalira":
                     Caster.StartDash(dir, 190f, 0.3f);
@@ -141,6 +182,13 @@ namespace SurvivorGame.Abilities
                     break;
             }
             CooldownLeft = Cooldown;
+            Core.Sfx.PlayAt(Caster, Caster.CharacterId switch
+            {
+                "Esmeralda" => "dodge_fire", "Rusk" => "dodge_earth", "Thalira" => "dodge_water",
+                "Vehyr" => "dodge_wind", "Morvaine" => "dodge_shadow", _ => "dodge",
+            }, from, -4f);
+            _lastDodgeMs = Time.GetTicksMsec();
+            Dodged?.Invoke();
             return true;
         }
 
@@ -185,11 +233,16 @@ namespace SurvivorGame.Abilities
             }
         }
 
-        private void EndStone()
+        /// <summary>Auftauchen: Erde bricht auf und stößt nahe Gegner weg.</summary>
+        private void EndTunnel()
         {
-            _stoneTime = 0f;
+            _tunnelTime = 0f;
             Caster.SetDodgeTint(null);
-            ElementFx.Dissolve(Caster, Caster.GlobalPosition, DamageElement.Earth, 16f, 8, 40f);
+            if (Caster.IsDead) return;
+            Vector2 exit = Caster.GlobalPosition;
+            Shockwave(exit);
+            Core.Sfx.PlayAt(Caster, "dodge_earth_rise", exit, -3f);
+            TunnelFinished?.Invoke(_tunnelFrom, exit);
         }
 
         private const float ShadowDuration = 0.8f;
@@ -217,6 +270,7 @@ namespace SurvivorGame.Abilities
         public override void _ExitTree()
         {
             if (_shadowTime > 0f && Caster != null && IsInstanceValid(Caster)) EndShadow();
+            if (_tunnelTime > 0f && Caster != null && IsInstanceValid(Caster)) { _tunnelTime = 0f; Caster.SetDodgeTint(null); }
         }
 
         // ─── Anzeige: kleiner Bogen unter der Figur ──────────────────────

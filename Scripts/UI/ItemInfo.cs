@@ -46,6 +46,8 @@ namespace SurvivorGame.UI
             string text = string.Join(separator, parts);
             if (item.EnchantAttr is StatAttribute ea && item.EnchantAmount != 0)
                 text += $"\n[color=#86CAF4]✦ Verzaubert:[/color] [color=#{AttributeColor(ea).ToHtml(false)}]{ea.ToGerman()}[/color] +{item.EnchantAmount}";
+            if (!string.IsNullOrEmpty(item.Def.Effect))
+                text += $"\n[color=#EEA2D4]◆ {item.Def.Effect}[/color]";
             return text;
         }
 
@@ -55,7 +57,7 @@ namespace SurvivorGame.UI
             var def = item?.Def;
             if (def == null) return "";
             string slot = ItemCatalog.SlotName(def.Slot);
-            string type = item.Name.StartsWith(slot) ? ItemCatalog.RarityName(def.Rarity) : $"{slot} · {ItemCatalog.RarityName(def.Rarity)}";
+            string type = item.Name.StartsWith(slot) ? ItemCatalog.RarityName(item.Rarity) : $"{slot} · {ItemCatalog.RarityName(item.Rarity)}";
             if (item.Upgrade > 0) type += $" · Schmied {item.Upgrade}/{ItemDef.MaxUpgrade}";
             return type;
         }

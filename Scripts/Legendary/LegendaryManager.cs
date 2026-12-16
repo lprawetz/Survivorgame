@@ -107,13 +107,38 @@ namespace SurvivorGame.Legendary
         }
 
         /// <summary>Würfelt auf ein fehlendes Bruchstück und lässt es an der Stelle fallen.</summary>
-        public bool TryDropAny(Vector2 position, float chance)
+        public bool TryDropAny(Vector2 position, float chance, bool fromBoss = false)
         {
             if (_rng.Randf() >= chance) return false;
             var missing = Missing();
             if (missing.Count == 0) return false;
-            Drop(position, missing[_rng.RandiRange(0, missing.Count - 1)].Id);
+            string id = missing[_rng.RandiRange(0, missing.Count - 1)].Id;
+            Drop(position, id);
+            if (fromBoss) _bossDrops.Add(id);
             return true;
+        }
+
+        // Bruchstücke, die der Endboss fallen gelassen hat
+        private readonly HashSet<string> _bossDrops = new();
+
+        /// <summary>
+        /// Nach dem Sieg beim Verlassen der Runde: Boss-Bruchstücke, die noch am Boden liegen oder im
+        /// Rucksack stecken, wandern in die Dorftruhe (sonst gingen sie mit dem Rundenende verloren).
+        /// Gibt die Anzahl zurück.
+        /// </summary>
+        public int SecureBossDrops()
+        {
+            int n = 0;
+            foreach (var id in _bossDrops)
+            {
+                bool loose = Bag.Remove(id) | _onGround.Remove(id);
+                if (!loose || _save == null) continue;
+                _save.ChestAdd(id);
+                n++;
+            }
+            _bossDrops.Clear();
+            if (n > 0) BagChanged?.Invoke();
+            return n;
         }
 
         /// <summary>Bruchstück sichtbar zu Boden fallen lassen (wird bei Berührung eingesammelt).</summary>
@@ -208,7 +233,7 @@ namespace SurvivorGame.Legendary
         {
             if (!IsInstanceValid(e) || e.Summoned || e.IsInGroup("legendary_foe")) return;
             if (Villages.Village.AllPlayersInside) return; // Rast im Dorf: keine Beute
-            if (e.IsBoss) TryDropAny(e.GlobalPosition, BossChance);
+            if (e.IsBoss) TryDropAny(e.GlobalPosition, BossChance, fromBoss: true);
             else if (e.IsElite) TryDropAny(e.GlobalPosition, EliteChance);
         }
 
@@ -226,6 +251,45 @@ namespace SurvivorGame.Legendary
             Lair? lair = FindLair(map, cell);
             _lairCache[cell] = lair;
             return lair;
+        }
+
+        /// <summary>
+        /// Gerücht für den Wirt: der nächste Hort im Umkreis von zwei Zellen, den die Gruppe noch nicht
+        /// entdeckt hat und dessen Gegner nicht besiegt ist. Nur Richtung und Gegend – kein Kartenpunkt.
+        /// </summary>
+        public (Foe Foe, string Where)? Rumor(Vector2 from)
+        {
+            var map = GameWorld.Instance?.Map;
+            var atlas = GameWorld.Instance?.Atlas;
+            if (map == null || atlas == null) return null;
+            float cellPx = CellTiles * map.TileSizePx;
+            int cx = Mathf.FloorToInt(from.X / cellPx), cy = Mathf.FloorToInt(from.Y / cellPx);
+            Lair? best = null; float bestD = float.MaxValue;
+            for (int x = cx - 2; x <= cx + 2; x++)
+                for (int y = cy - 2; y <= cy + 2; y++)
+                {
+                    if (LairInCell(new Vector2I(x, y)) is not Lair l) continue;
+                    if (atlas.FindLair(l.Key) != null || atlas.IsFoeDefeated(l.Key)) continue;
+                    float d = l.Position.DistanceTo(from);
+                    if (d < bestD) { bestD = d; best = l; }
+                }
+            if (best is not Lair lair) return null;
+            string far = bestD < cellPx * 0.8f ? "nicht weit" : bestD < cellPx * 1.6f ? "ein gutes Stück" : "weit";
+            string area = BiomeCatalog.GetDisplayName(map.GetBiomeAt(lair.Position));
+            return (lair.Foe, $"{far} im {Villages.VillageManager.Direction(lair.Position - from)}, Gegend: {area}");
+        }
+
+        /// <summary>true, wenn hier (im Abstand margin) ein Hort liegt – z. B. damit dort kein Händler lagert.</summary>
+        public bool IsLairSite(Vector2 pos, float margin)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return false;
+            float cellPx = CellTiles * map.TileSizePx;
+            int cx = Mathf.FloorToInt(pos.X / cellPx), cy = Mathf.FloorToInt(pos.Y / cellPx);
+            for (int x = cx - 1; x <= cx + 1; x++)
+                for (int y = cy - 1; y <= cy + 1; y++)
+                    if (LairInCell(new Vector2I(x, y)) is Lair l && l.Position.DistanceTo(pos) < margin) return true;
+            return false;
         }
 
         private Lair? FindLair(MapGenerator map, Vector2I cell)
@@ -301,9 +365,14 @@ namespace SurvivorGame.Legendary
             var scene = Combat.Enemies.SynergyCatalog.Load(lair.Foe.ScenePath);
             if (spawner == null || scene == null) return;
 
+            // Eigenes Sprite je Gegner (Tools/EnemyArt/Export-LegendaryFoes.ps1); ohne Bild: eingefärbte Grundform
+            string texPath = $"res://Assets/Characters/Enemies/Legendary/{lair.Foe.Id}.png";
+            var tex = ResourceLoader.Exists(texPath) ? GD.Load<Texture2D>(texPath) : null;
+
             var foe = spawner.SpawnSupport(scene, lair.Position, e =>
             {
-                e.ApplyModifiers(hpMul: 30f, damageMul: 2.2f, speedMul: 0.9f, scaleMul: 2f, tint: lair.Foe.Tint);
+                if (tex != null && e.GetNodeOrNull<Sprite2D>("Sprite2D") is { } spr) spr.Texture = tex;
+                e.ApplyModifiers(hpMul: 30f, damageMul: 2.2f, speedMul: 0.9f, scaleMul: 2f, tint: tex != null ? Colors.White : lair.Foe.Tint);
                 e.Persistent   = true;
                 e.Summoned     = false;
                 e.DisplayTitle = lair.Foe.FullName;
@@ -312,6 +381,7 @@ namespace SurvivorGame.Legendary
                 e.AddToGroup("legendary_foe");
             }, ignoreLimit: true);
             if (foe == null) return;
+            foe.AddChild(new LegendaryFoeBrain { Name = "FoeBrain", Data = lair.Foe }); // Spezialangriffe, zweite Phase
             _foes[lair.Key] = foe;
             string key = lair.Key;
             var data = lair.Foe;
@@ -323,6 +393,18 @@ namespace SurvivorGame.Legendary
                 bool elite = i % 3 == 0;
                 spawner.SpawnBiomeEnemy(at, e => { if (elite) e.MakeElite(); });
             }
+        }
+
+        /// <summary>
+        /// Beute aus dem Pool der Legendären Gegner (z. B. für den Kryptalord eines Heldengrabs):
+        /// mit Chance ein fehlendes Bruchstück, dazu ein sicherer magischer Gegenstand.
+        /// </summary>
+        public void DropBossLoot(Vector2 pos)
+        {
+            TryDropAny(pos + new Vector2(24, 0), FoeAnyChance);
+            var kinds = (Villages.VillageServices.GambleKind[])System.Enum.GetValues(typeof(Villages.VillageServices.GambleKind));
+            var item = Villages.VillageServices.RollItem(kinds[_rng.RandiRange(0, kinds.Length - 1)], Equipment.ItemRarity.Magic);
+            ItemDrop.Drop(this, pos, item, 1.6f);
         }
 
         private void OnFoeKilled(string key, Foe foe, Vector2 pos)

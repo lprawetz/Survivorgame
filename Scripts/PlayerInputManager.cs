@@ -79,24 +79,46 @@ namespace SurvivorGame
         /// </summary>
         private static void SetupUiActions()
         {
-            AddEvent("ui_accept", new InputEventJoypadButton { Device = -1, ButtonIndex = JoyButton.A });
-            AddEvent("ui_cancel", new InputEventJoypadButton { Device = -1, ButtonIndex = JoyButton.B });
-            AddEvent("ui_cancel", new InputEventKey { PhysicalKeycode = Key.Backspace });
             AddEvent("ui_up",     new InputEventKey { PhysicalKeycode = Key.W });
             AddEvent("ui_left",   new InputEventKey { PhysicalKeycode = Key.A });
             AddEvent("ui_down",   new InputEventKey { PhysicalKeycode = Key.S });
             AddEvent("ui_right",  new InputEventKey { PhysicalKeycode = Key.D });
+            ApplyMenuBindings();
+            Core.InputBindings.Changed += ApplyMenuBindings;
         }
 
-        private static void AddEvent(string action, InputEvent ev)
+        // Von uns ergänzte Events für Bestätigen/Zurück – bei einer neuen Belegung wieder entfernt
+        private static readonly List<(string Action, InputEvent Event)> _boundUiEvents = new();
+
+        /// <summary>Godots ui_accept/ui_cancel (Fokus-Menüs) folgen der Belegung von Bestätigen und Zurück.</summary>
+        private static void ApplyMenuBindings()
         {
-            if (!InputMap.HasAction(action)) return;
+            foreach (var (action, ev) in _boundUiEvents)
+                if (InputMap.HasAction(action) && InputMap.ActionHasEvent(action, ev)) InputMap.ActionEraseEvent(action, ev);
+            _boundUiEvents.Clear();
+
+            foreach (var (action, bind) in new[] { ("ui_accept", Core.GameBind.MenuConfirm), ("ui_cancel", Core.GameBind.MenuBack) })
+                foreach (Core.BindScheme s in System.Enum.GetValues(typeof(Core.BindScheme)))
+                {
+                    var b = Core.InputBindings.Get(s, bind);
+                    InputEvent ev = b.IsKey ? new InputEventKey { PhysicalKeycode = b.Key }
+                                  : b.IsPad && b.Pad < Core.Binding.TriggerLeft ? new InputEventJoypadButton { Device = -1, ButtonIndex = (JoyButton)b.Pad }
+                                  : null;
+                    if (ev != null && AddEvent(action, ev)) _boundUiEvents.Add((action, ev));
+                }
+        }
+
+        /// <returns>true, wenn das Event neu hinzugefügt wurde (nicht schon vorhanden).</returns>
+        private static bool AddEvent(string action, InputEvent ev)
+        {
+            if (!InputMap.HasAction(action)) return false;
             foreach (var e in InputMap.ActionGetEvents(action))
             {
-                if (e is InputEventJoypadButton jb && ev is InputEventJoypadButton nb && jb.ButtonIndex == nb.ButtonIndex) return;
-                if (e is InputEventKey k && ev is InputEventKey nk && k.PhysicalKeycode == nk.PhysicalKeycode && k.PhysicalKeycode != Key.None) return;
+                if (e is InputEventJoypadButton jb && ev is InputEventJoypadButton nb && jb.ButtonIndex == nb.ButtonIndex) return false;
+                if (e is InputEventKey k && ev is InputEventKey nk && k.PhysicalKeycode == nk.PhysicalKeycode && k.PhysicalKeycode != Key.None) return false;
             }
             InputMap.ActionAddEvent(action, ev);
+            return true;
         }
 
         private static readonly int BindCount = System.Enum.GetValues(typeof(Core.GameBind)).Length;
@@ -191,59 +213,34 @@ namespace SurvivorGame
         public string SpecialLabel(int playerIndex)   => BindLabel(playerIndex, Core.GameBind.Special);
         public string ActiveLabel(int playerIndex)    => BindLabel(playerIndex, Core.GameBind.Active);
 
+        /// <summary>Passt das Event zu dieser Menütaste (Belegung, Standard: siehe InputBindings.Default)?</summary>
+        private static bool IsMenuBindEvent(InputEvent e, Core.GameBind b) => e switch
+        {
+            InputEventJoypadButton { Pressed: true } jb => Core.InputBindings.PadMatches(jb.ButtonIndex, b),
+            InputEventKey { Pressed: true, Echo: false } k => Core.InputBindings.KeyMatches(k, b),
+            _ => false,
+        };
+
         /// <summary>
-        /// Umschalt-Taste in Menüs (Y am Gamepad, Tab für WASD, Num 2 für die Pfeiltasten):
+        /// Umschalt-Taste in Menüs (Standard: Y am Gamepad, Tab für WASD, Num 2 für die Pfeiltasten):
         /// z. B. Vergleich beim Händler, „Attribute direkt zeigen“ im Level-Up.
         /// </summary>
-        public static bool IsToggleEvent(InputEvent e) => e switch
-        {
-            InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Y } => true,
-            InputEventKey { Pressed: true, Echo: false } k =>
-                (k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode) is Key.Tab or Key.Kp2,
-            _ => false,
-        };
+        public static bool IsToggleEvent(InputEvent e) => IsMenuBindEvent(e, Core.GameBind.MenuToggle);
 
         /// <summary>
-        /// Info-Taste in Menüs (X am Gamepad, F für WASD, Num 3 für die Pfeiltasten):
+        /// Info-Taste in Menüs (Standard: X am Gamepad, F für WASD, Num 3 für die Pfeiltasten):
         /// z. B. Details der gelernten Fähigkeiten im Level-Up ein-/ausblenden.
         /// </summary>
-        public static bool IsInfoEvent(InputEvent e) => e switch
-        {
-            InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.X } => true,
-            InputEventKey { Pressed: true, Echo: false } k =>
-                (k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode) is Key.F or Key.Kp3,
-            _ => false,
-        };
+        public static bool IsInfoEvent(InputEvent e) => IsMenuBindEvent(e, Core.GameBind.MenuInfo);
 
         /// <summary>Tastenname der Info-Taste für Hinweise.</summary>
-        public string InfoLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
-        {
-            DeviceKind.Gamepad        => "X",
-            DeviceKind.KeyboardWasd   => "F",
-            DeviceKind.KeyboardArrows => "Num 3",
-            DeviceKind.Shared         => "F / X",
-            _                         => "X",
-        };
+        public string InfoLabel(int playerIndex) => BindLabel(playerIndex, Core.GameBind.MenuInfo);
 
-        /// <summary>Tastenname von „Bestätigen“ in Menüs (A, Leertaste, Enter).</summary>
-        public string ConfirmLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
-        {
-            DeviceKind.Gamepad        => "A",
-            DeviceKind.KeyboardWasd   => "Leertaste",
-            DeviceKind.KeyboardArrows => "Enter",
-            DeviceKind.Shared         => "Enter / A",
-            _                         => "A",
-        };
+        /// <summary>Tastenname von „Bestätigen“ in Menüs.</summary>
+        public string ConfirmLabel(int playerIndex) => BindLabel(playerIndex, Core.GameBind.MenuConfirm);
 
-        /// <summary>Tastenname von „Zurück/Schließen“ in Menüs (B, Esc, Rücktaste).</summary>
-        public string CancelLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
-        {
-            DeviceKind.Gamepad        => "B",
-            DeviceKind.KeyboardWasd   => "Esc",
-            DeviceKind.KeyboardArrows => "Rücktaste",
-            DeviceKind.Shared         => "Esc / B",
-            _                         => "B",
-        };
+        /// <summary>Tastenname von „Zurück/Schließen“ in Menüs.</summary>
+        public string CancelLabel(int playerIndex) => BindLabel(playerIndex, Core.GameBind.MenuBack);
 
         /// <summary>
         /// Reiter wechseln in Menüs: LB/RB am Gamepad, Q/E für WASD, Num 7/Num 9 für die Pfeiltasten.
@@ -272,14 +269,7 @@ namespace SurvivorGame
         };
 
         /// <summary>Tastenname der Umschalt-Taste für Hinweise.</summary>
-        public string ToggleLabel(int playerIndex) => GetDeviceKind(playerIndex) switch
-        {
-            DeviceKind.Gamepad        => "Y",
-            DeviceKind.KeyboardWasd   => "Tab",
-            DeviceKind.KeyboardArrows => "Num 2",
-            DeviceKind.Shared         => "Tab / Y",
-            _                         => "Y",
-        };
+        public string ToggleLabel(int playerIndex) => BindLabel(playerIndex, Core.GameBind.MenuToggle);
 
 
         public bool IsSlotActive(int playerIndex) =>
@@ -525,15 +515,57 @@ namespace SurvivorGame
         /// Beim Öffnen eines Menüs aufrufen: Was jetzt gedrückt ist (Stick, Steuerkreuz, Tasten),
         /// navigiert erst nach dem Loslassen. Bestätigen ist für <paramref name="confirmLockMs"/> ms gesperrt.
         /// </summary>
+        /// <summary>
+        /// Hält der Spieler „Bestätigen“ gerade gedrückt? (Für Knöpfe, die beim Halten wiederholen,
+        /// z. B. ± beim Materialhändler.) Solo/gemeinsames Gerät: jede Tastatur und jedes Gamepad.
+        /// </summary>
+        public bool IsMenuConfirmHeld(int playerIndex)
+        {
+            var kind = GetDeviceKind(playerIndex);
+            bool KeyHeld(Core.BindScheme s)
+            {
+                var b = Core.InputBindings.Get(s, Core.GameBind.MenuConfirm);
+                return (b.IsKey && Input.IsPhysicalKeyPressed(b.Key)) || Input.IsPhysicalKeyPressed(Key.KpEnter);
+            }
+            bool PadHeld(int pad)
+            {
+                var b = Core.InputBindings.Get(Core.BindScheme.Pad, Core.GameBind.MenuConfirm);
+                return b.IsPad && b.Pad < Core.Binding.TriggerLeft && Input.IsJoyButtonPressed(pad, (JoyButton)b.Pad);
+            }
+            switch (kind)
+            {
+                case DeviceKind.KeyboardWasd:   return KeyHeld(Core.BindScheme.Wasd);
+                case DeviceKind.KeyboardArrows: return KeyHeld(Core.BindScheme.Arrows);
+                case DeviceKind.Gamepad:        return _slotJoyId[playerIndex] >= 0 && PadHeld(_slotJoyId[playerIndex]);
+                default:
+                    if (KeyHeld(Core.BindScheme.Wasd) || KeyHeld(Core.BindScheme.Arrows)) return true;
+                    foreach (int pad in Input.GetConnectedJoypads()) if (PadHeld(pad)) return true;
+                    return false;
+            }
+        }
+
         public void BlockHeldMenuInput(int confirmLockMs = 250)
         {
             _confirmLockUntil = Time.GetTicksMsec() + (ulong)Mathf.Max(0, confirmLockMs);
             foreach (var k in MenuKeys)
                 if (Input.IsPhysicalKeyPressed(k)) _heldKeys.Add(k);
+            // Dazu die belegten Bestätigen-/Zurück-Tasten
+            foreach (var bind in new[] { Core.GameBind.MenuConfirm, Core.GameBind.MenuBack })
+                foreach (var s in new[] { Core.BindScheme.Wasd, Core.BindScheme.Arrows })
+                {
+                    var key = Core.InputBindings.Get(s, bind);
+                    if (key.IsKey && Input.IsPhysicalKeyPressed(key.Key)) _heldKeys.Add(key.Key);
+                }
             foreach (int pad in Input.GetConnectedJoypads())
             {
                 foreach (var b in MenuButtons)
                     if (Input.IsJoyButtonPressed(pad, b)) _heldButtons.Add((pad, b));
+                foreach (var bind in new[] { Core.GameBind.MenuConfirm, Core.GameBind.MenuBack })
+                {
+                    var pb = Core.InputBindings.Get(Core.BindScheme.Pad, bind);
+                    if (pb.IsPad && pb.Pad < Core.Binding.TriggerLeft && Input.IsJoyButtonPressed(pad, (JoyButton)pb.Pad))
+                        _heldButtons.Add((pad, (JoyButton)pb.Pad));
+                }
                 foreach (var axis in new[] { JoyAxis.LeftX, JoyAxis.LeftY })
                 {
                     // Stick schon ausgelenkt: zählt wie „bereits gedrückt“ – erst unter 0,3 wieder frei
@@ -577,8 +609,8 @@ namespace SurvivorGame
                         JoyButton.DpadDown  => MenuAction.Down,
                         JoyButton.DpadLeft  => MenuAction.Left,
                         JoyButton.DpadRight => MenuAction.Right,
-                        JoyButton.A         => MenuAction.Confirm,
-                        JoyButton.B         => MenuAction.Cancel,
+                        _ when Core.InputBindings.PadMatches(jb.ButtonIndex, Core.GameBind.MenuConfirm) => MenuAction.Confirm,
+                        _ when Core.InputBindings.PadMatches(jb.ButtonIndex, Core.GameBind.MenuBack)    => MenuAction.Cancel,
                         _                   => MenuAction.None,
                     };
 
@@ -605,8 +637,10 @@ namespace SurvivorGame
                         Key.S or Key.Down  => MenuAction.Down,
                         Key.A or Key.Left  => MenuAction.Left,
                         Key.D or Key.Right => MenuAction.Right,
-                        Key.Space or Key.Enter or Key.KpEnter => MenuAction.Confirm,
-                        Key.Escape or Key.Backspace           => MenuAction.Cancel,
+                        Key.Escape         => MenuAction.Cancel,   // Esc bleibt immer „Zurück“
+                        Key.KpEnter        => MenuAction.Confirm,
+                        _ when Core.InputBindings.KeyMatches(k, Core.GameBind.MenuConfirm) => MenuAction.Confirm,
+                        _ when Core.InputBindings.KeyMatches(k, Core.GameBind.MenuBack)    => MenuAction.Cancel,
                         _ => MenuAction.None,
                     };
                     // Gehaltene Richtungstasten wiederholen, Bestätigen/Zurück nicht

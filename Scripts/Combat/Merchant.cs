@@ -43,21 +43,25 @@ namespace SurvivorGame.Combat
         {
             public OfferKind     Kind;
             public int           Price;
-            public string        ItemId;   // nur OfferKind.Item
+            public ItemInstance  Item;     // nur OfferKind.Item (erzeugtes Exemplar)
+            public string        ItemId => Item?.DefId;
 
             public string Describe()
             {
                 if (Kind == OfferKind.HealthPotion) return "Heiltrank (heilt 50 %)";
-                return ItemCatalog.All.TryGetValue(ItemId ?? "", out var item)
-                    ? $"{item.Name} – {ItemCatalog.RarityName(item.Rarity)} ({item.DescribeBonuses()})" : ItemId;
+                return Item?.Def != null
+                    ? $"{Item.Name} – {ItemCatalog.RarityName(Item.Rarity)} ({Item.DescribeBonuses()})" : "";
             }
         }
+
+        /// <summary>Gespeicherter Stand (Kultur und Angebote) – gesetzt vor dem Einfügen, statt neu zu würfeln.</summary>
+        public Godot.Collections.Dictionary Preset { get; set; }
 
         public override void _Ready()
         {
             AddToGroup("merchant");
             _rng.Randomize();
-            GenerateInventory();
+            if (Preset == null || !RestoreInventory(Preset)) GenerateInventory();
 
             BodyEntered += OnBodyEntered;
             BodyExited  += OnBodyExited;
@@ -193,6 +197,46 @@ namespace SurvivorGame.Combat
             }
         }
 
+        /// <summary>Position, Kultur und verbliebene Angebote für den Spielstand.</summary>
+        public Godot.Collections.Dictionary CaptureState()
+        {
+            var offers = new Godot.Collections.Array();
+            foreach (var o in Inventory)
+            {
+                var od = new Godot.Collections.Dictionary { ["kind"] = (int)o.Kind, ["price"] = o.Price, ["item"] = o.ItemId ?? "" };
+                if (o.Item != null) od["inst"] = o.Item.Capture();
+                offers.Add(od);
+            }
+            return new Godot.Collections.Dictionary
+            {
+                ["x"] = GlobalPosition.X, ["y"] = GlobalPosition.Y,
+                ["culture"] = CultureName ?? "", ["offers"] = offers,
+            };
+        }
+
+        private bool RestoreInventory(Godot.Collections.Dictionary d)
+        {
+            string culture = Core.SessionSave.Str(d, "culture");
+            if (string.IsNullOrEmpty(culture)) return false;
+            CultureName = culture;
+            Inventory.Clear();
+            foreach (var v in Core.SessionSave.Arr(d, "offers"))
+            {
+                var o = v.AsGodotDictionary();
+                var kind = (OfferKind)Core.SessionSave.Int(o, "kind");
+                ItemInstance item = null;
+                if (kind == OfferKind.Item)
+                {
+                    // Erzeugtes Exemplar (neu) bzw. nur die Katalog-ID (ältere Spielstände)
+                    item = o.ContainsKey("inst") ? ItemInstance.FromDict(o["inst"].AsGodotDictionary())
+                         : ItemCatalog.All.ContainsKey(Core.SessionSave.Str(o, "item")) ? new ItemInstance(Core.SessionSave.Str(o, "item")) : null;
+                    if (item == null) continue; // Gegenstand gibt es nicht mehr
+                }
+                Inventory.Add(new Offer { Kind = kind, Price = Core.SessionSave.Int(o, "price"), Item = item });
+            }
+            return true;
+        }
+
         /// <summary>Ein zufälliger Gegenstand dieser Art (nie ein Set-Teil, kein Teil doppelt). Preis nach Seltenheit.</summary>
         private void AddItemOffer(Villages.VillageServices.GambleKind kind)
         {
@@ -204,10 +248,10 @@ namespace SurvivorGame.Combat
                 item = null;
             }
             if (item?.Def == null) return;
-            int basePrice = item.Def.Rarity switch { ItemRarity.Rare => 300, ItemRarity.Magic => 200, _ => 120 };
+            int basePrice = item.Rarity switch { ItemRarity.Unique => 600, ItemRarity.Rare => 300, ItemRarity.Magic => 200, _ => 120 };
             Inventory.Add(new Offer
             {
-                Kind = OfferKind.Item, ItemId = item.DefId,
+                Kind = OfferKind.Item, Item = item,
                 Price = basePrice + _rng.RandiRange(-10, 30),
             });
         }
@@ -230,7 +274,7 @@ namespace SurvivorGame.Combat
             }
 
             if (buyer.SetManager == null || !economy.SpendGold(buyer.PlayerIndex, offer.Price)) return false;
-            buyer.SetManager.AddItem(new ItemInstance(offer.ItemId));
+            buyer.SetManager.AddItem(offer.Item);
             Inventory.RemoveAt(offerIndex);
             return true;
         }

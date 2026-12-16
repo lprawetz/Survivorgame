@@ -3,8 +3,12 @@ using System.Collections.Generic;
 
 namespace SurvivorGame.Core
 {
-    /// <summary>Belegbare Aktionen im Spiel (Menüs bleiben fest: Richtungen, A/Leertaste/Enter, B/Esc/Rücktaste).</summary>
-    public enum GameBind { Up, Down, Left, Right, Active, Dodge, LootAll, Inventory, Special }
+    /// <summary>
+    /// Belegbare Aktionen: im Spiel und in Menüs (Bestätigen, Zurück, Umschalten, Info). Menütasten
+    /// dürfen dieselbe Taste wie eine Spielaktion haben (z. B. Leertaste = Aktiv-Taste und Bestätigen).
+    /// Fest bleiben die Richtungen in Menüs (Steuerkreuz/Stick, WASD, Pfeile) und Esc als „Zurück“.
+    /// </summary>
+    public enum GameBind { Up, Down, Left, Right, Active, Dodge, LootAll, Inventory, Special, MenuConfirm, MenuBack, MenuToggle, MenuInfo }
 
     /// <summary>Belegungsschema: erster Tastatur-Spieler (WASD), zweiter (Pfeile), alle Gamepads.</summary>
     public enum BindScheme { Wasd, Arrows, Pad }
@@ -54,10 +58,15 @@ namespace SurvivorGame.Core
         private const string Path    = "user://settings.cfg";
         private const string Section = "bindings";
 
-        public static readonly GameBind[] KeyboardBinds = { GameBind.Up, GameBind.Down, GameBind.Left, GameBind.Right, GameBind.Active, GameBind.Dodge, GameBind.LootAll, GameBind.Inventory, GameBind.Special };
-        public static readonly GameBind[] PadBinds      = { GameBind.Active, GameBind.Dodge, GameBind.LootAll, GameBind.Inventory, GameBind.Special };
+        public static readonly GameBind[] KeyboardBinds = { GameBind.Up, GameBind.Down, GameBind.Left, GameBind.Right, GameBind.Active, GameBind.Dodge, GameBind.LootAll, GameBind.Inventory, GameBind.Special,
+                                                            GameBind.MenuConfirm, GameBind.MenuBack, GameBind.MenuToggle, GameBind.MenuInfo };
+        public static readonly GameBind[] PadBinds      = { GameBind.Active, GameBind.Dodge, GameBind.LootAll, GameBind.Inventory, GameBind.Special,
+                                                            GameBind.MenuConfirm, GameBind.MenuBack, GameBind.MenuToggle, GameBind.MenuInfo };
 
         public static GameBind[] BindsOf(BindScheme s) => s == BindScheme.Pad ? PadBinds : KeyboardBinds;
+
+        /// <summary>Menütaste (eigene Gruppe: Überschneidungen mit Spielaktionen sind erlaubt).</summary>
+        public static bool IsMenuBind(GameBind b) => b >= GameBind.MenuConfirm;
 
         public static string BindName(GameBind b) => b switch
         {
@@ -70,6 +79,10 @@ namespace SurvivorGame.Core
             GameBind.LootAll   => "Alles aufheben",
             GameBind.Inventory => "Inventar",
             GameBind.Special   => "Spezial (z. B. Seelensturm)",
+            GameBind.MenuConfirm => "Bestätigen",
+            GameBind.MenuBack    => "Zurück / Schließen",
+            GameBind.MenuToggle  => "Umschalten (z. B. Vergleich)",
+            GameBind.MenuInfo    => "Info / Details",
             _                  => b.ToString(),
         };
 
@@ -91,6 +104,10 @@ namespace SurvivorGame.Core
                 GameBind.LootAll   => Binding.K(Key.F),
                 GameBind.Inventory => Binding.K(Key.I),
                 GameBind.Special   => Binding.K(Key.E),
+                GameBind.MenuConfirm => Binding.K(Key.Space),
+                GameBind.MenuBack    => Binding.K(Key.Escape),
+                GameBind.MenuToggle  => Binding.K(Key.Tab),
+                GameBind.MenuInfo    => Binding.K(Key.F),
                 _ => Binding.None,
             },
             BindScheme.Arrows => b switch
@@ -102,6 +119,10 @@ namespace SurvivorGame.Core
                 GameBind.LootAll   => Binding.K(Key.Kp0),
                 GameBind.Inventory => Binding.K(Key.Kp1),
                 GameBind.Special   => Binding.K(Key.Shift, KeyLocation.Right),
+                GameBind.MenuConfirm => Binding.K(Key.Enter),
+                GameBind.MenuBack    => Binding.K(Key.Backspace),
+                GameBind.MenuToggle  => Binding.K(Key.Kp2),
+                GameBind.MenuInfo    => Binding.K(Key.Kp3),
                 _ => Binding.None,
             },
             _ => b switch
@@ -111,6 +132,10 @@ namespace SurvivorGame.Core
                 GameBind.LootAll   => Binding.P(JoyButton.X),
                 GameBind.Inventory => Binding.P(JoyButton.DpadUp),
                 GameBind.Special   => Binding.P(JoyButton.RightShoulder),
+                GameBind.MenuConfirm => Binding.P(JoyButton.A),
+                GameBind.MenuBack    => Binding.P(JoyButton.B),
+                GameBind.MenuToggle  => Binding.P(JoyButton.Y),
+                GameBind.MenuInfo    => Binding.P(JoyButton.X),
                 _ => Binding.None,
             },
         };
@@ -124,22 +149,45 @@ namespace SurvivorGame.Core
             return Map.TryGetValue((s, b), out var v) ? v : Default(s, b);
         }
 
-        /// <summary>Neu belegen. Liegt die Taste im selben Schema schon auf einer anderen Aktion, tauschen beide.</summary>
+        /// <summary>
+        /// Neu belegen. Liegt die Taste im selben Schema schon auf einer anderen Aktion derselben Gruppe
+        /// (Spiel bzw. Menü), tauschen beide. Spiel- und Menütasten dürfen sich überschneiden.
+        /// </summary>
         public static void Set(BindScheme s, GameBind b, Binding value)
         {
             EnsureLoaded();
             var old = Get(s, b);
             foreach (var other in BindsOf(s))
-                if (other != b && Get(s, other).SameAs(value)) Map[(s, other)] = old;
+                if (other != b && IsMenuBind(other) == IsMenuBind(b) && Get(s, other).SameAs(value)) Map[(s, other)] = old;
             Map[(s, b)] = value;
             Save();
+            Changed?.Invoke();
         }
+
+        /// <summary>Belegung geändert (z. B. damit Godots ui_accept/ui_cancel nachgezogen werden).</summary>
+        public static event System.Action Changed;
+
+        /// <summary>Passt das Tasten-Event zu dieser Menütaste in einem der beiden Tastatur-Schemata?</summary>
+        public static bool KeyMatches(InputEventKey k, GameBind b)
+        {
+            Key code = k.PhysicalKeycode != Key.None ? k.PhysicalKeycode : k.Keycode;
+            foreach (var s in new[] { BindScheme.Wasd, BindScheme.Arrows })
+            {
+                var v = Get(s, b);
+                if (v.IsKey && v.Key == code && (v.Loc == KeyLocation.Unspecified || v.Loc == k.Location)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Passt der Gamepad-Knopf zu dieser Menütaste?</summary>
+        public static bool PadMatches(JoyButton button, GameBind b) => Get(BindScheme.Pad, b).Pad == (int)button;
 
         public static void ResetScheme(BindScheme s)
         {
             EnsureLoaded();
             foreach (var b in BindsOf(s)) Map.Remove((s, b));
             Save();
+            Changed?.Invoke();
         }
 
         private static void EnsureLoaded()

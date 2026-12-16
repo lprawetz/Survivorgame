@@ -106,7 +106,7 @@ Ihr Kern: Brand stapelt sich bis 5, bei 5 Stapeln explodiert der Gegner und stec
 
 ---
 
-## 4. Rusk – Steinhaut (Erde, physisch, Stärke)
+## 4. Rusk – Steinhaut (Erde, physisch, Konstitution)
 
 Sein Kern: Steht er still, baut er bis zu 40 % Schadensreduktion auf.
 

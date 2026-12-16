@@ -4,10 +4,13 @@ using SurvivorGame.Tombs;
 namespace SurvivorGame.UI
 {
     /// <summary>
-    /// Dezenter Hinweis auf ein erwachtes Grab der Helden: Ab und zu glimmt am Bildschirmrand
+    /// Dezenter Hinweis auf das nächste Grab der Helden: Ab und zu glimmt am Bildschirmrand
     /// ein Leuchten in der Runenfarbe auf – an der Stelle, hinter der das Grab liegt.
     /// Kein Pfeil, keine Entfernungsangabe: Je näher die Gruppe kommt, desto öfter ruft das Grab.
     /// Ist das Grab im Bild oder schon geöffnet, bleibt es still.
+    ///
+    /// Es ruft nur, wenn ein toter Held darin liegt und die Gruppe näher als die Entfernung ist, in
+    /// TombManager.ForcedMaxTiles (170 Kacheln). Weiter weg bleibt es ebenfalls still.
     /// </summary>
     public partial class TombGlowHint : Control
     {
@@ -15,11 +18,15 @@ namespace SurvivorGame.UI
         [Export] public float NearInterval  { get; set; } = 8f;     // s zwischen Rufen, wenn nah
         [Export] public float FarInterval   { get; set; } = 24f;    // s zwischen Rufen, wenn fern
         [Export] public float NearDistance  { get; set; } = 1500f;  // px
-        [Export] public float FarDistance   { get; set; } = 15000f; // px
         [Export] public float GlowLength    { get; set; } = 720f;   // Ausdehnung entlang des Randes
         [Export] public float GlowDepth     { get; set; } = 380f;   // Ausdehnung ins Bild hinein
 
         private TombManager _tombs;
+        private TombManager.Place _target;
+
+        private static Color HeroColor(TombManager.Place p) =>
+            p.Character != null && Characters.CharacterDatabase.All.TryGetValue(p.Character, out var c)
+                ? TombSite.ElementColor(c.Element) : TombSite.ObeliskCyan;
         private GradientTexture2D _texture;
         private readonly RandomNumberGenerator _rng = new();
 
@@ -61,32 +68,49 @@ namespace SurvivorGame.UI
             {
                 _pulseTime += dt;
                 if (_pulseTime >= PulseDuration) _pulseTime = -1f;
-                if (_tombs?.Site != null && IsInstanceValid(_tombs.Site)) UpdateEdgePoint(out _);
+                if (_target != null) UpdateEdgePoint(out _);
                 QueueRedraw();
                 return;
             }
 
-            if (_tombs == null || !_tombs.IsCalling) return;
+            // Nächstes Grab, in dem ein toter Held liegt (Gräber mit Bruchstück oder Gabe rufen nicht)
+            var camera0 = GetViewport().GetCamera2D();
+            _target = _tombs?.NearestHeroTomb(camera0?.GetScreenCenterPosition() ?? Vector2.Zero);
+            if (_target == null) return;
             if (!UpdateEdgePoint(out float distance)) return; // Grab ist im Bild
+
+            float far = HintRange();
+            if (distance > far)
+            {
+                _cooldown = Mathf.Min(_cooldown, 1.5f); // gleich nach dem Unterschreiten zum ersten Mal rufen
+                return;
+            }
 
             _cooldown -= dt;
             if (_cooldown > 0f) return;
 
-            float t = Mathf.Clamp((distance - NearDistance) / (FarDistance - NearDistance), 0f, 1f);
+            float t = Mathf.Clamp((distance - NearDistance) / (far - NearDistance), 0f, 1f);
             _cooldown  = Mathf.Lerp(NearInterval, FarInterval, t) * _rng.RandfRange(0.75f, 1.25f);
             _pulseTime = 0f;
-            _color     = _tombs.Site.RuneColor;
+            _color     = HeroColor(_target);
+        }
+
+        /// <summary>Ab dieser Entfernung (px) ruft das Grab: so weit, wie ein Grab höchstens von der Gruppe entfernt erscheint.</summary>
+        private float HintRange()
+        {
+            int tile = GameWorld.Instance?.Map?.TileSizePx ?? 64;
+            return Mathf.Max(NearDistance + 1f, _tombs.ForcedMaxTiles * tile);
         }
 
         /// <returns>false, wenn das Grab im sichtbaren Bereich liegt.</returns>
         private bool UpdateEdgePoint(out float worldDistance)
         {
-            var site   = _tombs.Site;
+            var site   = _target;
             var camera = GetViewport().GetCamera2D();
             Vector2 camCenter = camera?.GetScreenCenterPosition() ?? Vector2.Zero;
-            worldDistance = camCenter.DistanceTo(site.GlobalPosition);
+            worldDistance = camCenter.DistanceTo(site.Position);
 
-            Vector2 screen = GetViewport().GetCanvasTransform() * site.GlobalPosition;
+            Vector2 screen = GetViewport().GetCanvasTransform() * site.Position;
             Vector2 size   = GetViewportRect().Size;
             if (new Rect2(Vector2.Zero, size).Grow(-40f).HasPoint(screen)) return false;
 

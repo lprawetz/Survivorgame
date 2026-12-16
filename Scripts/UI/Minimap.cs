@@ -10,9 +10,7 @@ namespace SurvivorGame.UI
     ///   - Entdeckte Dörfer und Legendäre Schmieden kommen aus dem WorldAtlas.
     ///   - Markierungen: Spieler (Spielerfarbe), Händler (Gold) und das Grab der Helden
     ///     (Runenfarbe) – Händler und Grab erst, wenn ihr Standort aufgedeckt ist.
-    ///   - Taste M (Gamepad: Back/Select) schaltet zwischen kleiner Karte und großer Übersicht.
-    ///     Die große Übersicht ist ein durchsichtiges Overlay über dem Spielfeld (Diablo-Stil),
-    ///     sodass man sie offen lassen und weiterspielen kann.
+    ///   - Taste M (Gamepad: Back/Select) öffnet die große Weltkarte (UI.WorldMapScreen, Zeit steht).
     ///
     /// Klein: 1 Kartenpixel = 1 Tile (180 Tiles Ausschnitt).
     /// Groß:  1 Kartenpixel = 2 Tiles, doppelt so groß dargestellt (560 Tiles Ausschnitt).
@@ -64,18 +62,6 @@ namespace SurvivorGame.UI
             _fog = fog;
             _map = map;
             _timer = 0f;
-        }
-
-        public override void _UnhandledInput(InputEvent e)
-        {
-            bool toggle = (e is InputEventKey k && k.Pressed && !k.Echo && k.PhysicalKeycode == Key.M) ||
-                          (e is InputEventJoypadButton j && j.Pressed && j.ButtonIndex == JoyButton.Back);
-            if (!toggle) return;
-            _large = !_large;
-            ApplyLayout();
-            _timer = 0f;
-            if (_fog != null && _map != null) Render(); // sofort, damit kein Frame mit altem Stil erscheint
-            GetViewport().SetInputAsHandled();
         }
 
         private void ApplyLayout()

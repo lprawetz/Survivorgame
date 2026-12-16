@@ -111,7 +111,7 @@ namespace SurvivorGame.Abilities
             _quakeTimer = 4f;
             Vector2 at = Owner.GlobalPosition;
             float radius = 150f * Owner.Stats.AbilityArea;
-            float damage = 30f * Owner.Stats.PhysicalScale * Manager.DamageMultiplier;
+            float damage = 30f * Owner.Stats.ScaleFor(Owner.Data?.PhysicalAttribute ?? Characters.StatAttribute.Strength) * Manager.DamageMultiplier;
             GameWorld.AddToWorld(Owner, AbilityEffect.Ring(at, radius, new Color(0.75f, 0.55f, 0.3f), 0.35f));
             foreach (var e in Targeting.EnemiesInRadius(at, radius))
             {

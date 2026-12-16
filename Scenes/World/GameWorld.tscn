@@ -14,6 +14,10 @@
 [ext_resource type="PackedScene" path="res://Scenes/World/FireEnemy.tscn" id="13_fire"]
 [ext_resource type="PackedScene" path="res://Scenes/World/DesertEnemy.tscn" id="14_desert"]
 [ext_resource type="PackedScene" path="res://Scenes/World/SwampEnemy.tscn" id="15_swamp"]
+[ext_resource type="PackedScene" path="res://Scenes/World/ForestEnemy.tscn" id="15a_forest"]
+[ext_resource type="PackedScene" path="res://Scenes/World/MountainEnemy.tscn" id="15b_mountain"]
+[ext_resource type="PackedScene" path="res://Scenes/World/IslandEnemy.tscn" id="15c_island"]
+[ext_resource type="PackedScene" path="res://Scenes/World/GraveyardEnemy.tscn" id="15d_graveyard"]
 [ext_resource type="PackedScene" path="res://Scenes/World/Boss.tscn" id="16_boss"]
 [ext_resource type="PackedScene" path="res://Scenes/World/Merchant.tscn" id="17_merchant"]
 [ext_resource type="PackedScene" path="res://Scenes/UI/HUD.tscn" id="18_hud"]
@@ -43,6 +47,10 @@ FrostEnemies = Array[PackedScene]([ExtResource("12_frost")])
 FireEnemies = Array[PackedScene]([ExtResource("13_fire")])
 DesertEnemies = Array[PackedScene]([ExtResource("14_desert")])
 SwampEnemies = Array[PackedScene]([ExtResource("15_swamp")])
+ForestEnemies = Array[PackedScene]([ExtResource("15a_forest")])
+MountainEnemies = Array[PackedScene]([ExtResource("15b_mountain")])
+IslandEnemies = Array[PackedScene]([ExtResource("15c_island")])
+GraveyardEnemies = Array[PackedScene]([ExtResource("15d_graveyard")])
 BossScene = ExtResource("16_boss")
 
 [node name="MerchantSpawner" type="Node" parent="."]

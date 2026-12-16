@@ -10,9 +10,12 @@ namespace SurvivorGame.Combat.Enemies
     ///
     ///   Moosmutter     (ab  5 min) heilt Gegner in der Nähe, hält Abstand
     ///   Stachelspucker (ab  7 min) Fernkampf: bläht den Kehlsack und spuckt einen Stachel
+    ///   Rudelführer    (ab  9 min) Gegner folgen ihm und greifen mit ihm an; stirbt er, flieht das Rudel
     ///   Borkenwächter  (ab 10 min) langsamer Panzer, gibt Gegnern in der Nähe einen Borkenschild
     ///   Pfahlträger    (ab 13 min) rammt einen Blutpfahl in den Boden: Gegner im Umkreis schneller/stärker
     ///   Knochenrufer   (ab 16 min) erweckt gefallene Gegner als Knochenknechte
+    ///   Seelenbinder   (ab 19 min) bindet Gegner zu einem Seelenband: Treffer werden auf alle verteilt
+    ///   Sprengkäfer    (ab 14 min) begleiten Pfahlträger, bewachen den Blutpfahl, explodieren dort verstärkt
     ///
     /// Sprites: Assets/Characters/Enemies (vorläufig, erzeugt mit Tools/EnemyArt/Export-Enemies.ps1).
     /// </summary>
@@ -24,13 +27,19 @@ namespace SurvivorGame.Combat.Enemies
         {
             new("moosmutter",     "Moosmutter",     "res://Scenes/World/Enemies/Moosmutter.tscn",     300f),
             new("stachelspucker", "Stachelspucker", "res://Scenes/World/Enemies/Stachelspucker.tscn", 420f),
+            new("rudelfuehrer",   "Rudelführer",    "res://Scenes/World/Enemies/Rudelfuehrer.tscn",   540f),
             new("borkenwaechter", "Borkenwächter",  "res://Scenes/World/Enemies/Borkenwaechter.tscn", 600f),
             new("pfahltraeger",   "Pfahlträger",    "res://Scenes/World/Enemies/Pfahltraeger.tscn",   780f),
             new("knochenrufer",   "Knochenrufer",   "res://Scenes/World/Enemies/Knochenrufer.tscn",   960f),
+            new("seelenbinder",   "Seelenbinder",   "res://Scenes/World/Enemies/Seelenbinder.tscn",   1140f),
         };
 
         public const string BlutpfahlScene     = "res://Scenes/World/Enemies/Blutpfahl.tscn";
         public const string KnochenknechtScene = "res://Scenes/World/Enemies/Knochenknecht.tscn";
+        /// <summary>Sprengkäfer: begleiten ab <see cref="SprengkaeferUnlock"/> die Trupps der Pfahlträger und bewachen deren Blutpfahl.</summary>
+        public const string SprengkaeferScene  = "res://Scenes/World/Enemies/Sprengkaefer.tscn";
+        public const float  SprengkaeferUnlock = 840f; // 14 min
+        public const int    SprengkaeferPerSquad = 3;
         public const string PfahltraegerLeerTexture = "res://Assets/Characters/Enemies/PfahltraegerLeer.png";
 
         /// <summary>Früheste Freischaltung (vorher keine Trupps).</summary>

@@ -47,6 +47,24 @@ namespace SurvivorGame.Villages
         };
         private static readonly string[] Cultures = { "Berg/Erde", "Wasser", "Wind", "Tod", "Feuer", "Überregional" };
 
+        /// <summary>
+        /// Dörfer gibt es in allen Landbiomen; in ruhigen Biomen wie bisher (ohne Zusatzwurf, damit
+        /// bestehende Welten gleich bleiben), in rauen deutlich seltener, im Gebirge/Vulkan am seltensten.
+        /// Wasser und die Sonderinseln (Heldengrab, Drachenfriedhof) bleiben frei.
+        /// </summary>
+        private static float BiomeVillageWeight(BiomeType b) => b switch
+        {
+            _ when System.Array.IndexOf(CalmBiomes, b) >= 0 => 1f,
+            BiomeType.Water or BiomeType.FrozenWater or BiomeType.HeroTomb or BiomeType.DragonGraveyard => 0f,
+            BiomeType.Mountains or BiomeType.IceMountain or BiomeType.Volcano => 0.15f,
+            _ => 0.3f, // Sumpf, Wüste, Eiswüste, Küsten, Asche, Lavahänge, Inseln
+        };
+
+        private static bool IsRough(BiomeType b) => b is BiomeType.Mountains or BiomeType.IceMountain or BiomeType.Volcano;
+
+        /// <summary>Während ein Bergdorf geprüft wird, zählen Fels und Vulkan nicht als Hindernis.</summary>
+        private static bool _roughSite;
+
         public override void _EnterTree() => Instance = this;
         public override void _ExitTree() { if (Instance == this) Instance = null; Village.ResetRest(); }
 
@@ -136,7 +154,7 @@ namespace SurvivorGame.Villages
             return site;
         }
 
-        private static bool IsBlocked(BiomeType b) => System.Array.IndexOf(Blocked, b) >= 0;
+        private static bool IsBlocked(BiomeType b) => System.Array.IndexOf(Blocked, b) >= 0 && !(_roughSite && IsRough(b));
 
         /// <summary>Alle Punkte eines Rings frei? (n Proben)</summary>
         private static bool RingFree(MapGenerator map, Vector2 pos, float dist, int n)
@@ -162,8 +180,17 @@ namespace SurvivorGame.Villages
             var pos = new Vector2((cell.X + rng.RandfRange(0.2f, 0.8f)) * cellPx, (cell.Y + rng.RandfRange(0.2f, 0.8f)) * cellPx);
             if (rng.Randf() > 0.75f) return null;                     // nicht jede Zelle hat ein Dorf
             if (pos.Length() < StartClearance) return null;
-            if (System.Array.IndexOf(CalmBiomes, map.GetBiomeAt(pos)) < 0) return null;
+            var centerBiome = map.GetBiomeAt(pos);
+            float weight = BiomeVillageWeight(centerBiome);
+            if (weight <= 0f) return null;
+            if (weight < 1f && rng.Randf() > weight) return null; // raue Biome: deutlich seltener
+            _roughSite = IsRough(centerBiome);
+            try { return ComputeSiteAt(map, cell, pos, rng); }
+            finally { _roughSite = false; }
+        }
 
+        private VillageSite ComputeSiteAt(MapGenerator map, Vector2I cell, Vector2 pos, RandomNumberGenerator rng)
+        {
             int h = CellHash(cell);
             var site = new VillageSite { Cell = cell, Position = pos, Seed = h };
 
@@ -398,7 +425,7 @@ namespace SurvivorGame.Villages
             Active = null;
         }
 
-        private static string Direction(Vector2 d)
+        public static string Direction(Vector2 d)
         {
             string[] names = { "Osten", "Südosten", "Süden", "Südwesten", "Westen", "Nordwesten", "Norden", "Nordosten" };
             int i = Mathf.PosMod(Mathf.RoundToInt(d.Angle() / (Mathf.Tau / 8f)), 8);

@@ -18,7 +18,9 @@ namespace SurvivorGame.Forge
     public partial class ForgeManager : Node
     {
         [Export] public int   CellTiles      { get; set; } = 240;     // 240 × 64 px ≈ 15400 px
-        [Export] public float CellChance     { get; set; } = 0.6f;
+        // Selten: Eine Schmiede zu finden soll eine echte Aufgabe sein. Nur die erste Zufallszahl der
+        // Zelle entscheidet, darum bleiben die übrigen Schmieden bei gleichem Seed am selben Ort.
+        [Export] public float CellChance     { get; set; } = 0.2f;
         [Export] public float StartClearance { get; set; } = 4500f;
         [Export] public float LoadRange      { get; set; } = 4200f;
         [Export] public float UnloadRange    { get; set; } = 7000f;
@@ -257,6 +259,93 @@ namespace SurvivorGame.Forge
             // Bedienung wie ein Dorfgebäude (Fenster der Esse)
             _station = new Villages.VillageBuilding { BuildingKind = Villages.VillageBuilding.Kind.Esse, CustomTitle = _name };
             AddChild(_station);
+
+            BuildArt();
+        }
+
+        // ─── Neue Weltgrafik: Esse, Pfeiler und Amboss als Sprites ────────
+
+        private Node2D _art;   // y-sortiert bei den Figuren; null = alte Zeichnung
+
+        private static readonly Vector2 HearthAt = new(0, -24), AnvilAt = new(0, 40);
+
+        private static IEnumerable<Vector2> PillarSpots()
+        {
+            for (int i = 0; i < 4; i++)
+                yield return Vector2.FromAngle(Mathf.Tau * i / 4f + Mathf.Pi / 4f) * (Radius - 34f);
+        }
+
+        private void BuildArt()
+        {
+            var hearth = World.PlaceArt.Get("Forge_Hearth");
+            var pillar = World.PlaceArt.Get("Forge_Pillar");
+            var anvil  = World.PlaceArt.Get("Forge_Anvil");
+            if (hearth == null || pillar == null || anvil == null || GameWorld.Instance?.Entities == null) return;
+
+            _art = new Node2D { Name = "ForgeArt", YSortEnabled = true };
+            GameWorld.Instance.Entities.AddChild(_art);
+            _art.GlobalPosition = GlobalPosition;
+
+            // Schatten liegen auf der Plattform (Ebene −5), also darüber – mit frischer Bildschirmkopie
+            var shadows = new Node2D { Name = "ForgeShadows", ZIndex = -4, ZAsRelative = false };
+            shadows.AddChild(new BackBufferCopy { CopyMode = BackBufferCopy.CopyModeEnum.Viewport });
+            AddChild(shadows);
+            var body = new StaticBody2D { Name = "Solid", CollisionLayer = WorldArt.WorldArtLayer.SolidLayer, CollisionMask = 0 };
+            AddChild(body);
+
+            void Place(Villages.VillageDef def, Vector2 at, Shape2D shape, System.Action<Node2D> fx)
+            {
+                var s = Villages.VillageArt.MakeSprite(def, at);
+                _art.AddChild(s);
+                if (Villages.VillageArt.MakeShadow(def, at) is { } sh) shadows.AddChild(sh);
+                if (shape != null)
+                    body.AddChild(new CollisionShape2D { Shape = shape, Position = at - new Vector2(0, Villages.VillageArt.CollisionLift - 4f) });
+                if (fx != null)
+                {
+                    // Effekte als Kind des Sprites: liegen darüber und sortieren mit ihm
+                    var node = new Node2D { Position = new Vector2(0, Villages.VillageArt.SortLift) };
+                    node.Draw += () => fx(node);
+                    node.SetMeta("fx", true);
+                    s.AddChild(node);
+                }
+            }
+
+            Place(hearth, HearthAt, new RectangleShape2D { Size = new Vector2(92, 16) }, DrawHearthFx);
+            int k = 0;
+            foreach (var p in PillarSpots())
+            {
+                int idx = k++;
+                Place(pillar, p, new CircleShape2D { Radius = 10f }, n => DrawPillarFx(n, idx));
+            }
+            Place(anvil, AnvilAt, new RectangleShape2D { Size = new Vector2(52, 12) }, null);
+        }
+
+        public override void _ExitTree()
+        {
+            if (_art != null && IsInstanceValid(_art)) _art.QueueFree();
+        }
+
+        /// <summary>Glut in der Essenmündung und Funken über dem Kamin (Ursprung = Fußpunkt der Esse).</summary>
+        private void DrawHearthFx(Node2D n)
+        {
+            float flicker = 0.75f + 0.25f * Mathf.Sin(_time * 9f) * Mathf.Sin(_time * 5.3f);
+            n.DrawRect(new Rect2(-28, -38, 56, 8), new Color(Glow, 0.45f * flicker));
+            n.DrawRect(new Rect2(-18, -36, 36, 5), new Color(GlowHot, 0.55f * flicker));
+            n.DrawCircle(new Vector2(0, -36), 34f, new Color(Glow, 0.08f * flicker));
+            for (int i = 0; i < 5; i++)
+            {
+                float t = (_time * 0.8f + i * 0.21f) % 1f;
+                Vector2 s = new(Mathf.Sin(i * 2.3f + _time) * 10f, -126f - t * 50f);
+                n.DrawRect(new Rect2(s, new Vector2(3, 3)), new Color(GlowHot, 1f - t));
+            }
+        }
+
+        /// <summary>Glutschale auf dem Pfeiler, langsam pulsierend.</summary>
+        private void DrawPillarFx(Node2D n, int i)
+        {
+            float pulse = 0.5f + 0.5f * Mathf.Sin(_time * 1.6f + i * 1.3f);
+            n.DrawCircle(new Vector2(0, -47), 7f + 2f * pulse, new Color(Glow, 0.18f + 0.2f * pulse));
+            n.DrawRect(new Rect2(-5, -50, 10, 5), new Color(GlowHot, 0.35f + 0.35f * pulse));
         }
 
         /// <summary>Hinweis je nach Rucksack: bereit zum Schmieden, Fortschritt oder die Grundregel.</summary>
@@ -287,6 +376,10 @@ namespace SurvivorGame.Forge
             _hint.Visible = near;
             if (near) _hint.Text = HintText();
             QueueRedraw();
+            if (_art != null && IsInstanceValid(_art))
+                foreach (Node s in _art.GetChildren())
+                    foreach (Node c in s.GetChildren())
+                        if (c is Node2D fx && fx.HasMeta("fx")) fx.QueueRedraw();
         }
 
         public override void _Draw()
@@ -305,6 +398,8 @@ namespace SurvivorGame.Forge
                 var rune = new[] { p + new Vector2(0, -5), p + new Vector2(4, 0), p + new Vector2(0, 5), p + new Vector2(-4, 0) };
                 DrawColoredPolygon(rune, new Color(Glow, 0.35f + 0.5f * pulse));
             }
+
+            if (_art != null) { DrawCelebrate(); return; }
 
             // Steinpfeiler im Kreis
             for (int i = 0; i < 4; i++)
@@ -333,7 +428,20 @@ namespace SurvivorGame.Forge
             DrawColoredPolygon(top, new Color("6A657D"));
             DrawLine(top[0], top[1], StoneLite, 2f);
 
-            // Schmiede-Effekt: Lichtsäule in der Farbe der Waffe
+            DrawCelebrate();
+
+            // Funken über der Esse
+            for (int i = 0; i < 5; i++)
+            {
+                float t = (_time * 0.8f + i * 0.21f) % 1f;
+                Vector2 s = new(Mathf.Sin(i * 2.3f + _time) * 14f, -64f - t * 50f);
+                DrawRect(new Rect2(s, new Vector2(3, 3)), new Color(GlowHot, 1f - t));
+            }
+        }
+
+        /// <summary>Schmiede-Effekt: Lichtsäule in der Farbe der Waffe.</summary>
+        private void DrawCelebrate()
+        {
             if (_celebrate > 0f)
             {
                 float k = _celebrate / CelebrateTime;               // 1 → 0
@@ -348,14 +456,6 @@ namespace SurvivorGame.Forge
                     Vector2 s = new(Mathf.Sin(i * 1.7f) * (30f + 80f * t), -30f - t * 260f);
                     DrawRect(new Rect2(s, new Vector2(3, 3)), new Color(i % 3 == 0 ? GlowHot : _celebrateColor, (1f - t) * a));
                 }
-            }
-
-            // Funken über der Esse
-            for (int i = 0; i < 5; i++)
-            {
-                float t = (_time * 0.8f + i * 0.21f) % 1f;
-                Vector2 s = new(Mathf.Sin(i * 2.3f + _time) * 14f, -64f - t * 50f);
-                DrawRect(new Rect2(s, new Vector2(3, 3)), new Color(GlowHot, 1f - t));
             }
         }
     }

@@ -31,7 +31,7 @@ namespace SurvivorGame.UI
             _backdrop.SetAnchorsPreset(Control.LayoutPreset.FullRect);
             MenuStyle.StyleOverlay(_backdrop, 0.5f);
             AddChild(_backdrop);
-            _host = new SeatHost { Name = "Seats", Theme = MenuStyle.Theme, MenuSource = PauseController.Shop, Backdrop = _backdrop };
+            _host = new SeatHost { Name = "Seats", Theme = MenuStyle.Theme, MenuSource = PauseController.Shop, Backdrop = _backdrop, AlwaysOpaque = true };
             _host.Blocked = () => PauseController.IsPausedFor(PauseController.Menu);
             _host.AllClosed += OnAllClosed;
             AddChild(_host);
@@ -139,7 +139,7 @@ namespace SurvivorGame.UI
         private VBoxContainer _wornBox;
         // Attribute
         private readonly Dictionary<StatAttribute, (Label Value, Label Delta)> _attrRows = new();
-        private Label _hpLabel, _deltaHint;
+        private Label _hpLabel;
 
 
         public override void _Ready()
@@ -233,10 +233,6 @@ namespace SurvivorGame.UI
                 right.AddChild(row);
                 _attrRows[a] = (value, delta);
             }
-            _deltaHint = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
-            _deltaHint.AddThemeFontSizeOverride("font_size", 10);
-            _deltaHint.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.5f));
-            right.AddChild(_deltaHint);
             right.AddChild(MenuStyle.Divider(StatsWidth));
             _hpLabel = new Label();
             _hpLabel.AddThemeFontSizeOverride("font_size", 13);
@@ -282,7 +278,7 @@ namespace SurvivorGame.UI
         // ─── Angebote ─────────────────────────────────────────────────────
 
         private static ItemInstance AsItem(Merchant.Offer o) =>
-            o.Kind == Merchant.OfferKind.Item ? new ItemInstance(o.ItemId) : null;
+            o.Kind == Merchant.OfferKind.Item ? o.Item : null;
 
         private static string ShortName(Merchant.Offer o, ItemInstance item) => o.Kind switch
         {
@@ -394,7 +390,7 @@ namespace SurvivorGame.UI
         }
 
         /// <summary>Karte eines getragenen Teils, farblich als angelegt hinterlegt (MenuStyle.MarkWorn).</summary>
-        private static Control WornCard(ItemInstance worn)
+        internal static Control WornCard(ItemInstance worn)
         {
             var card = new PanelContainer();
             var box = InventoryPanel.InfoCardBox();
@@ -433,16 +429,13 @@ namespace SurvivorGame.UI
         {
             var sm    = Buyer.SetManager;
             var delta = ItemInfo.EquipDelta(sm, preview);
-            bool any  = false;
             foreach (var (a, (value, deltaLabel)) in _attrRows)
             {
                 value.Text = Buyer.Stats.Get(a).ToString();
                 delta.TryGetValue(a, out int d);
-                any |= d != 0;
                 deltaLabel.Text = d == 0 ? "" : d > 0 ? $"▲{d}" : $"▼{-d}";
                 deltaLabel.AddThemeColorOverride("font_color", d > 0 ? ItemInfo.Better : ItemInfo.Worse);
             }
-            _deltaHint.Text = any ? "▲▼ = Änderung beim Anlegen" : "";
         }
 
         private static void Clear(Node container)
@@ -477,8 +470,8 @@ namespace SurvivorGame.UI
 
         private bool ItemWorn(Merchant.Offer offer)
         {
-            string id = offer.ItemId;
-            foreach (var w in Buyer.SetManager.Worn.Values) if (w?.DefId == id) return true;
+            var bought = offer.Item;
+            foreach (var w in Buyer.SetManager.Worn.Values) if (w == bought) return true;
             return false;
         }
     }

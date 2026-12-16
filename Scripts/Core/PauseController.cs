@@ -24,6 +24,8 @@ namespace SurvivorGame.Core
         public const string Group    = "group_menu";
         public const string GameOver = "game_over";
         public const string Cutscene = "cutscene";
+        /// <summary>Weltkarte in der Runde (UI.WorldMapScreen).</summary>
+        public const string Map      = "world_map";
 
         private static readonly HashSet<string> Reasons = new();
         private static readonly Dictionary<int, HashSet<string>> PlayerMenus = new();

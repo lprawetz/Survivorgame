@@ -66,7 +66,7 @@ namespace SurvivorGame.Abilities
     {
         public override string Id             => "mor_seelenernte";
         public override string Name           => "Seelenernte";
-        public override string Description    => "Passiv: Getötete Gegner erheben sich mit einer Chance als Skelett-Diener. Diener werden durch Seelen stärker.";
+        public override string Description    => "Passiv: Getötete Gegner erheben sich mit einer Chance als Skelett-Diener. Diener ziehen nahe Gegner auf sich und werden durch Seelen stärker.";
         public override string ExtraLabel     => "Chance";
         public override bool   ExtraIsPercent => true;
         public override (string Name, string Description) MasteryA => ("Knochenheer", "+4 Diener gleichzeitig.");
@@ -102,10 +102,18 @@ namespace SurvivorGame.Abilities
             {
                 Owner = Owner, GlobalPosition = enemy.GlobalPosition, Lifetime = Dur(s.Duration),
                 Size = Mastery == 2 ? 1.4f : 1f, Look = MinionLook.Skeleton,
+                LureRadius = Mastery == 2 ? 160f : 110f,   // Diener ziehen nahe Gegner auf sich
                 OnStrike = (mi, e) => Hit(e, s.Damage * SoulFactor),
             };
             _minions.Add(minion);
-            Spawn(minion);
+            // Eine Seele fährt in die Knochen des Gefallenen – erst dann erhebt sich der Diener
+            var rise = BendingForm.Create(BendingShape.SoulIntoBones, enemy.GlobalPosition, duration: 0.5f);
+            rise.OnEnd = _ =>
+            {
+                if (Alive && GodotObject.IsInstanceValid(minion) && !minion.IsInsideTree()) Spawn(minion);
+                else if (GodotObject.IsInstanceValid(minion) && !minion.IsInsideTree()) minion.Free();
+            };
+            Spawn(rise);
         }
     }
 
@@ -114,7 +122,7 @@ namespace SurvivorGame.Abilities
     {
         public override string Id          => "mor_grabeskaelte";
         public override string Name        => "Grabeskälte";
-        public override string Description => "Eine eisige Aura umgibt Morvaine: Gegner darin werden verlangsamt, richten weniger Schaden an und erleiden Schaden (stärker mit Seelen).";
+        public override string Description => "Ein Kreis klagender Seelen umgibt Morvaine: Gegner darin werden verlangsamt, richten weniger Schaden an und erleiden Schaden (stärker mit Seelen).";
         public override (string Name, string Description) MasteryA => ("Ewiger Winter", "Aura 50 % größer.");
         public override (string Name, string Description) MasteryB => ("Totenfrost", "Dreifacher Schaden, stärkere Verlangsamung.");
 
@@ -139,12 +147,23 @@ namespace SurvivorGame.Abilities
                 Spawn(_aura);
             }
             _aura.Radius = Area(S.Radius);
+            // Die Kälte ist Totenkälte: ein Kreis klagender Seelen umkreist Morvaine
+            if (_circle == null || !GodotObject.IsInstanceValid(_circle))
+            {
+                _circle = new BendingForm { Shape = BendingShape.SoulCircle, GlobalPosition = Pos, Follow = Owner, Duration = -1f };
+                Spawn(_circle);
+            }
+            _circle.Radius = _aura.Radius;
         }
+
+        private BendingForm _circle;
 
         public override void Detach()
         {
             if (_aura != null && GodotObject.IsInstanceValid(_aura)) _aura.Close();
             _aura = null;
+            if (_circle != null && GodotObject.IsInstanceValid(_circle)) _circle.Close();
+            _circle = null;
         }
 
         protected override bool Trigger()
@@ -152,6 +171,7 @@ namespace SurvivorGame.Abilities
             if (_aura == null || !GodotObject.IsInstanceValid(_aura)) Rebuild();
             var s = S;
             _aura.Radius = Area(s.Radius);
+            if (_circle != null && GodotObject.IsInstanceValid(_circle)) _circle.Radius = _aura.Radius;
             _aura.GlobalPosition = Pos;
             foreach (var e in Targeting.EnemiesInRadius(Pos, _aura.Radius))
             {
@@ -261,6 +281,7 @@ namespace SurvivorGame.Abilities
             float r = Area(s.Radius);
             var list = Targeting.EnemiesInRadius(Pos, r);
             if (list.Count == 0) return false;
+            Spawn(new BendingForm { Shape = BendingShape.SoulBell, GlobalPosition = Pos, Follow = Owner, Duration = 0.6f }); // Glocke aus Seelenlicht
             Spawn(new SkillZone { Owner = Owner, GlobalPosition = Pos, Shape = ZoneShape.Ring, Radius = r, GrowTime = 0.3f, Duration = 0.4f, Color = Col, AboveEntities = true });
             foreach (var e in list)
             {

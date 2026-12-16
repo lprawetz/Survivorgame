@@ -27,6 +27,10 @@ namespace SurvivorGame.UI.Menus
             public string   Detail;
             public Vector2  WorldPos;   // Markierung auf der Karte
             public Vector2? Spawn;      // null = zentraler Spawn (GameWorld sucht den Platz selbst)
+            /// <summary>Karte in der Runde: Spielerposition (Punkt in Spielerfarbe) statt Startpunkt-Symbol.</summary>
+            public Color?   PlayerColor;
+            /// <summary>Ort hat sein Symbol schon (Schmiede, Turm, Hort): nur Auswahlring und Name.</summary>
+            public bool     NoIcon;
         }
 
         private readonly List<Option> _options = new();
@@ -146,7 +150,7 @@ namespace SurvivorGame.UI.Menus
         private void UpdateSeedLabel()
         {
             string name = _worlds.Find(w => w.Seed == _atlas.Seed)?.Label ?? _atlas.Seed.ToString();
-            _seedLabel.Text = $"Welt „{name}“  ·  {_atlas.Villages.Count} Dörfer  ·  {_atlas.Forges.Count} Legendäre Schmieden  ·  {_atlas.Lairs.Count} Horte entdeckt";
+            _seedLabel.Text = $"Welt „{name}“  ·  {_atlas.Villages.Count} Dörfer  ·  {_atlas.Forges.Count} Legendäre Schmieden  ·  {_atlas.Lairs.Count} Horte  ·  {_atlas.Towers.Count} Türme entdeckt";
         }
 
         private void BuildWorldPanel()
@@ -797,6 +801,15 @@ namespace SurvivorGame.UI.Menus
                 if (showNames) DrawLabel(font, p + new Vector2(0, 12f * iconScale + 10f), f.Name, 12, new Color("FDCA3A"));
             }
 
+            // Entdeckte Türme (nur zur Orientierung; in jeder Runde wieder benutzbar)
+            foreach (var t in Atlas?.Towers ?? new List<WorldAtlas.Place>())
+            {
+                Vector2 p = TileToScreen(WorldToTile(t.Position));
+                if (!new Rect2(Vector2.Zero, Size).Grow(40f).HasPoint(p)) continue;
+                Minimap.DrawTowerIcon(this, p, iconScale, false);
+                if (showNames) DrawLabel(font, p + new Vector2(0, 10f * iconScale + 10f), t.Name, 11, new Color(MenuStyle.TextNormal, 0.75f));
+            }
+
             // Horte Legendärer Gegner mit Status
             foreach (var l in Atlas?.Lairs ?? new List<WorldAtlas.Place>())
             {
@@ -826,10 +839,17 @@ namespace SurvivorGame.UI.Menus
                     DrawArc(p, 13f * iconScale + 3f * pulse, 0f, Mathf.Tau, 40, MenuStyle.Accent, 2f);
                 }
 
-                if (o.Spawn == null) DrawCenterIcon(this, p, iconScale);
+                if (o.PlayerColor is Color pc)
+                {
+                    DrawCircle(p, 6.5f * iconScale * 0.8f, Outline);
+                    DrawCircle(p, 5f * iconScale * 0.8f, pc);
+                    DrawCircle(p + new Vector2(-1.2f, -1.2f) * iconScale * 0.8f, 1.8f * iconScale * 0.8f, pc.Lightened(0.5f));
+                }
+                else if (o.NoIcon) { }
+                else if (o.Spawn == null) DrawCenterIcon(this, p, iconScale);
                 else Minimap.DrawVillageIcon(this, p, iconScale);
 
-                if (showNames || sel)
+                if ((showNames && !o.NoIcon) || sel) // Orte mit eigenem Symbol beschriften sich selbst
                     DrawLabel(font, p + new Vector2(0, -12f * iconScale - 6f), o.Name, sel ? 15 : 12,
                          sel ? MenuStyle.TitleColor : new Color(MenuStyle.TextNormal, 0.85f));
             }
@@ -907,6 +927,19 @@ namespace SurvivorGame.UI.Menus
 
         public override void _Ready() => MouseFilter = MouseFilterEnum.Ignore;
 
+        /// <summary>Karte in der Runde (WorldMapScreen): Spieler und Türme statt Startpunkten.</summary>
+        public bool InRun;
+
+        private static readonly (string Text, System.Action<CanvasItem, Vector2, float> Draw)[] RunEntries =
+        {
+            ("Spieler",                (c, p, t) => { c.DrawCircle(p, 6f, Outline); c.DrawCircle(p, 4.5f, MenuStyle.Accent); }),
+            ("Dorf",                   (c, p, t) => Minimap.DrawVillageIcon(c, p, IconScale)),
+            ("Legendäre Schmiede",     (c, p, t) => Minimap.DrawForgeIcon(c, p, IconScale, t)),
+            ("Turm",                   (c, p, t) => Minimap.DrawTowerIcon(c, p, IconScale, false)),
+            ("Hort · Gegner lauert",   (c, p, t) => Minimap.DrawLairIcon(c, p, IconScale * 0.85f, t, false)),
+            ("Hort · besiegt",         (c, p, t) => Minimap.DrawLairIcon(c, p, IconScale * 0.85f, t, true)),
+        };
+
         public override void _Process(double delta)
         {
             _time += (float)delta;
@@ -916,11 +949,12 @@ namespace SurvivorGame.UI.Menus
         public override void _Draw()
         {
             var font = ThemeDB.FallbackFont;
+            var entries = InRun ? RunEntries : Entries;
             float total = -Gap;
-            var widths = new float[Entries.Length];
-            for (int i = 0; i < Entries.Length; i++)
+            var widths = new float[entries.Length];
+            for (int i = 0; i < entries.Length; i++)
             {
-                widths[i] = IconW + font.GetStringSize(Entries[i].Text, HorizontalAlignment.Left, -1, FontSize).X;
+                widths[i] = IconW + font.GetStringSize(entries[i].Text, HorizontalAlignment.Left, -1, FontSize).X;
                 total += widths[i] + Gap;
             }
 
@@ -931,12 +965,12 @@ namespace SurvivorGame.UI.Menus
 
             float x = Size.X / 2f - total / 2f, cy = Size.Y / 2f;
             float textY = cy + font.GetAscent(FontSize) / 2f - 2f;
-            for (int i = 0; i < Entries.Length; i++)
+            for (int i = 0; i < entries.Length; i++)
             {
-                Entries[i].Draw(this, new Vector2(x + IconW / 2f - 2f, cy), _time);
+                entries[i].Draw(this, new Vector2(x + IconW / 2f - 2f, cy), _time);
                 var pos = new Vector2(x + IconW, textY);
-                DrawStringOutline(font, pos, Entries[i].Text, HorizontalAlignment.Left, -1, FontSize, 4, Outline);
-                DrawString(font, pos, Entries[i].Text, HorizontalAlignment.Left, -1, FontSize, new Color(MenuStyle.TextNormal, 0.9f));
+                DrawStringOutline(font, pos, entries[i].Text, HorizontalAlignment.Left, -1, FontSize, 4, Outline);
+                DrawString(font, pos, entries[i].Text, HorizontalAlignment.Left, -1, FontSize, new Color(MenuStyle.TextNormal, 0.9f));
                 x += widths[i] + Gap;
             }
         }

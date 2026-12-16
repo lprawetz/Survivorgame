@@ -186,6 +186,15 @@ namespace SurvivorGame.Combat
             return removed;
         }
 
+        /// <summary>Gibt einen Gegenstand ab, egal ob angelegt oder im Rucksack (z. B. Fallenlassen).</summary>
+        public bool Discard(ItemInstance item)
+        {
+            if (item == null) return false;
+            foreach (var (slot, it) in _worn)
+                if (it == item) { _worn.Remove(slot); Changed(); return true; }
+            return RemoveFromBag(item);
+        }
+
         /// <summary>Alle Gegenstände (getragen zuerst) – für Schmied und Verzauberer.</summary>
         public IEnumerable<ItemInstance> AllItems()
         {

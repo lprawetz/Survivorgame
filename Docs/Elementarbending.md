@@ -104,4 +104,6 @@ Umgesetzt für alle Geschosse und Flächen (`Scripts/Abilities/ElementFx.cs`):
 Verhalten je Element: Feuer steigt als Glut auf, Erde fällt als Geröll, Wasser spritzt als Tropfen, Wind zieht als Schlieren, Seelen schweben als schwankende Irrlichter.
 Farben aus der Spielpalette, kein Türkis (XP/Obelisk).
 
-Noch offen: eigene Formen für einzelne Fähigkeiten, z. B. Steine, die aus dem Boden brechen (Steinwurf), die Windsilhouette (Scherenschnitt) oder die Seele, die in Knochen fährt (Seelenernte).
+Eigene Formen (`Scripts/Abilities/BendingForms.cs`, Wassergestalt in `SkillDecoy`): Steinwurf (Stein bricht aus dem Boden), Ruf der Tiefe (Bodenwellen tragen Gegner heran), Spiegelbild (Gestalt aus Wasser, steigt aus einer Pfütze und zerfließt), Grabeskälte (Kreis klagender Seelen), Seelenernte (Seele fährt in die Knochen, erst dann erhebt sich der Diener), Totenglocke (Glocke aus Seelenlicht).
+
+Noch offen: weitere eigene Formen, z. B. die Windsilhouette (Scherenschnitt).

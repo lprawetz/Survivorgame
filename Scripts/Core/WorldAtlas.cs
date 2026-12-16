@@ -7,6 +7,7 @@ namespace SurvivorGame.Core
     /// Dauerhaftes Wissen über eine Welt (einen Seed), über alle Runden hinweg:
     ///   - aufgedeckte Tiles (Fog of War, je Chunk 256 Bytes Biom bzw. 255 = unbekannt)
     ///   - entdeckte Dörfer und Legendäre Schmieden mit ihren beim Entdecken gewürfelten Namen
+    ///   - entdeckte Horte Legendärer Gegner und Türme
     ///
     /// Während einer Runde arbeitet das Spiel auf einer Kopie (<see cref="RunCopy"/>). Nur wenn die
     /// Runde geschafft wird, übernimmt <see cref="CommitRun"/> sie dauerhaft – wer stirbt, verliert,
@@ -34,6 +35,8 @@ namespace SurvivorGame.Core
         public List<Place> Forges   { get; } = new();
         /// <summary>Entdeckte Horte Legendärer Gegner.</summary>
         public List<Place> Lairs    { get; } = new();
+        /// <summary>Entdeckte Türme (Name = Art, z. B. „Leuchtturm“).</summary>
+        public List<Place> Towers   { get; } = new();
         /// <summary>Besiegte Legendäre Gegner: Hort-Schlüssel → geschaffte Runden bis zur Rückkehr.</summary>
         public Dictionary<string, int> FoeReturns { get; } = new();
 
@@ -53,6 +56,7 @@ namespace SurvivorGame.Core
             foreach (var p in Villages) c.Villages.Add(new Place { Cell = p.Cell, Position = p.Position, Name = p.Name });
             foreach (var p in Forges)   c.Forges.Add(new Place { Cell = p.Cell, Position = p.Position, Name = p.Name });
             foreach (var p in Lairs)    c.Lairs.Add(new Place { Cell = p.Cell, Position = p.Position, Name = p.Name, Key = p.Key });
+            foreach (var p in Towers)   c.Towers.Add(new Place { Cell = p.Cell, Position = p.Position, Name = p.Name });
             foreach (var (k, v) in FoeReturns) c.FoeReturns[k] = v;
             return c;
         }
@@ -77,16 +81,18 @@ namespace SurvivorGame.Core
             ["villages"] = PlacesToArray(Villages),
             ["forges"]   = PlacesToArray(Forges),
             ["lairs"]    = PlacesToArray(Lairs),
+            ["towers"]   = PlacesToArray(Towers),
             ["foeReturns"] = ReturnsToDict(FoeReturns),
         };
 
         public void RestorePlaces(Godot.Collections.Dictionary d)
         {
             if (d == null || d.Count == 0) return;
-            Villages.Clear(); Forges.Clear(); Lairs.Clear(); FoeReturns.Clear();
+            Villages.Clear(); Forges.Clear(); Lairs.Clear(); Towers.Clear(); FoeReturns.Clear();
             ReadPlaces(SessionSave.Arr(d, "villages"), Villages);
             ReadPlaces(SessionSave.Arr(d, "forges"), Forges);
             ReadPlaces(SessionSave.Arr(d, "lairs"), Lairs);
+            ReadPlaces(SessionSave.Arr(d, "towers"), Towers);
             ReadReturns(SessionSave.Dict(d, "foeReturns"), FoeReturns);
         }
 
@@ -129,6 +135,18 @@ namespace SurvivorGame.Core
             return p;
         }
 
+        public Place FindTower(Vector2I cell) => Towers.Find(p => p.Cell == cell);
+
+        public Place AddTower(Vector2I cell, Vector2 pos, string kindName)
+        {
+            var p = FindTower(cell);
+            if (p != null) return p;
+            p = new Place { Cell = cell, Position = pos, Name = kindName };
+            Towers.Add(p);
+            if (!IsRunCopy) Save();
+            return p;
+        }
+
         public Place AddForge(Vector2I cell, Vector2 pos, string name)
         {
             var p = FindForge(cell);
@@ -156,6 +174,7 @@ namespace SurvivorGame.Core
                 ["villages"] = PlacesToArray(Villages),
                 ["forges"]   = PlacesToArray(Forges),
                 ["lairs"]    = PlacesToArray(Lairs),
+                ["towers"]   = PlacesToArray(Towers),
                 ["foeReturns"] = ReturnsToDict(FoeReturns),
             };
 
@@ -191,6 +210,7 @@ namespace SurvivorGame.Core
             ReadPlaces(SessionSave.Arr(root, "villages"), atlas.Villages);
             ReadPlaces(SessionSave.Arr(root, "forges"), atlas.Forges);
             ReadPlaces(SessionSave.Arr(root, "lairs"), atlas.Lairs);
+            ReadPlaces(SessionSave.Arr(root, "towers"), atlas.Towers);
             ReadReturns(SessionSave.Dict(root, "foeReturns"), atlas.FoeReturns);
             return atlas;
         }

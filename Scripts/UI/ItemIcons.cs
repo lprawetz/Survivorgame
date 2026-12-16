@@ -18,12 +18,20 @@ namespace SurvivorGame.UI
         public static Texture2D ForPiece(string setId, EquipmentSlot slot) => Load($"{setId}_{slot}");
         public static Texture2D Potion => Load("Potion");
         public static Texture2D ForItem(ItemDef item) => item == null ? null : Load(item.Icon);
+
+        /// <summary>
+        /// Icon einer Fähigkeit (Assets/UI/Abilities/{Id}.png, erzeugt mit Tools/gen_ability_icons.js).
+        /// Legendäre Startattacken teilen die Id und damit das Icon ihrer Grundattacke.
+        /// </summary>
+        public static Texture2D ForAbility(Abilities.Ability a) => a == null ? null : Load(a.Id, AbilityFolder);
         public static Texture2D ForMaterial(MaterialType m) => Load(MaterialCatalog.Icon(m));
 
-        private static Texture2D Load(string name)
+        public const string AbilityFolder = "res://Assets/UI/Abilities/";
+
+        private static Texture2D Load(string name, string folder = Folder)
         {
-            if (_cache.TryGetValue(name, out var cached)) return cached;
-            string path = Folder + name + ".png";
+            if (_cache.TryGetValue(folder + name, out var cached)) return cached;
+            string path = folder + name + ".png";
             Texture2D tex = null;
             if (ResourceLoader.Exists(path))
                 tex = GD.Load<Texture2D>(path);
@@ -32,7 +40,7 @@ namespace SurvivorGame.UI
                 var img = Image.LoadFromFile(ProjectSettings.GlobalizePath(path));
                 if (img != null && !img.IsEmpty()) tex = ImageTexture.CreateFromImage(img);
             }
-            _cache[name] = tex;
+            _cache[folder + name] = tex;
             return tex;
         }
 

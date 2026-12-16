@@ -261,6 +261,8 @@ namespace SurvivorGame.Villages
             float ca = c > 0f ? Mathf.Min(1f, (1f - c) * 6f) * c : 0f;  // schnell an, langsam aus
             Color glow = ca > 0f ? ShrineGlow.Lerp(_celebrateColor, Mathf.Min(1f, ca * 2f)) : ShrineGlow;
 
+            if (HouseDef != null) { DrawShrineLights(pulse, ca, glow); return; }
+
             // Bodenschein
             DrawCircle(new Vector2(0, 6), 46f + 30f * ca, new Color(glow, 0.10f + 0.06f * pulse + 0.2f * ca));
 
@@ -291,6 +293,27 @@ namespace SurvivorGame.Villages
 
             // Schwebendes Licht über der Schale
             Vector2 orb = new(0, -52 + Mathf.Sin(_time * 2.2f) * 3f);
+            DrawOrbAndRitual(orb, pulse, c, ca, glow);
+        }
+
+        /// <summary>
+        /// Schrein mit Sprite (Tools/WorldArt/PlaceGen.cs): nur das Leuchtende – Runen in den Säulenrillen,
+        /// Licht über der Schale und das Ritual. Koordinaten passen zur Geometrie des Sprites.
+        /// </summary>
+        private void DrawShrineLights(float pulse, float ca, Color glow)
+        {
+            float c = _celebrate / CelebrateTime;
+            DrawSetTransform(new Vector2(SignOffset.X, Lift));
+            Color rune = new(glow, 0.45f + 0.35f * pulse + 0.2f * ca);
+            foreach (float xc in new[] { -28f, 28f })
+                foreach (float h in new[] { 28f, 41f, 54f })
+                    DrawRect(new Rect2(xc - 1f, -17.5f - h - 6f, 2f, 6f), rune);
+            DrawCircle(new Vector2(0, -58), 10f, new Color(glow, 0.12f + 0.08f * pulse));   // Schein in der Schale
+            DrawOrbAndRitual(new Vector2(0, -74 + Mathf.Sin(_time * 2.2f) * 3f), pulse, c, ca, glow);
+        }
+
+        private void DrawOrbAndRitual(Vector2 orb, float pulse, float c, float ca, Color glow)
+        {
             DrawCircle(orb, 12f + 8f * ca, new Color(glow, 0.18f + 0.1f * pulse));
             DrawCircle(orb, 6f + 3f * ca, new Color(glow, 0.7f));
             DrawCircle(orb, 3f, new Color("FCF3D9"));

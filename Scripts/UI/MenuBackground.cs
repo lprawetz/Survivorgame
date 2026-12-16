@@ -12,7 +12,7 @@ namespace SurvivorGame.UI
     {
         public enum Layout { LeftPanel, Dimmed }
 
-        public const string BackgroundPath = "res://Assets/UI/MainMenu_Background.jpg";
+        public const string BackgroundPath = "res://Assets/UI/MainMenu_Background_pixel.png";
 
         // Position der Obeliskspitze im Bild (Bildkoordinaten 0–1)
         private static readonly Vector2 ObeliskTip = new(0.5f, 0.245f);
@@ -40,7 +40,7 @@ namespace SurvivorGame.UI
         public override void _Draw()
         {
             Vector2 size = Size;
-            DrawRect(new Rect2(Vector2.Zero, size), new Color("#05101A"));
+            DrawRect(new Rect2(Vector2.Zero, size), MenuStyle.Deep);
 
             Rect2 imageRect = CoverRect(size);
             if (_texture != null)
@@ -56,7 +56,7 @@ namespace SurvivorGame.UI
                 DrawCircle(tip, r, new Color(MenuStyle.Accent, (0.02f + 0.02f * pulse) * (1.2f - i * 0.12f)));
             }
 
-            var dark = new Color(0.01f, 0.03f, 0.05f);
+            var dark = MenuStyle.Deep;
             if (Mode == Layout.LeftPanel)
             {
                 // Dunkler Verlauf links (Lesbarkeit von Titel und Buttons)
@@ -71,9 +71,9 @@ namespace SurvivorGame.UI
 
             // Leichte Vignette oben und unten
             DrawPolygon(new[] { Vector2.Zero, new Vector2(size.X, 0), new Vector2(size.X, size.Y * 0.18f), new Vector2(0, size.Y * 0.18f) },
-                new[] { new Color(0, 0, 0, 0.45f), new Color(0, 0, 0, 0.45f), new Color(0, 0, 0, 0f), new Color(0, 0, 0, 0f) });
+                new[] { new Color(dark, 0.45f), new Color(dark, 0.45f), new Color(dark, 0f), new Color(dark, 0f) });
             DrawPolygon(new[] { new Vector2(0, size.Y * 0.8f), new Vector2(size.X, size.Y * 0.8f), size, new Vector2(0, size.Y) },
-                new[] { new Color(0, 0, 0, 0f), new Color(0, 0, 0, 0f), new Color(0, 0, 0, 0.5f), new Color(0, 0, 0, 0.5f) });
+                new[] { new Color(dark, 0f), new Color(dark, 0f), new Color(dark, 0.5f), new Color(dark, 0.5f) });
         }
 
         /// <summary>Bild bildschirmfüllend (Seitenverhältnis erhalten), leicht nach unten versetzt,
