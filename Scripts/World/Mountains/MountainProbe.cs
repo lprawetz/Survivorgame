@@ -15,9 +15,11 @@ namespace SurvivorGame.World.Mountains
     /// Erzeugen, ob jeder Bereich erreichbar ist (sonst nächster Seed). Aussichtspunkte werden gesucht:
     /// hohe Wegstellen, von denen ein besonderer Ort tatsächlich im Bild zu sehen ist.
     ///
-    /// Gezeichnet wird alles von Shaders/MountainTerrain.gdshader (Höhenkarte schräg von oben, leichte
-    /// Perspektive, Absinken hinter der Kamera, Ausblenden um die Figur); Figuren und Objekte nutzen
-    /// Shaders/MountainSprite.gdshader. Begehbar ist, wo das Gelände flach genug ist.
+    /// Gezeichnet wird alles von Shaders/MountainTerrain.gdshader (Höhenkarte schräg von oben ohne Parallaxe,
+    /// Sichtbereich um die Figur mit Schnitt auf Figurenhöhe; Absinken nur noch zum Vergleich); Figuren und
+    /// Objekte nutzen Shaders/MountainSprite.gdshader. Begehbar ist, wo das Gelände flach genug ist.
+    ///
+    /// Übergabe, Entscheidungen, offene Punkte: Docs/Gebirge_Technik.md · Regeln: Docs/Generierungsregeln.md
     ///
     /// Tasten: WASD/Pfeile/Stick laufen · R neue Welt · T Absinken an/aus · C Sichtbereich an/aus.
     /// Start mit „-- --shots=Ordner“ läuft mehrere Seeds automatisch ab und macht Testbilder.

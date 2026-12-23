@@ -97,7 +97,8 @@ Neue Weltgrafik (Option „Neue Weltgrafik (Probe)“): Boden-Shader aus der Bio
       Aussichtspunkte auf den Pässen zeigen im Dunst einen erreichbaren Ort. Perspektive bleibt Draufsicht.
       **Stilprobe**: `Scenes/Probe/MountainProbe.tscn` (Code: `Scripts/World/Mountains/MountainProbe.cs`,
       `Shaders/MountainTerrain.gdshader`, `MountainSprite.gdshader`, `MountainCommon.gdshaderinc`).
-      **Offen**: Probe begutachten; dann Einbau in die echte Welt (ersetzt `CliffMap`, Gegner/Geschosse/Sortierung an
+      Stand, Entscheidungen und Schwächen: `Docs/Gebirge_Technik.md`; Regeln: `Docs/Generierungsregeln.md`.
+      **Offen**: Probe weiter begutachten; dann Einbau in die echte Welt (ersetzt `CliffMap`, Gegner/Geschosse/Sortierung an
       der Höhenkarte, Platzierung von Dörfern, Gräbern, Horten, Schmieden); weitere Geländeformen (Tafelberge,
       Krater, Flusstäler) danach
 - [ ] **Gebirgsprobe: zu viele verworfene Seeds** – oft ist ein Bereich nicht erreichbar oder es passen keine drei
