@@ -156,6 +156,10 @@ namespace SurvivorGame.Poi
         private readonly Dictionary<Vector2I, CacheSpot?> _cacheSpots = new();
         private readonly Dictionary<Vector2I, TowerSpot?> _towerSpots = new();
 
+        /// <summary>Insel ohne Steg und Fähre oder Grabinsel: kein Platz für Verstecke und Türme.</summary>
+        private static bool Unreachable(MapGenerator map, Vector2 pos) =>
+            map.NearForcedTomb(map.WorldToTile(pos), 4) || Tombs.IslandManager.Instance?.IsUnreachableIsland(pos) == true;
+
         private CacheSpot? FindCache(MapGenerator map, Vector2I cell, float cellPx)
         {
             if (_cacheSpots.TryGetValue(cell, out var known)) return known;
@@ -166,7 +170,7 @@ namespace SurvivorGame.Poi
                 {
                     var pos = new Vector2((cell.X + rng.RandfRange(0.1f, 0.9f)) * cellPx, (cell.Y + rng.RandfRange(0.1f, 0.9f)) * cellPx);
                     var biome = map.GetBiomeAt(pos);
-                    if (IsBlocked(biome) || !IsFree(pos, 120f)) continue;
+                    if (IsBlocked(biome) || !IsFree(pos, 120f) || Unreachable(map, pos)) continue;
 
                     // Wertstufe: weiter draußen sind die wertvollen häufiger
                     float tiles = pos.Length() / map.TileSizePx;
@@ -191,7 +195,7 @@ namespace SurvivorGame.Poi
                 for (int attempt = 0; attempt < 10; attempt++)
                 {
                     var pos = new Vector2((cell.X + rng.RandfRange(0.15f, 0.85f)) * cellPx, (cell.Y + rng.RandfRange(0.15f, 0.85f)) * cellPx);
-                    if (IsBlocked(map.GetBiomeAt(pos)) || !IsFree(pos, 260f)) continue;
+                    if (IsBlocked(map.GetBiomeAt(pos)) || !IsFree(pos, 260f) || Unreachable(map, pos)) continue;
 
                     // Art nach Umgebung: Wasser nah → Leuchtturm, Berge nah → Aussichtspunkt, sonst Wachturm
                     bool coast = false, high = false;

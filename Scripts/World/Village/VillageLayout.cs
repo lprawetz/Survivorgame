@@ -26,6 +26,9 @@ namespace SurvivorGame.Villages
         /// <summary>Abstand vom Dorfmittelpunkt bis zum ersten Wasser auf der Seeseite.</summary>
         public float        ShoreDist;
 
+        /// <summary>Fährdorf am Grabsee: Der Steg führt zur Fähre (Tombs.Ferry), statt des kleinen Boots.</summary>
+        public bool         Ferry;
+
         public bool IsLake => LakeDir >= 0;
         public static Vector2 Cardinal(int dir) => dir switch { 0 => Vector2.Right, 1 => Vector2.Down, 2 => Vector2.Left, _ => Vector2.Up };
     }
@@ -66,6 +69,35 @@ namespace SurvivorGame.Villages
         // Seedorf
         public Vector2 PierStart, PierDir;
         public int     PierSegments;
+
+        /// <summary>Stegstücke eines Seedorfs: vom Tor bis drei Stücke über das Ufer hinaus (3–9).</summary>
+        public static int PierSegmentsFor(VillageSite site)
+        {
+            float len = Mathf.Max(0f, site.ShoreDist - (site.Radius + 30f)) + 64f * 3f;
+            return Mathf.Clamp(Mathf.CeilToInt(len / 64f), 3, 9);
+        }
+
+        /// <summary>Steg eines Seedorfs als begehbare Fläche (Fußpunkte, relativ zur Dorfmitte).</summary>
+        public static Rect2 PierRectFor(VillageSite site)
+        {
+            var dir = VillageSite.Cardinal(site.LakeDir);
+            return PierRect(dir * (site.Radius + 30f), dir, PierSegmentsFor(site));
+        }
+
+        /// <summary>
+        /// Begehbare Fläche eines Stegs aus 64-px-Stücken (Mitte des ersten Stücks, Richtung, Anzahl). Die Planken
+        /// liegen 10 px hoch, darum sitzt die Fläche etwas über den Mittelpunkten.
+        /// </summary>
+        public static Rect2 PierRect(Vector2 start, Vector2 dir, int segments)
+        {
+            Vector2 a = start - dir * 40f, b = start + dir * (64f * (segments - 1) + 34f);
+            Vector2 across = new Vector2(Mathf.Abs(dir.Y), Mathf.Abs(dir.X)) * 26f;
+            Vector2 min = a.Min(b) - across - new Vector2(0f, 8f), max = a.Max(b) + across - new Vector2(0f, 8f);
+            return new Rect2(min, max - min);
+        }
+
+        /// <summary>Ende eines Stegs (äußere Kante des letzten Stücks), relativ zu seinem Ursprung.</summary>
+        public static Vector2 PierEnd(Vector2 start, Vector2 dir, int segments) => start + dir * (64f * (segments - 1) + 34f);
         public Vector2 Boat;
 
         public const float GateHalfWidth = 78f;
@@ -140,8 +172,7 @@ namespace SurvivorGame.Villages
             {
                 PierDir = VillageSite.Cardinal(_site.LakeDir);
                 PierStart = PierDir * (R + 30f);
-                float len = Mathf.Max(0f, _site.ShoreDist - (R + 30f)) + 64f * 3f;
-                PierSegments = Mathf.Clamp(Mathf.CeilToInt(len / 64f), 3, 9);
+                PierSegments = PierSegmentsFor(_site);
                 Vector2 side = new Vector2(-PierDir.Y, PierDir.X);
                 Boat = PierStart + PierDir * (64f * (PierSegments - 1)) + side * 62f;
             }

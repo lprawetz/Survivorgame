@@ -5,7 +5,7 @@ namespace SurvivorGame.Core
     /// <summary>
     /// Kampfanzeige-Optionen (user://settings.cfg, Abschnitt [gameplay]):
     /// Lebensbalken über Gegnern und Schadenszahlen (beides standardmäßig aus) sowie pro Spieler
-    /// die Level-Up-Checkbox „Volle Plätze: direkt Attribute" (wird sofort gespeichert).
+    /// die Level-Up-Checkbox „Volle Plätze: Upgrades direkt zeigen" (wird sofort gespeichert).
     /// </summary>
     public static class GameplaySettings
     {
@@ -17,7 +17,7 @@ namespace SurvivorGame.Core
         /// <summary>Probe der neuen Weltgrafik (Stilprobe-Stil) für Wiese und Wald – gilt ab der nächsten Runde.</summary>
         public static bool NewWorldArt         { get; set; } = true;
 
-        // Level-Up pro Spieler (P1–P4): Bei vollen Fähigkeitsplätzen direkt Attribute statt Fähigkeiten zeigen
+        // Level-Up pro Spieler (P1–P4): Bei vollen Fähigkeitsplätzen direkt Upgrades statt Fähigkeiten zeigen
         private static readonly bool[] LevelUpAttributes = new bool[PlayerInputManager.MaxPlayers];
 
         public static bool GetLevelUpAttributes(int playerIndex) =>

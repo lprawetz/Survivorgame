@@ -105,6 +105,8 @@ namespace SurvivorGame
             (NearbyTomb != null && IsInstanceValid(NearbyTomb) && NearbyTomb.WantsActiveKey);
 
         public AbilityManager Abilities { get; private set; }
+        /// <summary>Schaden dieser Runde je Fähigkeit (Pausenmenü, End-Bildschirm).</summary>
+        public DamageStats Damage { get; } = new();
         /// <summary>Ausweich-Move (B / Strg) mit eigener Abklingzeit, je Charakter verschieden.</summary>
         public DodgeMove Dodge { get; private set; }
         public SetManager SetManager { get; private set; }
@@ -158,7 +160,7 @@ namespace SurvivorGame
         public override void _Ready()
         {
             AddToGroup("player");
-            CollisionMask |= WorldArt.WorldArtLayer.SolidLayer;   // Dorfmauern, Häuser, Bäume, Felsen
+            CollisionMask |= WorldArt.WorldArtLayer.SolidLayer | WaterMap.Layer;   // Dorfmauern, Häuser, Bäume, Felsen, Ufer
             _sprite    = GetNodeOrNull<Sprite2D>("Sprite2D");
             SetManager = GetNodeOrNull<SetManager>("SetManager");
             // Set-Fähigkeit wieder bereit → kurzes Aufblitzen in der Set-Farbe direkt am Charakter
@@ -182,6 +184,9 @@ namespace SurvivorGame
             // Morvaine: kreisende Seelen + Spezial-Taste für den Seelensturm
             if (Abilities.Trait is SurvivorGame.Abilities.SoulsTrait)
                 AddChild(new SurvivorGame.Abilities.SoulOrbit { Name = "SoulOrbit", Caster = this });
+            // Rusk: Spezial-Taste für das Steinsplitter-Sperrfeuer aus der Steinhaut
+            if (Abilities.Trait is SurvivorGame.Abilities.StoneSkinTrait)
+                AddChild(new SurvivorGame.Abilities.StoneBarrage { Name = "StoneBarrage", Caster = this });
         }
 
         private void LoadCharacterData()
@@ -502,10 +507,16 @@ namespace SurvivorGame
             if (amount != 0) ChangeAttribute(attribute, amount);
         }
 
-        private void ChangeAttribute(StatAttribute attribute, int amount)
+        /// <summary>Level-Up-Upgrade (Schaden, Fläche, Abklingzeit, Tempo, Geschosse) anwenden.</summary>
+        public void AddUpgrade(UpgradeStat stat, float amount) => ChangeStats(() => _stats.AddUpgrade(stat, amount));
+
+        private void ChangeAttribute(StatAttribute attribute, int amount) => ChangeStats(() => _stats.Add(attribute, amount));
+
+        /// <summary>Werte ändern und abgeleitete Werte (LP, Tempo, Regeneration) nachziehen.</summary>
+        private void ChangeStats(System.Action change)
         {
             float oldMax = _stats.MaxHp, oldSpeed = _stats.MoveSpeed, oldRegen = _stats.HpRegen;
-            _stats.Add(attribute, amount);
+            change();
             float hpGain = _stats.MaxHp - oldMax;
             _maxHp         += hpGain;
             _currentHp      = Mathf.Min(_maxHp, _currentHp + Mathf.Max(0f, hpGain));
@@ -568,6 +579,7 @@ namespace SurvivorGame
             return new Godot.Collections.Dictionary
             {
                 ["index"]      = PlayerIndex,
+                ["damage"]     = Damage.Capture(),
                 ["character"]  = CharacterId,
                 ["variant"]    = VariantIndex,
                 ["weapon"]     = WeaponId ?? "",
@@ -576,10 +588,19 @@ namespace SurvivorGame
                 ["hp"]         = _currentHp,
                 ["dead"]       = IsDead,
                 ["attributes"] = attributes,
+                ["upgrades"]   = CaptureUpgrades(),
                 ["abilities"]  = abilities,
                 ["equipment"]  = SetManager?.CaptureState() ?? new Godot.Collections.Dictionary(),
                 ["phoenixUsed"] = _phoenixUsed,
             };
+        }
+
+        private Godot.Collections.Dictionary CaptureUpgrades()
+        {
+            var d = new Godot.Collections.Dictionary();
+            foreach (var s in LevelUpgrades.All)
+                if (_stats.UpgradeTotal(s) != 0f) d[((int)s).ToString()] = _stats.UpgradeTotal(s);
+            return d;
         }
 
         /// <summary>Gespeicherten Zustand anwenden (nach _Ready, Position setzt GameWorld).</summary>
@@ -589,6 +610,10 @@ namespace SurvivorGame
             foreach (var (key, value) in SessionSave.Dict(d, "attributes"))
                 if (int.TryParse(key.AsString(), out int attr) && System.Enum.IsDefined(typeof(StatAttribute), attr))
                     AddAttribute((StatAttribute)attr, (int)value.AsDouble());
+            // Level-Up-Upgrades (Summen je Wert)
+            foreach (var (key, value) in SessionSave.Dict(d, "upgrades"))
+                if (int.TryParse(key.AsString(), out int up) && System.Enum.IsDefined(typeof(UpgradeStat), up))
+                    AddUpgrade((UpgradeStat)up, (float)value.AsDouble());
 
             var slots = new System.Collections.Generic.List<(int Slot, string Id, int Level, int Mastery)>();
             foreach (var v in SessionSave.Arr(d, "abilities"))
@@ -618,6 +643,7 @@ namespace SurvivorGame
             }
 
             _phoenixUsed = SessionSave.Bool(d, "phoenixUsed");
+            Damage.Restore(SessionSave.Dict(d, "damage"));
 
             // LP zuletzt (Attribute haben das Maximum verändert)
             if (SessionSave.Bool(d, "dead"))

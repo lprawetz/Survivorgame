@@ -5,7 +5,7 @@ using SurvivorGame.Villages;
 namespace SurvivorGame.Tombs
 {
     /// <summary>
-    /// Boden des Heldenfriedhofs: dunkle, rechteckige Grabfläche mit ausfransendem Grasrand, ein Plattenweg
+    /// Boden des Heldenfriedhofs: rechteckige Grabfläche aus dunkler Erde mit Grasflecken und ausfransendem Grasrand, ein Plattenweg
     /// vom Tor zur Krypta, ein Vorplatz vor dem Portal und Grabhügel vor jedem Grabstein. Exakte Palettenfarben,
     /// zwei Pixel je Texel, kein Dithering – Übergänge nur über einzelne Flecken.
     /// </summary>
@@ -13,14 +13,14 @@ namespace SurvivorGame.Tombs
     {
         private const int Texel = 2;
 
-        private static readonly Color Soil    = new("332039");   // Neutral_2
-        private static readonly Color SoilAlt = new("161F30");   // Kuehlgrau_1
-        private static readonly Color Speck   = new("4E415B");   // Neutral_3
-        private static readonly Color Deep    = new("1B051C");   // Neutral_1
-        private static readonly Color Grass   = new("023728");   // Gras_1
-        private static readonly Color GrassLt = new("03532F");   // Gras_2
-        private static readonly Color Slab    = new("6A657D");   // Neutral_4
-        private static readonly Color SlabDk  = new("4E415B");   // Neutral_3
+        private static readonly Color Soil    = new("393929");   // Stein_1: erdiges Graubraun
+        private static readonly Color SoilAlt = new("221810");   // Tiefbraun_1: feuchte, dunkle Erde
+        private static readonly Color Speck   = new("55543E");   // Stein_2
+        private static readonly Color Grass   = new("03532F");   // Gras_2
+        private static readonly Color GrassLt = new("116E25");   // Gras_3
+        private static readonly Color Slab    = new("737058");   // Stein_3
+        private static readonly Color SlabDk  = new("55543E");   // Stein_2
+        private static readonly Color Joint   = new("221810");   // Tiefbraun_1
         private static readonly Color Mound   = new("221810");   // Tiefbraun_1
         private static readonly Color MoundDk = new("1B051C");   // Neutral_1
         private static readonly Color MoundLt = new("5F3029");   // Erde_1
@@ -58,8 +58,11 @@ namespace SurvivorGame.Tombs
                     {
                         c = Noise(w.X * 0.03f, w.Y * 0.03f, seed + 3) > 0.78f ? SoilAlt : Soil;
                         if (h > 0.985f) c = Speck;
-                        else if (h < 0.012f) c = Deep;
-                        else if (d > edge - 20f && h > 0.93f) c = Grass;       // Gras kriecht herein
+                        else if (h < 0.012f) c = SoilAlt;
+                        // überwachsene Stellen, am Rand der Flecken nur einzelne Büschel
+                        float moss = Noise(w.X * 0.014f, w.Y * 0.018f, seed + 5) * 0.7f + Noise(w.X * 0.06f, w.Y * 0.08f, seed + 9) * 0.3f;
+                        if (moss > 0.56f + h * 0.06f) c = h > 0.75f ? GrassLt : Grass;
+                        if (d > edge - 20f && h > 0.93f) c = Grass;       // Gras kriecht herein
                     }
 
                     // Plattenweg vom Tor zur Krypta und Vorplatz vor dem Portal
@@ -74,8 +77,8 @@ namespace SurvivorGame.Tombs
                         float edgeDist = onPath && !onPlaza ? pathHalf - Mathf.Abs(w.X) : 99f;
                         if (edgeDist < 6f && Noise(w.X * 0.1f, w.Y * 0.1f, seed + 11) < 0.45f) { img.SetPixel(x, y, c); continue; }
                         float slabTone = VillageArt.Hash(Mathf.FloorToInt(w.X / 34f), Mathf.FloorToInt(w.Y / 26f), seed + 13);
-                        c = joint ? Soil : slabTone > 0.65f ? Slab : SlabDk;
-                        if (!joint && h > 0.97f) c = Soil;
+                        c = joint ? Joint : slabTone > 0.65f ? Slab : SlabDk;
+                        if (!joint && h > 0.97f) c = Joint;
                     }
 
                     // Grabhügel vor den Steinen

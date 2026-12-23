@@ -75,20 +75,43 @@ namespace SurvivorGame.Abilities
             GameWorld.AddToWorld(Owner, AbilityEffect.Ring(pos, radius, new Color(1f, 0.5f, 0.15f), 0.3f));
             foreach (var e in Targeting.EnemiesInRadius(pos, radius))
             {
-                e.TakeHit(damage, DamageElement.Fire, Owner);
-                if (e != source) e.AddBurnStacks(spread, 2.5f * Owner.Stats.MagicScale, 4f, Owner);
+                e.TakeHit(damage, DamageElement.Fire, Owner, Name);
+                if (e != source) e.AddBurnStacks(spread, 2.5f * Owner.Stats.MagicScale, 4f, Owner, Name);
             }
         }
     }
 
-    /// <summary>Rusk – Steinhaut: Stillstehen baut bis zu 40 % Schadensreduktion auf.</summary>
+    /// <summary>
+    /// Rusk – Steinhaut: Stillstehen baut bis zu 40 % Schadensreduktion auf. Mit der Spezial-Taste löst er sie
+    /// in ein Sperrfeuer auf: je Punkt Steinhaut (= 1 % Schadensreduktion) ein Splitter (StoneBarrage).
+    /// </summary>
     public class StoneSkinTrait : CharacterTrait
     {
         public override string Name        => "Steinhaut";
-        public override string Description => "Steht Rusk still, baut er bis zu 40 % Schadensreduktion auf. Bewegung baut sie langsam ab.";
+        public override string Description => "Steht Rusk still, baut er bis zu 40 % Schadensreduktion auf. Bewegung baut sie langsam ab. " +
+            "Die Spezial-Taste löst die Steinhaut in Steinsplitter auf: je Prozent einer, der auf den nächsten Gegner zuschießt (skaliert mit Konstitution).";
 
         public float Amount { get; private set; } // 0–1
         private float _quakeTimer;
+
+        /// <summary>Punkte Steinhaut: volle Prozent Schadensreduktion, zugleich die Zahl der Splitter.</summary>
+        public int Points => Mathf.RoundToInt(100f * MaxReduction * Amount);
+
+        public override float? Meter      => Amount;
+        public override Color  MeterColor => new("BA8150"); // Erde_4
+
+        /// <summary>Grundschaden eines Splitters vor Konstitution und Boni.</summary>
+        public const float SplinterDamage = 6f;
+
+        public float SplinterHitDamage => SplinterDamage * Owner.Stats.ScaleFor(Characters.StatAttribute.Constitution) * Manager.DamageMultiplier;
+
+        /// <summary>Verbraucht die ganze Steinhaut und gibt ihre Punkte zurück.</summary>
+        public int Shatter()
+        {
+            int points = Points;
+            Amount = 0f;
+            return points;
+        }
 
         private float MaxReduction => 0.4f + Tree.Get("t:stone_max");
 
@@ -117,7 +140,7 @@ namespace SurvivorGame.Abilities
             {
                 Vector2 dir = e.GlobalPosition - at;
                 e.ApplyKnockback((dir == Vector2.Zero ? Vector2.Right : dir.Normalized()) * 180f);
-                e.TakeHit(damage, DamageElement.Earth, Owner);
+                e.TakeHit(damage, DamageElement.Earth, Owner, "Berg");
             }
         }
     }
@@ -312,7 +335,7 @@ namespace SurvivorGame.Abilities
             {
                 Vector2 dir = e.GlobalPosition - at;
                 e.ApplyKnockback((dir == Vector2.Zero ? Vector2.Right : dir.Normalized()) * 250f);
-                e.TakeHit(damage + e.MaxHp * hpShare * (e.IsBoss ? 0.25f : 1f), DamageElement.Death, Owner);
+                e.TakeHit(damage + e.MaxHp * hpShare * (e.IsBoss ? 0.25f : 1f), DamageElement.Death, Owner, "Seelensturm");
                 if (!e.IsDead) e.ApplyDoom(6f); // nur Überlebende verdammen (sonst Seelen-Kettenreaktion)
             }
 

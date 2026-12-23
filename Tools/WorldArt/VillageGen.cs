@@ -810,7 +810,7 @@ public static partial class SceneGen
         {
             case "well":
             {
-                b = new VBuf(120, 170, 60, 140);
+                b = new VBuf(120, 190, 60, 160);   // hoch genug für den First (Höhe 104 hinter dem Schacht)
                 string[] rim = style == "lehm" ? VAdobe : style == "holz" || style == "frost" ? VStone : VStone;
                 VCyl(b, 0, -26, 28, 0, 28, rim, 0.55, false, delegate(double u, double v)
                 {
@@ -825,6 +825,14 @@ public static partial class SceneGen
                     if (rr > 21) b.P3(x, -26 + y, 28, Ramp(rim, Clamp01(0.75 - (x + y) / 56 * 0.2)));
                     else b.P3(x, -26 + y, 12, Ramp(VWater, Clamp01(0.4 + (Fbm(x * 0.2, y * 0.2, 3, 2) - 0.5) * 0.3)));
                 }
+                // Innenseite des Schachts: die hintere Hälfte der Wand, vom Wasser bis unter den Rand
+                for (double th = Math.PI; th <= Math.PI * 2; th += 0.012)
+                    for (double h = 12; h < 28; h += 0.5)
+                    {
+                        double gap = Math.Floor(h / 9), uu = th * 21 + (gap % 2) * 6;
+                        bool joint = uu / 11 - Math.Floor(uu / 11) < 0.12 || h / 9 - gap < 0.12;
+                        b.P3(21 * Math.Cos(th), -26 + 21 * Math.Sin(th), h, Ramp(rim, joint ? 0.06 : Clamp01(0.16 + (h - 12) / 16 * 0.14 + Math.Cos(th) * 0.08)));
+                    }
                 // Pfosten, Querholz, Dach
                 foreach (double px in new[] { -24.0, 24.0 }) VFrontRect(b, px - 3, px + 3, -26, 0, 84, delegate(double u, double v) { return Ramp(VBeam, 0.5 - (u - px) * 0.04); });
                 VFrontRect(b, -24, 24, -25, 66, 70, delegate(double u, double v) { return Ramp(VBeam, 0.4); });
@@ -1001,6 +1009,63 @@ public static partial class SceneGen
             double a = k * 0.9 + 4, c = Wd * 0.4 + k * 0.08;
             if (vertical) b.P3(c, a, 7.5, Ramp(VLog, 0.8)); else b.P3(a, c, 7.5, Ramp(VLog, 0.8));
         }
+        Sprite sp = VFinish(b, 0, 0);
+        sp.ShadowMask = null;
+        return sp;
+    }
+
+    // Fähre zur Grabinsel: flacher Lastkahn, auf dessen Deck die ganze Gruppe Platz hat.
+    // Deck 2·FerryLen × 2·FerryWid (Bodenmaß), rundum ein Dollbord, Pfosten mit Seil an den Längsseiten.
+    public const double FerryLen = 150, FerryWid = 58;
+    public static Sprite Ferry(bool vertical, int seed)
+    {
+        double L = FerryLen, Wd = FerryWid;
+        int w = vertical ? 170 : 350, hgt = vertical ? 360 : 170;
+        VBuf b = new VBuf(w, hgt, w / 2, vertical ? hgt / 2 + 12 : hgt / 2 + 12);
+        Func<double, double, double> hull = delegate(double a, double c)   // Superellipse: abgerundetes Rechteck
+        {
+            return Math.Pow(Math.Pow(Math.Abs(a) / L, 5) + Math.Pow(Math.Abs(c) / Wd, 5), 0.2);
+        };
+        for (double y = -180; y <= 180; y += 0.5)
+            for (double x = -180; x <= 180; x += 0.5)
+            {
+                double a = vertical ? y : x, c = vertical ? x : y;
+                double r = hull(a, c); if (r > 1) continue;
+                if (r > 0.93)
+                {
+                    // Bordwand (sichtbar an der Südseite) und Dollbord obendrauf
+                    for (double h = 0; h < 8; h += 0.5)
+                        b.P3(x, y, h, Ramp(VLogDark, Clamp01(0.18 + h * 0.03 + (Hash((int)Math.Floor((a + 400) / 22), 1, seed) - 0.5) * 0.1)));
+                    b.P3(x, y, 8, Ramp(VLog, Clamp01(0.42 - c / Wd * 0.12 - a / L * 0.06)));
+                    continue;
+                }
+                // Deckplanken quer zur Fahrtrichtung, Fugen dunkel, Bretter leicht unterschiedlich
+                double bd = (a + 400) / 13, fb = bd - Math.Floor(bd);
+                double s = 0.5 + (Hash((int)Math.Floor(bd), 3, seed) - 0.5) * 0.12 + (Fbm(c * 0.05, Math.Floor(bd) * 2.7, seed, 2) - 0.5) * 0.06 - c / Wd * 0.05;
+                if (fb < 0.1) s -= 0.22;
+                if (Math.Abs(Math.Abs(c) - Wd * 0.62) < 1.0 && Hash((int)Math.Floor(bd), 9, seed) < 0.6) s -= 0.12;   // Nagelreihen
+                b.P3(x, y, 4, Ramp(VLog, Clamp01(s + 0.12)));
+            }
+        // Pfosten an den Längsseiten, dazwischen ein durchhängendes Seil
+        double[] posts = { -L + 22, -L * 0.33, L * 0.33, L - 22 };
+        foreach (double side in new[] { -1.0, 1.0 })
+        {
+            double cpos = side * (Wd - 6);
+            foreach (double ap in posts)
+            {
+                if (vertical) VCyl(b, cpos, ap, 3.5, 4, 20, VLogDark, 0.5, true, null);
+                else VCyl(b, ap, cpos, 3.5, 4, 20, VLogDark, 0.5, true, null);
+            }
+            for (int k = 0; k < posts.Length - 1; k++)
+                for (double t = 0; t <= 1; t += 0.004)
+                {
+                    double ap = posts[k] + (posts[k + 1] - posts[k]) * t, h = 18 - 4 * Math.Sin(Math.PI * t);
+                    double[] col = Ramp(VThatch, Clamp01(0.62 + ((int)(t * 40) % 2) * 0.08));
+                    if (vertical) b.P3(cpos, ap, h, col); else b.P3(ap, cpos, h, col);
+                }
+        }
+        // Laterne am Bug (Osten bzw. Süden)
+        if (vertical) Lantern(b, Wd - 6, L - 8, 20); else Lantern(b, L - 8, -(Wd - 6), 20);
         Sprite sp = VFinish(b, 0, 0);
         sp.ShadowMask = null;
         return sp;

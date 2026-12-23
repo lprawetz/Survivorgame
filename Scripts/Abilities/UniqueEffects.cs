@@ -143,7 +143,7 @@ namespace SurvivorGame.Abilities
 
                 if (Has(Faehrmann) && Targeting.Valid(e) && !e.IsBoss && !e.IsElite && e.HpRatio <= 0.12f)
                 {
-                    e.Execute(_mgr.Owner);
+                    e.Execute(_mgr.Owner, starter.Name);
                     GameWorld.Instance?.Experience?.AddGold(_mgr.Owner.PlayerIndex, 1);
                     ElementFx.Dissolve(_mgr.Owner, at, DamageElement.Death, 6f, 6, 40f);
                 }

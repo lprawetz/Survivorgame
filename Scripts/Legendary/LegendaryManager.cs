@@ -305,6 +305,8 @@ namespace SurvivorGame.Legendary
                 if (foe == null) continue;
                 // Gebirge, Eisberge und Wasser sind nicht begehbar: der Hort liegt dann am nächsten begehbaren Rand
                 if (!Walkable(map.GetBiomeAt(p)) && !TryShore(map, ref p, rng)) continue;
+                if (Tombs.IslandManager.Instance?.IsUnreachableIsland(p) == true) continue;   // Insel ohne Steg und Fähre
+                if (map.NearForcedTomb(map.WorldToTile(p), 4)) continue;                         // nicht auf eine Grabinsel
                 return new Lair($"{foe.Id}@{cell.X},{cell.Y}", foe, cell, p);
             }
             return null;

@@ -43,6 +43,8 @@ namespace SurvivorGame.Combat.Enemies
 
         private bool Enraged => CurrentHp < MaxHp * 0.5f;
 
+        protected override bool UsesPathfinding => _phase != Phase.Charge; // der Sturm bleibt auf seiner Bahn
+
         protected override Vector2 Steer(Vector2 toGoal) => _phase switch
         {
             Phase.Chase   => base.Steer(toGoal),

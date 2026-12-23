@@ -11,7 +11,7 @@ namespace SurvivorGame.UI
     ///     und Gold; darunter frei stehend die Fähigkeits-Icons (Abklingzeit-Uhr, Stufe) und dünn die
     ///     Leiste des Charakter-Merkmals (z. B. Seelen bis zum Seelensturm).
     ///   - Oben mittig: gemeinsames Level, XP-Balken, Spielzeit, Endboss-Countdown.
-    ///   - Boss-Lebensbalken, sobald der Endboss erscheint.
+    ///   - Name und Lebensbalken des Bosses, sobald der Endboss erscheint.
     ///
     /// GameWorld ruft Setup() auf, nachdem die Spieler gespawnt wurden.
     /// </summary>
@@ -36,6 +36,7 @@ namespace SurvivorGame.UI
         private Label        _messageLabel;
         private ProgressBar  _bossBar;
         private Label        _bossHpLabel;
+        private Label        _bossNameLabel;
         private EnemySpawner _spawner;
         private float        _elapsedSeconds;
         private float        _messageTime;
@@ -147,6 +148,12 @@ namespace SurvivorGame.UI
             };
             _xpBar.AddThemeStyleboxOverride("fill", FillStyle(MenuStyle.Accent));
             top.AddChild(_xpBar);
+
+            // Name des Bosses über seinem Lebensbalken
+            _bossNameLabel = OutlinedLabel("", 17, MenuStyle.TitleColor);
+            _bossNameLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            _bossNameLabel.Visible = false;
+            top.AddChild(_bossNameLabel);
 
             _bossBar = new ProgressBar
             {
@@ -301,11 +308,15 @@ namespace SurvivorGame.UI
                 panel.Slots[i].Ability = mgr?.Slots[i];
         }
 
+        private const string EndBossName = "Skarnyx, die Gewitterschwinge";
+
         private void UpdateBossBar()
         {
             var boss = GetTree().GetFirstNodeInGroup("boss") as EnemyBase;
             _bossBar.Visible = boss != null && IsInstanceValid(boss);
+            _bossNameLabel.Visible = _bossBar.Visible;
             if (!_bossBar.Visible) return;
+            _bossNameLabel.Text = string.IsNullOrEmpty(boss.DisplayTitle) ? EndBossName : boss.DisplayTitle;
             _bossBar.Value = boss.HpRatio;
             _bossHpLabel.Text = $"{Mathf.CeilToInt(Mathf.Max(0f, boss.Health))} / {Mathf.CeilToInt(boss.MaxHp)}";
         }

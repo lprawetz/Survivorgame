@@ -34,6 +34,9 @@ namespace SurvivorGame
         // Fester Weltseed: 0 = Seed aus dem SaveSystem (fest pro Spielstand).
         [Export] public int WorldSeed { get; set; } = 0;
 
+        /// <summary>Entstehungsregeln (WorldList.Generation); 0 = die der Welt.</summary>
+        [Export] public int Generation { get; set; } = 0;
+
         // Zonen in Tiles (GamesPlan Kap. 3/4)
         [Export] public float InnerZoneRadius   { get; set; } = 800f;
         [Export] public float OuterZoneRadius   { get; set; } = 1500f;
@@ -61,11 +64,11 @@ namespace SurvivorGame
         // Biom je erzeugtem Tile (bleibt nach dem Entladen erhalten – für Karte/Fog of War)
         private readonly Dictionary<Vector2I, byte[]> _chunkBiomes = new();
 
-        // Erzwungene Grabinseln (falls in Reichweite kein natürliches Grab der Helden liegt)
+        // Grabinseln: Jede Grabstelle liegt in offenem Wasser und bekommt eine Insel in Friedhofsgröße
+        // (auch natürliche Gräber, deren Fläche sonst kleiner als der Friedhof sein kann)
         private readonly List<Vector2I> _forcedTombs = new();
-        public const int ForcedTombCore   = 10; // Grab der Helden (Friedhof ~1400×1000 px)
-        public const int ForcedTombIsland = 15; // Inselrand
-        public const int ForcedTombLake   = 19; // umgebender See
+        public const int ForcedTombCore   = 11; // Grab der Helden (Friedhof ~1400×1000 px)
+        public const int ForcedTombIsland = 17; // Inselrand (Platz um den Zaun und für den Steg)
 
         private readonly Dictionary<Vector2I, BiomeType> _rawCache   = new();
         private readonly Dictionary<Vector2I, BiomeType> _cleanCache = new();
@@ -96,6 +99,8 @@ namespace SurvivorGame
                 _seed = save != null ? save.GetOrCreateWorldSeed() : Core.SaveSystem.CreateRandomSeed();
             }
 
+            if (Generation == 0) Generation = Core.WorldList.Generation(_seed);
+
             SetupNoise(_altitudeNoise,    0,    0.004f);
             SetupNoise(_moistureNoise,    1000, 0.006f);
             SetupNoise(_temperatureNoise, 2000, 0.005f);
@@ -104,6 +109,13 @@ namespace SurvivorGame
             SetupNoise(_specialNoise,     5000, 0.008f);
             SetupNoise(_swampNoise,       6000, 0.05f);
             SetupNoise(_wobbleNoise,      7000, 0.04f);
+
+            if (Generation >= 2)
+            {
+                // Temperatur großflächig und ruhig: Mit diesen Werten liegen Eis und Wüste mindestens rund 110 Kacheln auseinander
+                _temperatureNoise.Frequency      = 0.0012f;
+                _temperatureNoise.FractalOctaves = 1;
+            }
 
             BuildTileSet();
         }
@@ -282,14 +294,26 @@ namespace SurvivorGame
             return !(dist > OuterZoneRadius && _specialNoise.GetNoise2D(y, x) > 0f);
         }
 
+        /// <summary>Natürliche Insel an diesem Tile (ohne Cache, wie in RawBiome; Gräber und Drachenfriedhöfe zählen mit).</summary>
+        public bool IsNaturalIsland(int x, int y) =>
+            _altitudeNoise.GetNoise2D(x, y) < -0.5f && _islandNoise.GetNoise2D(x, y) > 0.45f;
+
         /// <summary>
-        /// Legt eine kleine Grabinsel (Grab der Helden, Inselrand, See) an einem Tile an.
-        /// Bereits erzeugte Chunks in dem Bereich werden neu gezeichnet.
+        /// Schnelle Vorprüfung ohne Cache: false heißt kein Wasser von Natur aus (zu hoch für jede Zone; nur
+        /// winzige Flecken im See werden beim Bereinigen noch zu Wasser). Spart die teure Biomabfrage in
+        /// unerforschtem Gelände.
+        /// </summary>
+        public bool MaybeWater(int x, int y) => _altitudeNoise.GetNoise2D(x, y) < -0.2f;
+
+        /// <summary>
+        /// Legt eine Grabinsel (Grab der Helden mit Inselrand) an einem Tile an; das Wasser drumherum bleibt,
+        /// wie es ist. Bereits erzeugte Chunks in dem Bereich werden neu gezeichnet.
         /// </summary>
         public void AddForcedTomb(Vector2I centerTile)
         {
+            if (_forcedTombs.Contains(centerTile)) return;
             _forcedTombs.Add(centerTile);
-            int r = ForcedTombLake + TransitionScan;
+            int r = ForcedTombIsland + TransitionScan;
             int fromX = Mathf.FloorToInt((float)(centerTile.X - r) / ChunkSize);
             int fromY = Mathf.FloorToInt((float)(centerTile.Y - r) / ChunkSize);
             int toX   = Mathf.FloorToInt((float)(centerTile.X + r) / ChunkSize);
@@ -303,6 +327,15 @@ namespace SurvivorGame
                 }
         }
 
+        /// <summary>Liegt dieses Tile auf oder nahe einer Grabinsel (ForcedTombIsland + margin Kacheln)?</summary>
+        public bool NearForcedTomb(Vector2I tile, int margin)
+        {
+            int r = ForcedTombIsland + margin;
+            foreach (var c in _forcedTombs)
+                if ((tile - c).LengthSquared() <= r * r) return true;
+            return false;
+        }
+
         private bool TryForcedBiome(int x, int y, out BiomeType biome)
         {
             biome = BiomeType.Water;
@@ -310,10 +343,8 @@ namespace SurvivorGame
             {
                 int dx = x - c.X, dy = y - c.Y;
                 int d2 = dx * dx + dy * dy;
-                if (d2 > ForcedTombLake * ForcedTombLake) continue;
-                biome = d2 <= ForcedTombCore * ForcedTombCore     ? BiomeType.HeroTomb
-                      : d2 <= ForcedTombIsland * ForcedTombIsland ? BiomeType.Island
-                      : BiomeType.Water;
+                if (d2 > ForcedTombIsland * ForcedTombIsland) continue;
+                biome = d2 <= ForcedTombCore * ForcedTombCore ? BiomeType.HeroTomb : BiomeType.Island;
                 return true;
             }
             return false;
@@ -349,7 +380,8 @@ namespace SurvivorGame
                 float extremeWeight = Mathf.Clamp((dist - OuterZoneRadius) / ExtremeBlendWidth, 0f, 1f);
                 float blend         = _blendNoise.GetNoise2D(x, y) * 0.5f + 0.5f;
                 biome = blend < extremeWeight
-                    ? DetermineFarBiome(altitude, moisture, _temperatureNoise.GetNoise2D(x, y))
+                    ? Generation >= 2 ? DetermineClimateBiome(altitude, moisture, _temperatureNoise.GetNoise2D(x, y))
+                                      : DetermineFarBiome(altitude, moisture, _temperatureNoise.GetNoise2D(x, y))
                     : DetermineTransitionZoneBiome(altitude, moisture);
             }
 
@@ -389,7 +421,28 @@ namespace SurvivorGame
             return BiomeType.Mountains;
         }
 
-        // Außenzone: kalt, trocken, vulkanisch, wasserreich
+        // Außenzone nach Klima: Eis – Kältesteppe – gemäßigt – Halbwüste – Wüste. Die Temperatur ändert sich stetig,
+        // deshalb liegt zwischen Eis und Wüste immer das ganze gemäßigte Band mit seinen grünen Biomen.
+        private static BiomeType DetermineClimateBiome(float altitude, float moisture, float temperature)
+        {
+            if (temperature < -0.28f)
+            {
+                if (altitude < -0.25f) return BiomeType.FrozenWater;
+                return altitude > 0.30f ? BiomeType.IceMountain : BiomeType.IceWaste;
+            }
+            if (temperature > 0.28f)
+            {
+                if (altitude < -0.25f) return BiomeType.Water;
+                return altitude > 0.30f ? BiomeType.Volcano : BiomeType.Desert;
+            }
+            if (altitude < -0.25f) return BiomeType.Water;
+            if (altitude >  0.28f) return BiomeType.Mountains;
+            if (temperature < -0.18f) return BiomeType.ColdSteppe;
+            if (temperature >  0.18f) return BiomeType.SemiDesert;
+            return DetermineTransitionZoneBiome(altitude, moisture);
+        }
+
+        // Außenzone (Welten der Generation 1): kalt, trocken, vulkanisch, wasserreich
         private static BiomeType DetermineFarBiome(float altitude, float moisture, float temperature)
         {
             if (temperature < -0.10f)

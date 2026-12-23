@@ -30,9 +30,9 @@ namespace SurvivorGame.Tombs
 
         [Export] public float InteractRadius { get; set; } = 110f;
         [Export] public int   EmptyTombGold  { get; set; } = 150;
-        [Export] public int   UndeadCapBase  { get; set; } = 18;
-        [Export] public int   UndeadCapPerExtraPlayer { get; set; } = 6;
-        [Export] public float SpawnInterval  { get; set; } = 1f;
+        [Export] public int   UndeadCapBase  { get; set; } = 45;
+        [Export] public int   UndeadCapPerExtraPlayer { get; set; } = 15;
+        [Export] public float SpawnInterval  { get; set; } = 0.4f;   // je besetztem Bannkreis
 
         /// <summary>Halbe Größe der Grabfläche.</summary>
         public static readonly Vector2 HalfSize  = new(700f, 500f);
@@ -124,7 +124,8 @@ namespace SurvivorGame.Tombs
 
             var graves = PlaceGraves(seed);
             AddChild(GraveyardArt.BuildGround(HalfSize, CryptFoot, graves, seed));
-            BuildFence();
+            foreach (var g in graves) AddSolid(solid, g, new Vector2(28f, 12f));   // Grabsteine (der Hügel davor ist begehbar)
+            BuildFence(solid);
             BuildCrypt(solid);
 
             for (int i = 0; i < StelePos.Length; i++)
@@ -182,8 +183,27 @@ namespace SurvivorGame.Tombs
             return list;
         }
 
-        private void BuildFence()
+        /// <summary>Feste Grundfläche (Fußpunkt-Mitte, Größe) – wie bei Häusern um die Körperhöhe angehoben.</summary>
+        private static void AddSolid(StaticBody2D solid, Vector2 foot, Vector2 size) =>
+            solid.AddChild(new CollisionShape2D
+            {
+                Shape    = new RectangleShape2D { Size = size },
+                Position = foot - new Vector2(0f, VillageArt.CollisionLift - 2f),
+            });
+
+        private void BuildFence(StaticBody2D solid)
         {
+            // Zaun ist fest: Latten oben und unten (Tor im Süden offen), Pfostenreihen an den Seiten
+            for (float x = -HalfSize.X + 32f; x <= HalfSize.X - 32f; x += 64f)
+            {
+                AddSolid(solid, new Vector2(x, -HalfSize.Y), new Vector2(66f, 12f));
+                if (Mathf.Abs(x) > 90f) AddSolid(solid, new Vector2(x, HalfSize.Y), new Vector2(66f, 12f));
+            }
+            foreach (float sx in new[] { -HalfSize.X, HalfSize.X })
+                AddSolid(solid, new Vector2(sx, 0f), new Vector2(14f, HalfSize.Y * 2f + 12f));
+            AddSolid(solid, new Vector2(-70f, HalfSize.Y), new Vector2(14f, 12f));               // Torpfosten
+            AddSolid(solid, new Vector2(70f, HalfSize.Y), new Vector2(14f, 12f));
+
             if (World.PlaceArt.GetAlways("Fence_H") is { } rail)
                 for (float x = -HalfSize.X + 32f; x <= HalfSize.X - 32f; x += 64f)
                 {

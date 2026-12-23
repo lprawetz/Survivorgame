@@ -69,8 +69,16 @@ namespace SurvivorGame.UI
             if (PlayerInputManager.Instance != null)
                 PlayerInputManager.Instance.PadConnectionChanged += OnPadConnectionChanged;
 
+            // Schaden je Fähigkeit (oben im Pausenmenü, rein informativ)
+            _damage = new DamageSummary { Name = "DamageSummary" };
+            _damage.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
+            _damage.OffsetTop = 14f;
+            _backdrop.AddChild(_damage);
+
             BuildExitBox();
         }
+
+        private DamageSummary _damage;
 
         // ─── Einstellungen ───────────────────────────────────────────────
 
@@ -237,6 +245,7 @@ namespace SurvivorGame.UI
             _backdrop.Visible = true;
             _mainBox.Visible  = true;
             UpdatePadNotice();
+            _damage.Refresh();
             PauseController.Request(this, PauseController.Menu);
             GetNode<Button>("Backdrop/VBoxContainer/ResumeButton").GrabFocus();
         }

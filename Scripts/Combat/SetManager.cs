@@ -346,7 +346,7 @@ namespace SurvivorGame.Combat
             {
                 Vector2 dir = (e.GlobalPosition - origin).Normalized();
                 e.ApplyKnockback(dir * 700f);
-                e.TakeHit(35f * Power, DamageElement.Earth, _player);
+                e.TakeHit(35f * Power, DamageElement.Earth, _player, ActiveSetName);
             }
             GameWorld.AddToWorld(this, AbilityEffect.Ring(origin, radius, new Color(0.65f, 0.5f, 0.3f), 0.35f));
         }
@@ -383,7 +383,7 @@ namespace SurvivorGame.Combat
                 Vector2 away = (e.GlobalPosition - closest).Normalized();
                 if (away == Vector2.Zero) away = dir.Orthogonal();
                 e.ApplyKnockback(away * 600f + dir * 200f);
-                e.TakeHit(20f * Power, DamageElement.Wind, _player);
+                e.TakeHit(20f * Power, DamageElement.Wind, _player, ActiveSetName);
             }
         }
 
@@ -396,6 +396,7 @@ namespace SurvivorGame.Combat
                 {
                     Damage         = 18f * Power,
                     Source         = _player,
+                Label          = ActiveSetName,
                     GlobalPosition = _player.GlobalPosition + Vector2.FromAngle(Mathf.Tau * i / count) * 40f,
                 };
                 GameWorld.AddToWorld(this, spirit);
@@ -411,6 +412,7 @@ namespace SurvivorGame.Combat
                 Damage         = 30f * Power,
                 BurnDps        = 6f * Power,
                 Source         = _player,
+                Label          = ActiveSetName,
                 GlobalPosition = _player.GlobalPosition,
             };
             GameWorld.AddToWorld(this, ring);

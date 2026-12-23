@@ -42,6 +42,8 @@ namespace SurvivorGame.Combat
         public const float GoldStrengthExponent = 0.3f;
         [Export] public Color Tint             { get; set; } = Colors.White;
         [Export] public bool  IsBoss           { get; set; } = false;
+        /// <summary>Fliegt: ignoriert Bäume, Felsen, Klippen und die Uferkante (z. B. die Gewitterschwinge).</summary>
+        [Export] public bool  Flying           { get; set; } = false;
 
         /// <summary>Gegner weiter als diese Distanz von allen Spielern werden entfernt.</summary>
         [Export] public float DespawnDistance  { get; set; } = 2600f;
@@ -276,7 +278,7 @@ namespace SurvivorGame.Combat
             else
             {
                 Vector2 toGoal = goal.Value - GlobalPosition;
-                Velocity = Stationary ? Vector2.Zero : Steer(toGoal) + _knockback;
+                Velocity = Stationary ? Vector2.Zero : AroundObstacles(Steer(toGoal), toGoal, goal.Value) + _knockback;
                 // Blick zum Ziel (auch beim Zurückweichen von Fernkämpfern und Unterstützern)
                 if (_sprite != null && !Stationary && Mathf.Abs(toGoal.X) > 4f) _sprite.FlipH = toGoal.X < 0;
             }
@@ -360,6 +362,8 @@ namespace SurvivorGame.Combat
             _tauntTime = Mathf.Max(_tauntTime, duration);
         }
 
+        private float _wanderStuck;
+
         /// <summary>Umherstreifen im eigenen Revier: kurzer Weg, Pause, nächster Punkt.</summary>
         private Vector2 Wander(float dt)
         {
@@ -373,11 +377,25 @@ namespace SurvivorGame.Combat
                 _wanderWait = (float)GD.RandRange(1.5, 4.5);
                 return Vector2.Zero;
             }
+            // Steht etwas im Weg, nicht dagegen anlaufen: kurz warten und woanders hin
+            _wanderStuck = GetSlideCollisionCount() > 0 ? _wanderStuck + dt : 0f;
+            if (_wanderStuck > 0.5f) { _wanderStuck = 0f; _wanderTo = GlobalPosition; return Vector2.Zero; }
             if (_sprite != null && Mathf.Abs(to.X) > 4f) _sprite.FlipH = to.X < 0;
             return to.Normalized() * EffectiveSpeed * 0.35f;
         }
 
         // ─── Verhalten (für Unterstützer, Fernkämpfer, Totems) ───────────
+
+        /// <summary>Darf die Wegfindung die Laufrichtung ändern (nicht bei Sturmangriffen)?</summary>
+        protected virtual bool UsesPathfinding => !IsBoss;
+
+        /// <summary>Will der Gegner zu seinem Spieler, steht aber etwas im Weg, läuft er außen herum (NavField).</summary>
+        private Vector2 AroundObstacles(Vector2 wish, Vector2 toGoal, Vector2 goal)
+        {
+            if (!UsesPathfinding || wish == Vector2.Zero || Target == null || goal != Target.GlobalPosition) return wish;
+            if (wish.Dot(toGoal) < 0.5f * wish.Length() * toGoal.Length()) return wish; // weicht aus oder kreist
+            return NavField.Instance?.TryDirection(Target, GlobalPosition, out Vector2 dir) == true ? dir * wish.Length() : wish;
+        }
 
         /// <summary>Gewünschte Geschwindigkeit Richtung Ziel (Standard: direkt drauf zu).</summary>
         protected virtual Vector2 Steer(Vector2 toGoal) =>
@@ -455,7 +473,8 @@ namespace SurvivorGame.Combat
         // ─── Schaden ──────────────────────────────────────────────────────
 
         /// <summary>Treffer einer Fähigkeit: Element-Reaktionen, Anfälligkeit, Lebensraub.</summary>
-        public void TakeHit(float damage, DamageElement element, Player source)
+        /// <param name="label">Quelle für den Schadenszähler (Name der Fähigkeit), siehe DamageStats.</param>
+        public void TakeHit(float damage, DamageElement element, Player source, string label = null)
         {
             if (_dead || damage < 0f) return;
             // Nerys: nasse Gegner erleiden mehr Schaden von allen Spielern
@@ -466,7 +485,9 @@ namespace SurvivorGame.Combat
             {
                 LastHitBy = source;
                 if (_aggro == null && !Hunting) PullAggro(source, alertPack: true);
-                source.Abilities?.NotifyDamageDealt(Mathf.Min(damage, Mathf.Max(0f, CurrentHp)));
+                float dealt = Mathf.Min(damage, Mathf.Max(0f, CurrentHp));
+                source.Damage.Add(label, dealt);
+                source.Abilities?.NotifyDamageDealt(dealt);
             }
             TakeDamage(damage);
         }
@@ -521,10 +542,10 @@ namespace SurvivorGame.Combat
         }
 
         /// <summary>Tötet den Gegner sofort (Hinrichtung).</summary>
-        public void Execute(Player source)
+        public void Execute(Player source, string label = null)
         {
             if (_dead) return;
-            if (source != null) LastHitBy = source;
+            if (source != null) { LastHitBy = source; source.Damage.Add(label, CurrentHp); }
             _shield = 0f; // Hinrichtung geht durch jeden Schild
             ApplyDamage(CurrentHp + 1f, flash: true, bypassBond: true);
         }
@@ -612,8 +633,9 @@ namespace SurvivorGame.Combat
         }
 
         /// <summary>Brand: Schaden pro Sekunde über eine Dauer (nicht stapelnd).</summary>
-        public void ApplyBurn(float damagePerSecond, float duration)
+        public void ApplyBurn(float damagePerSecond, float duration, Player source = null, string label = null)
         {
+            if (source != null && damagePerSecond >= _burnDps) { _plainBurnSource = source; _plainBurnLabel = label; }
             _burnDps  = Mathf.Max(_burnDps, damagePerSecond);
             _burnTime = Mathf.Max(_burnTime, duration);
         }
@@ -622,9 +644,10 @@ namespace SurvivorGame.Combat
         /// Stapelbarer Brand (max. 5). Gehört die Quelle zu einem Charakter mit „Glut",
         /// explodiert der Gegner bei 5 Stapeln (siehe GlutTrait).
         /// </summary>
-        public void AddBurnStacks(int stacks, float dpsPerStack, float duration, Player source)
+        public void AddBurnStacks(int stacks, float dpsPerStack, float duration, Player source, string label = null)
         {
             if (_dead || stacks <= 0) return;
+            if (source != null) _burnLabel = label;
             _burnStacks    = Mathf.Min(MaxBurnStacks, _burnStacks + stacks);
             _burnStackDps  = Mathf.Max(_burnStackDps, dpsPerStack);
             _burnStackTime = Mathf.Max(_burnStackTime, duration);
@@ -682,6 +705,15 @@ namespace SurvivorGame.Combat
         }
         public void MarkReacted() => _reactionCooldown = ElementReactions.ReactionCooldown;
 
+        // Schadenszähler: Brand zählt für die Quelle, die ihn zuletzt gelegt hat
+        private Player _plainBurnSource;
+        private string _plainBurnLabel, _burnLabel;
+
+        private void CountBurn(Player source, string label, float damage)
+        {
+            if (!_dead && source != null && IsInstanceValid(source)) source.Damage.Add(label, Mathf.Min(damage, Mathf.Max(0f, CurrentHp)));
+        }
+
         private void UpdateStatusEffects(float dt)
         {
             if (_slowTime > 0f)
@@ -692,11 +724,14 @@ namespace SurvivorGame.Combat
             if (_burnTime > 0f)
             {
                 _burnTime -= dt;
+                CountBurn(_plainBurnSource, _plainBurnLabel, _burnDps * dt);
                 ApplyDamage(_burnDps * dt, flash: false);
+                if (_burnTime <= 0f) { _burnDps = 0f; _plainBurnSource = null; }
             }
             if (_burnStacks > 0)
             {
                 _burnStackTime -= dt;
+                CountBurn(_burnSource, _burnLabel, _burnStacks * _burnStackDps * dt);
                 ApplyDamage(_burnStacks * _burnStackDps * dt, flash: false);
                 if (_burnStackTime <= 0f) { _burnStacks = 0; _statusRedraw = 0f; }
             }

@@ -10,9 +10,11 @@ namespace SurvivorGame.Tombs
     ///
     ///   • Die Welt ist in Zellen (CellTiles × CellTiles) geteilt. Jede Zelle hat höchstens einen
     ///     festen Grabplatz: ein natürliches Grab der Helden, das in ihr liegt
-    ///     (MapGenerator.IsNaturalHeroTomb), sonst mit <see cref="ForcedChance"/> eine kleine Grabinsel
-    ///     an einer festen Stelle (MapGenerator.AddForcedTomb). Lage = f(Weltseed, Zelle) – in jeder
-    ///     Runde derselbe Ort.
+    ///     (MapGenerator.IsNaturalHeroTomb), sonst mit <see cref="ForcedChance"/> eine Grabinsel mitten
+    ///     in einem See. Gräber liegen immer in offenem Wasser; jede Grabstelle bekommt eine Insel in
+    ///     Friedhofsgröße (MapGenerator.AddForcedTomb). Lage = f(Weltseed, Zelle) – in jeder Runde derselbe Ort.
+    ///   • Zu jedem Grab gehört ein Fährdorf am Seeufer mit einer Fähre zur Insel (<see cref="FerryRoute"/>).
+    ///     Lässt sich keins anlegen, gibt es dort kein Grab.
     ///   • Was im Grab liegt, wird pro Runde vergeben, sobald der Platz zum ersten Mal in Reichweite
     ///     kommt: ein gefangener Held (jeder höchstens in einem Grab), manchmal ein Griff-Bruchstück,
     ///     sonst eine Gabe (Gold + Erfahrung).
@@ -26,7 +28,7 @@ namespace SurvivorGame.Tombs
     public partial class TombManager : Node
     {
         [Export] public int   CellTiles      { get; set; } = 220;
-        [Export] public float ForcedChance   { get; set; } = 0.5f;
+        [Export] public float ForcedChance   { get; set; } = 0.8f;   // viele Zellen haben keinen passenden See
         [Export] public int   StartClearTiles { get; set; } = 60;   // kein Grab direkt am Start
         [Export] public float LoadRange      { get; set; } = 6500f; // px – ab hier steht die TombSite
         [Export] public int   ScanCells      { get; set; } = 2;     // Zellen rund um die Spieler, die vorab berechnet werden
@@ -48,6 +50,8 @@ namespace SurvivorGame.Tombs
             public bool     Opened;
             public bool     Discovered;
             public TombSite Site;
+            public FerryRoute Route;     // Fährdorf, Stege und Überfahrt
+            public Ferry    Boat;
 
             public bool HasHero => Character != null && !Opened;
             public bool Calling => !Opened && (Site == null || !GodotObject.IsInstanceValid(Site) || !Site.IsFinished);
@@ -76,6 +80,11 @@ namespace SurvivorGame.Tombs
             var map = GameWorld.Instance?.Map;
             if (map == null) return;
 
+            // Eine neue Zelle kostet mit Fährsuche bis zu ~60 ms: Sie wird in Schritten über mehrere Bilder
+            // berechnet (höchstens StepBudgetMs je Bild), eine nach der anderen; bis dahin gilt sie als offen.
+            bool busy = false;
+            if (_job != null) { busy = true; _scanTimer = 0f; Advance(map, _jobCell); }
+
             foreach (Node node in GetTree().GetNodesInGroup("player"))
             {
                 if (node is not Player p || p.IsDead) continue;
@@ -84,7 +93,15 @@ namespace SurvivorGame.Tombs
                 for (int dy = -ScanCells; dy <= ScanCells; dy++)
                     for (int dx = -ScanCells; dx <= ScanCells; dx++)
                     {
-                        var place = GetPlace(map, cell + new Vector2I(dx, dy));
+                        var c = cell + new Vector2I(dx, dy);
+                        if (!_places.ContainsKey(c))
+                        {
+                            _scanTimer = 0f;   // gleich weiter
+                            if (busy) continue;
+                            busy = true;
+                            if (!Advance(map, c)) continue;
+                        }
+                        var place = GetPlace(map, c);
                         if (place == null || place.Opened) continue;
                         float dist = p.GlobalPosition.DistanceTo(place.Position);
                         if (place.Site == null && dist <= LoadRange) CreateSite(place);
@@ -102,24 +119,61 @@ namespace SurvivorGame.Tombs
         private int CellHash(Vector2I cell) =>
             (int)((uint)(cell.X * 83492791) ^ (uint)(cell.Y * 19349663) ^ (uint)(_seed * 73856093) ^ 0x5bd1e995u);
 
-        /// <summary>Grabplatz einer Zelle (deterministisch, gecacht; null = keiner).</summary>
+        private const double StepBudgetMs = 4.0;
+        private IEnumerator<bool> _job;              // Zelle, die gerade schrittweise berechnet wird
+        private Vector2I _jobCell;
+        private readonly Place[] _jobResult = new Place[1];
+        private bool _advancing;
+
+        /// <summary>Grabplatz einer Zelle (deterministisch, gecacht; null = keiner). Wird sofort gebraucht: rechnet zu Ende.</summary>
         private Place GetPlace(MapGenerator map, Vector2I cell)
         {
             if (_places.TryGetValue(cell, out var cached)) return cached;
-            var place = ComputePlace(map, cell);
+            if (_advancing && _jobCell == cell) return null;   // Rückfrage aus der laufenden Berechnung selbst
+            IEnumerator<bool> job;
+            Place[] result;
+            if (_job != null && _jobCell == cell) { job = _job; result = _jobResult; _job = null; }
+            else { result = new Place[1]; job = ComputeSteps(map, cell, result).GetEnumerator(); }
+            while (job.MoveNext()) { }
+            return Finish(map, cell, result[0]);
+        }
+
+        /// <summary>Rechnet an einer Zelle weiter, höchstens StepBudgetMs lang. true = fertig (Platz steht fest).</summary>
+        private bool Advance(MapGenerator map, Vector2I cell)
+        {
+            if (_places.ContainsKey(cell)) return true;
+            if (_job == null || _jobCell != cell)
+            {
+                _jobCell = cell; _jobResult[0] = null;
+                _job = ComputeSteps(map, cell, _jobResult).GetEnumerator();
+            }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool done = false;
+            _advancing = true;
+            try { while (!done && sw.Elapsed.TotalMilliseconds < StepBudgetMs) done = !_job.MoveNext(); }
+            finally { _advancing = false; }
+            if (!done) return false;
+            _job = null;
+            Finish(map, cell, _jobResult[0]);
+            return true;
+        }
+
+        private Place Finish(MapGenerator map, Vector2I cell, Place place)
+        {
             _places[cell] = place;
             if (place == null) return null;
-            if (place.Forced)
-            {
-                map.AddForcedTomb(place.Tile);
-                GameWorld.Instance?.Fog?.RefreshArea(place.Tile, MapGenerator.ForcedTombLake + 3);
-            }
+            // Jede Grabstelle bekommt eine Insel in Friedhofsgröße, auch natürliche (deren Fläche kann kleiner sein)
+            map.AddForcedTomb(place.Tile);
+            GameWorld.Instance?.Fog?.RefreshArea(place.Tile, MapGenerator.ForcedTombIsland + 3);
+            Villages.VillageManager.Instance?.RegisterFerryVillage(place.Route.Village);
             AssignContents(place);
             return place;
         }
 
-        private Place ComputePlace(MapGenerator map, Vector2I cell)
+        /// <summary>Sucht den Grabplatz einer Zelle in Schritten (yield nach jedem teuren Teil); Ergebnis in result[0].</summary>
+        private IEnumerable<bool> ComputeSteps(MapGenerator map, Vector2I cell, Place[] result)
         {
+            result[0] = null;
             int ox = cell.X * CellTiles, oy = cell.Y * CellTiles;
             var center = new Vector2I(ox + CellTiles / 2, oy + CellTiles / 2);
 
@@ -132,22 +186,49 @@ namespace SurvivorGame.Tombs
                     int d = (x - center.X) * (x - center.X) + (y - center.Y) * (y - center.Y);
                     if (d < bestD) { bestD = d; best = new Vector2I(x, y); }
                 }
+            yield return true;
+            var route = new FerryRoute[1];
             if (best is Vector2I hit && Refine(map, hit, out var tile) && InCell(tile, ox, oy) && FarFromStart(tile))
-                return NewPlace(map, cell, tile, forced: false);
+            {
+                var natural = NewPlace(map, cell, tile, forced: false);
+                foreach (var step in FerryRoute.PlanSteps(map, natural.Position, cell, route)) yield return step;
+                if ((natural.Route = route[0]) != null) { result[0] = natural; yield break; }
+            }
 
-            // 2. Sonst manchmal eine Grabinsel an fester Stelle
+            // 2. Sonst manchmal eine Grabinsel mitten in einem See
             var rng = new RandomNumberGenerator { Seed = (ulong)(uint)CellHash(cell) };
-            if (rng.Randf() >= ForcedChance) return null;
-            int margin = MapGenerator.ForcedTombLake + 20;
-            for (int tries = 0; tries < 8; tries++)
+            if (rng.Randf() >= ForcedChance) yield break;
+            int margin = MapGenerator.ForcedTombIsland + 8;
+            for (int tries = 0; tries < 24; tries++)
             {
                 var t = new Vector2I(ox + rng.RandiRange(margin, CellTiles - margin), oy + rng.RandiRange(margin, CellTiles - margin));
-                if (!FarFromStart(t)) continue;
+                // Rundum mindestens ForcedTombIsland + 5 Kacheln offenes Wasser: Dort liegt nie ein Dorf, eine Schmiede,
+                // ein Ort oder ein Hort (alle meiden Wasser) – das eigens zu prüfen, hieße deren Plätze teuer vorab zu berechnen.
+                bool open = FarFromStart(t) && OpenWater(map, t);
+                yield return true;
+                if (!open) continue;
                 Vector2 pos = map.TileToWorld(t);
-                if (!PlaceFree(pos)) continue;
-                return NewPlace(map, cell, t, forced: true);
+                var place = NewPlace(map, cell, t, forced: true);
+                foreach (var step in FerryRoute.PlanSteps(map, pos, cell, route)) yield return step;
+                if ((place.Route = route[0]) != null) { result[0] = place; yield break; }
             }
-            return null;
+        }
+
+        /// <summary>Rund um dieses Tile offenes Wasser, mit Platz für die ganze Insel und etwas See drumherum?</summary>
+        private static bool OpenWater(MapGenerator map, Vector2I t)
+        {
+            // Erst die billige Höhenprüfung an allen Punkten, dann erst die teure Biomabfrage
+            var points = new List<Vector2I> { t };
+            // Außen zuerst: Dort scheitert es meist
+            foreach (int r in new[] { MapGenerator.ForcedTombIsland + 5, MapGenerator.ForcedTombIsland, 9 })
+                for (int i = 0; i < 10; i++)
+                {
+                    Vector2 d = Vector2.FromAngle(Mathf.Tau * i / 10f) * r;
+                    points.Add(t + new Vector2I(Mathf.RoundToInt(d.X), Mathf.RoundToInt(d.Y)));
+                }
+            foreach (var p in points) if (!map.MaybeWater(p.X, p.Y)) return false;
+            foreach (var p in points) if (!WaterMap.IsOpenWater(map.GetBiomeAtTile(p))) return false;
+            return true;
         }
 
         private Place NewPlace(MapGenerator map, Vector2I cell, Vector2I tile, bool forced) =>
@@ -155,17 +236,6 @@ namespace SurvivorGame.Tombs
 
         private bool InCell(Vector2I t, int ox, int oy) => t.X >= ox && t.Y >= oy && t.X < ox + CellTiles && t.Y < oy + CellTiles;
         private bool FarFromStart(Vector2I t) => t.X * t.X + t.Y * t.Y >= StartClearTiles * StartClearTiles;
-
-        /// <summary>Grabinsel nicht auf Dörfer, Schmieden, Orte oder Horte legen.</summary>
-        private static bool PlaceFree(Vector2 pos)
-        {
-            const float clear = 1500f;
-            if (Villages.VillageManager.Instance?.IsVillageSite(pos, clear) == true) return false;
-            if (GameWorld.Instance?.Forges?.IsForgeSite(pos, clear) == true) return false;
-            if (Poi.PoiManager.Instance?.IsPoiSite(pos, clear) == true) return false;
-            if (Legendary.LegendaryManager.Instance?.IsLairSite(pos, clear) == true) return false;
-            return true;
-        }
 
         /// <summary>In der Umgebung eines Grab-Tiles das mit den meisten Grab-Nachbarn (Mitte der Fläche).</summary>
         private static bool Refine(MapGenerator map, Vector2I at, out Vector2I result)
@@ -247,6 +317,13 @@ namespace SurvivorGame.Tombs
             site.TreeExiting  += () => { if (site.IsFinished) place.Opened = true; };
             place.Site = site;
             GameWorld.AddToWorld(this, site);
+
+            // Fähre zur Insel (bleibt wie das Grab bis Rundenende)
+            if (place.Route != null && (place.Boat == null || !IsInstanceValid(place.Boat)))
+            {
+                place.Boat = new Ferry { Route = place.Route, Name = $"Ferry_{place.Cell.X}_{place.Cell.Y}" };
+                GameWorld.AddToWorld(this, place.Boat);
+            }
         }
 
         public override void _ExitTree()

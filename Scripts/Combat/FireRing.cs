@@ -15,6 +15,7 @@ namespace SurvivorGame.Combat
         public float BurnDps      { get; set; } = 6f;
         public float BurnDuration { get; set; } = 3f;
         public Player Source      { get; set; }
+        public string Label       { get; set; }
 
         private float _age;
         private readonly HashSet<ulong> _hit = new();
@@ -31,8 +32,8 @@ namespace SurvivorGame.Combat
                 if (node is not EnemyBase e || !IsInstanceValid(e) || _hit.Contains(e.GetInstanceId())) continue;
                 if (e.GlobalPosition.DistanceTo(GlobalPosition) > radius) continue;
                 _hit.Add(e.GetInstanceId());
-                e.ApplyBurn(BurnDps, BurnDuration);
-                e.TakeHit(Damage, DamageElement.Fire, Source);
+                e.ApplyBurn(BurnDps, BurnDuration, Source, Label);
+                e.TakeHit(Damage, DamageElement.Fire, Source, Label);
             }
 
             if (_age >= Duration + 0.25f) QueueFree();

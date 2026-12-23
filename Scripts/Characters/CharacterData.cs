@@ -26,7 +26,7 @@ namespace SurvivorGame.Characters
         };
     }
 
-    /// <summary>Die sechs Attribute. Beim Level-Up wird abwechselnd eines davon gesteigert.</summary>
+    /// <summary>Die sechs Attribute. Sie steigen mit jeder Stufe fest nach der Gewichtung des Charakters (Combat.LevelUpgrades).</summary>
     public enum StatAttribute { Intelligence, Strength, Agility, Constitution, Willpower, Endurance }
 
     public static class AttributeExtensions
@@ -41,10 +41,6 @@ namespace SurvivorGame.Characters
             StatAttribute.Endurance    => "Beweglichkeit",
             _                      => a.ToString()
         };
-
-        /// <summary>Punkte pro Level-Up-Wahl (für alle Attribute gleich).</summary>
-        // Doppelt so viel wie früher: Es gibt deutlich weniger Level-Ups (ExperienceSystem.ComputeXpRequired)
-        public static int PointsPerPick(this StatAttribute a) => 4;
 
         /// <summary>Wirkung eines Attributs für diesen Charakter (Vehyr: Geschick, Rusk: Konstitution statt Stärke für Schaden).</summary>
         public static string Effect(this StatAttribute a, CharacterData character)
@@ -80,6 +76,34 @@ namespace SurvivorGame.Characters
         public int Willpower { get; set; }      // Fläche / Dauer / Set-Fähigkeit
         public int Endurance { get; set; }      // Bewegungsgeschwindigkeit / Ausweich-Abklingzeit / Geschosse
 
+        // Level-Up-Upgrades dieser Runde (Combat.LevelUpgrades), additiv als Anteil (0,12 = +12 %)
+        public float UpDamage { get; set; }      // Schaden aller Fähigkeiten (AbilityManager.DamageMultiplier)
+        public float UpArea { get; set; }        // Fläche
+        public float UpHaste { get; set; }       // Abklingzeit-Tempo
+        public float UpSpeed { get; set; }       // Bewegungstempo
+        public int   UpProjectiles { get; set; } // zusätzliche Geschosse
+
+        public float UpgradeTotal(UpgradeStat s) => s switch
+        {
+            UpgradeStat.Damage   => UpDamage,
+            UpgradeStat.Area     => UpArea,
+            UpgradeStat.Cooldown => UpHaste,
+            UpgradeStat.Speed    => UpSpeed,
+            _                    => UpProjectiles,
+        };
+
+        public void AddUpgrade(UpgradeStat s, float amount)
+        {
+            switch (s)
+            {
+                case UpgradeStat.Damage:   UpDamage += amount; break;
+                case UpgradeStat.Area:     UpArea   += amount; break;
+                case UpgradeStat.Cooldown: UpHaste  += amount; break;
+                case UpgradeStat.Speed:    UpSpeed  += amount; break;
+                default:                   UpProjectiles += Mathf.RoundToInt(amount); break;
+            }
+        }
+
         public CharacterStats Clone() => (CharacterStats)MemberwiseClone();
 
         public int Get(StatAttribute a) => a switch
@@ -108,7 +132,7 @@ namespace SurvivorGame.Characters
         // Abgeleitete Werte
         public float MaxHp        => 50f + Constitution * 15f + Strength * 3f;   // Stärke: rohe Kraft macht zäher
         public float HpRegen      => Constitution * 0.5f;
-        public float MoveSpeed    => BaseMoveSpeed + Endurance * MoveSpeedPerPoint;
+        public float MoveSpeed    => (BaseMoveSpeed + Endurance * MoveSpeedPerPoint) * (1f + UpSpeed);
         /// <summary>Grundtempo und Zuwachs je Punkt Beweglichkeit (×1,5 gegenüber früher 80 + 10).</summary>
         public const float BaseMoveSpeed = 120f, MoveSpeedPerPoint = 15f;
         public float CritChance   => Agility * 0.02f;
@@ -130,9 +154,9 @@ namespace SurvivorGame.Characters
             _                          => PhysicalScale,
         };
         /// <summary>Teiler der Abklingzeiten (Beweglichkeit).</summary>
-        public float AbilityHaste    => 1f + Agility * 0.03f;
+        public float AbilityHaste    => 1f + Agility * 0.03f + UpHaste;
         /// <summary>Faktor für Flächen (Willenskraft).</summary>
-        public float AbilityArea     => 1f + Willpower * 0.025f;
+        public float AbilityArea     => 1f + Willpower * 0.025f + UpArea;
         /// <summary>Faktor für Wirkungsdauern (Willenskraft).</summary>
         public float AbilityDuration => 1f + Willpower * 0.03f;
 
@@ -165,7 +189,7 @@ namespace SurvivorGame.Characters
         public const int PointsPerProjectile = 15;
         public const int MaxExtraProjectiles = 2;
         /// <summary>Zusätzliche Geschosse für alle Geschoss-Fähigkeiten (Beweglichkeit): +1 je 15 Punkte, höchstens +2.</summary>
-        public int ExtraProjectiles => Mathf.Clamp(Endurance / PointsPerProjectile, 0, MaxExtraProjectiles);
+        public int ExtraProjectiles => Mathf.Clamp(Endurance / PointsPerProjectile, 0, MaxExtraProjectiles) + UpProjectiles;
 
         /// <summary>Abklingzeit-Reduktion der Set-Fähigkeit durch Willenskraft, max. 40 %.</summary>
         public float AbilityCooldownReduction => Mathf.Min(0.4f, Willpower * 0.02f);
@@ -190,7 +214,7 @@ namespace SurvivorGame.Characters
         }
     }
 
-    /// <summary>Gewichtung eines Attributs bei der Level-Up-Auswahl.</summary>
+    /// <summary>Gewichtung eines Attributs beim festen Zuwachs je Stufe.</summary>
     public readonly struct AttributeWeight
     {
         public StatAttribute Attribute { get; }
@@ -213,8 +237,8 @@ namespace SurvivorGame.Characters
         public StatAttribute PhysicalAttribute { get; }
 
         /// <summary>
-        /// Gewichtung der Attribute bei der Level-Up-Auswahl: welche Attribute dieser
-        /// Charakter wie häufig angeboten bekommt.
+        /// Gewichtung der Attribute beim festen Zuwachs je Stufe: welche Attribute dieser
+        /// Charakter wie viele Punkte bekommt.
         /// </summary>
         public IReadOnlyList<AttributeWeight> AttributeWeights { get; }
 

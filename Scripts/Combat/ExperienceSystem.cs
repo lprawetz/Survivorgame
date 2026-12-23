@@ -77,10 +77,10 @@ namespace SurvivorGame.Combat
             }
         }
 
-        // XP-Kurve: steigt mit Level^2,4. Zusammen mit den gedämpften Gegner-EP (EnemyBase.UpdateRewards)
-        // ergibt das grob Level 7 nach 5 min, 14 nach 10 min und ~30 nach 30 min (vorher ~100).
-        // Dafür ist jedes Level-Up stärker (LevelUpSystem: +2 Fähigkeitsstufen, doppelte Attributpunkte).
-        private static int ComputeXpRequired(int level) => Mathf.RoundToInt(25f * Mathf.Pow(level, 2.4f) + 30f);
+        // XP-Kurve: steigt mit Level^2,3. Zusammen mit den gedämpften Gegner-EP (EnemyBase.UpdateRewards)
+        // ergibt das grob Level 8 nach 5 min, 16 nach 10 min und ~34 nach 30 min (mit 25·L^2,4: 7 / 14 / 30).
+        // Dafür ist jedes Level-Up stärker (LevelUpSystem: +2 Fähigkeitsstufen, Upgrades mit Seltenheitsgrad).
+        private static int ComputeXpRequired(int level) => Mathf.RoundToInt(22f * Mathf.Pow(level, 2.3f) + 28f);
 
         /// <summary>Wird mit EnemySpawner.DropCollected verbunden.</summary>
         public void OnDropCollected(int experience, int gold)

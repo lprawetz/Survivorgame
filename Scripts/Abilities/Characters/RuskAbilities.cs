@@ -291,10 +291,10 @@ namespace SurvivorGame.Abilities
             if (!Targeting.Valid(attacker)) return;
             var s = S;
             float reflect = Dmg(s.Damage) + damage * s.Extra;
-            attacker.TakeHit(reflect, DamageElement.Earth, Owner);
+            attacker.TakeHit(reflect, DamageElement.Earth, Owner, Name);
             if (Mastery == 1)
                 foreach (var e in Targeting.EnemiesInRadius(Pos, Area(70f)))
-                    if (e != attacker) e.TakeHit(reflect * 0.5f, DamageElement.Earth, Owner);
+                    if (e != attacker) e.TakeHit(reflect * 0.5f, DamageElement.Earth, Owner, Name);
         }
     }
 

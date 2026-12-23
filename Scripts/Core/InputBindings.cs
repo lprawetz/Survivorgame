@@ -78,7 +78,7 @@ namespace SurvivorGame.Core
             GameBind.Dodge     => "Ausweichen",
             GameBind.LootAll   => "Alles aufheben",
             GameBind.Inventory => "Inventar",
-            GameBind.Special   => "Spezial (z. B. Seelensturm)",
+            GameBind.Special   => "Spezial (Seelensturm, Steinsplitter)",
             GameBind.MenuConfirm => "Bestätigen",
             GameBind.MenuBack    => "Zurück / Schließen",
             GameBind.MenuToggle  => "Umschalten (z. B. Vergleich)",

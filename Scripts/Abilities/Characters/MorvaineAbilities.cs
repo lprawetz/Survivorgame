@@ -287,7 +287,7 @@ namespace SurvivorGame.Abilities
             {
                 if (!e.IsBoss && e.HpRatio <= s.Extra)
                 {
-                    e.Execute(Owner);
+                    e.Execute(Owner, Name);
                     if (Mastery == 2)
                     {
                         Souls?.AddSouls(1f);

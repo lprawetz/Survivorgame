@@ -1,18 +1,19 @@
 using Godot;
 using SurvivorGame.Characters;
 using SurvivorGame.Core;
-using SurvivorGame.Equipment;
+using SurvivorGame.Legendary;
 using SurvivorGame.Tombs;
 
 namespace SurvivorGame.UI.Menus
 {
     /// <summary>
-    /// Fortschrittsmenü im gemeinsamen Menü-Stil: entdeckte Ausrüstungssets, befreite Helden
+    /// Fortschrittsmenü im gemeinsamen Menü-Stil: legendäre Waffen (geschmiedet bzw. Bruchstücke in der
+    /// Dorftruhe der gewählten Welt), befreite Helden
     /// (mit Porträt und Extraleben) und der Stand der Ritual-Questreihe. B/Escape = Zurück.
     /// </summary>
     public partial class ProgressMenu : Control
     {
-        private GridContainer _setGrid;
+        private GridContainer _weaponGrid;
         private GridContainer _heroGrid;
         private Label         _infoName;
         private Label         _infoDescription;
@@ -21,7 +22,7 @@ namespace SurvivorGame.UI.Menus
 
         public override void _Ready()
         {
-            _setGrid         = GetNode<GridContainer>("Content/VBox/EquipmentGrid");
+            _weaponGrid      = GetNode<GridContainer>("Content/VBox/WeaponGrid");
             _heroGrid        = GetNode<GridContainer>("Content/VBox/HeroGrid");
             _infoName        = GetNode<Label>("InfoPanel/VBox/SetName");
             _infoDescription = GetNode<Label>("InfoPanel/VBox/SetDescription");
@@ -30,7 +31,7 @@ namespace SurvivorGame.UI.Menus
             MenuStyle.Apply(this, MenuBackground.Layout.Dimmed);
             MenuStyle.StyleTitle(GetNode<Label>("Title"), 40);
             _infoName.AddThemeColorOverride("font_color", MenuStyle.TitleColor);
-            foreach (var header in new[] { "Content/VBox/SetsHeader", "Content/VBox/HeroesHeader" })
+            foreach (var header in new[] { "Content/VBox/WeaponsHeader", "Content/VBox/HeroesHeader" })
                 GetNode<Label>(header).AddThemeColorOverride("font_color", MenuStyle.Accent);
 
             // Ritual-Questreihe als Rauten-Anzeige: ◆◆◇ 2/3
@@ -51,18 +52,17 @@ namespace SurvivorGame.UI.Menus
 
         private void BuildEntries()
         {
-            foreach (var (id, set) in EquipmentSetDatabase.All)
+            foreach (var weapon in LegendaryCatalog.Weapons)
             {
-                bool unlocked = _save.IsSetUnlocked(id);
-                AddEntry(_setGrid, new Vector2(260, 44),
-                    unlocked ? set.DisplayName : "Unbekanntes Set",
-                    unlocked, ItemIcons.ForPiece(id, EquipmentSlot.Chest), MenuStyle.Accent,
-                    () => ShowInfo(
-                        unlocked ? set.DisplayName : $"Unbekanntes Set ({set.Culture})",
-                        unlocked
-                            ? $"Kultur: {set.Culture}\n{set.AbilityDesc} (Abklingzeit {set.Cooldown:0} s)"
-                            : "Noch nicht vollständig getragen. Set-Teile gibt es bei Händlern dieser Kultur."),
-                    pixelArt: true);
+                var w = weapon;
+                bool forged = _save.HasWeapon(w.Id);
+                int  found  = 0;
+                foreach (var f in w.Fragments) if (_save.ChestContains(f.Id)) found++;
+                // Geschmiedet: Haken; sonst gefüllte und leere Rauten für die drei Bruchstücke
+                string status = forged ? "geschmiedet ✓" : new string('◆', found) + new string('◇', w.Fragments.Length - found);
+                AddEntry(_weaponGrid, new Vector2(260, 56), $"{w.Name}\n{status}", forged || found > 0,
+                    ResourceLoader.Exists(w.IconPath) ? GD.Load<Texture2D>(w.IconPath) : null, w.Accent,
+                    () => ShowInfo(w.FullName, WeaponInfo(w, forged)), pixelArt: true);
             }
 
             foreach (var (id, data) in CharacterDatabase.All)
@@ -90,6 +90,19 @@ namespace SurvivorGame.UI.Menus
                         GetTree().ChangeSceneToFile("res://Scenes/UI/SkillTreeMenu.tscn");
                     } : null);
             }
+        }
+
+        /// <summary>Geschmiedet: Träger und neue Startattacke. Sonst: je Bruchstück, ob es in der Truhe liegt oder wo man sucht.</summary>
+        private string WeaponInfo(Weapon w, bool forged)
+        {
+            string hero = CharacterDatabase.All.TryGetValue(w.CharacterId, out var c) ? c.DisplayName : w.CharacterId;
+            if (forged)
+                return $"Waffe von {hero}{(_save.GetEquippedWeapon(w.CharacterId) == w.Id ? "  ·  ausgerüstet" : "")}\n" +
+                       $"{w.StarterName}: {w.StarterDescription}";
+            var lines = new System.Collections.Generic.List<string>();
+            foreach (var f in w.Fragments)
+                lines.Add(_save.ChestContains(f.Id) ? $"◆ {f.Name} – in der Dorftruhe" : $"◇ {f.Name} – {f.Source}");
+            return $"Waffe von {hero}\n" + string.Join("\n", lines);
         }
 
         private void AddEntry(GridContainer grid, Vector2 size, string text, bool unlocked,

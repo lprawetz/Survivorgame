@@ -33,7 +33,7 @@ namespace SurvivorGame.Progression
                 if (next != null)
                 {
                     GameWorld.AddToWorld(owner, AbilityEffect.Ring(next.GlobalPosition, 22f, new Color(0.75f, 1f, 0.85f), 0.2f));
-                    next.TakeHit(damage * 0.6f, ability.Element, owner);
+                    next.TakeHit(damage * 0.6f, ability.Element, owner, ability.Name);
                 }
             }
         }

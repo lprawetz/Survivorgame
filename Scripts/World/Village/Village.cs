@@ -38,6 +38,7 @@ namespace SurvivorGame.Villages
         private Sprite2D _boat;
         private Vector2 _boatBase;
         private VillageLayout _layout;
+        private Rect2? _pierRect;
         private bool _hasArt;
         private float _time;
 
@@ -128,7 +129,15 @@ namespace SurvivorGame.Villages
             BuildWall(body);
             BuildHouses(body);
             BuildProps(body);
-            if (Site.IsLake) BuildPier();
+            if (Site.IsLake)
+            {
+                BuildPier();
+                // Der Steg führt über das Wasser: dort ist die Uferkante offen
+                var pier = VillageLayout.PierRectFor(Site);
+                pier.Position += GlobalPosition;
+                _pierRect = pier;
+                WaterMap.AddPassage(pier);
+            }
 
             // Lichtung im Wald: Waldboden wird zur Wiese
             if (GameWorld.Instance?.GetNodeOrNull("WorldArt") is WorldArt.WorldArtLayer art)
@@ -271,7 +280,7 @@ namespace SurvivorGame.Villages
                     AddChild(s);
                 }
             }
-            if (boat != null)
+            if (boat != null && !Site.Ferry)   // am Fährdorf legt stattdessen die Fähre an (Tombs.Ferry)
             {
                 Vector2 side = new(-_layout.PierDir.Y, _layout.PierDir.X);
                 _boatBase = _layout.Boat - side * 18f;
@@ -300,6 +309,7 @@ namespace SurvivorGame.Villages
         public override void _ExitTree()
         {
             All.Remove(this);
+            if (_pierRect is Rect2 pier) WaterMap.RemovePassage(pier);
             if (_objects != null && IsInstanceValid(_objects) && _objects.GetParent() != this) _objects.QueueFree();
             _buildings.Clear();
         }

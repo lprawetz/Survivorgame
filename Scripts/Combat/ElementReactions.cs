@@ -109,7 +109,7 @@ namespace SurvivorGame.Combat
                 };
                 zone.OnTick = (z, enemies) =>
                 {
-                    foreach (var e in enemies) e.TakeHit(tick, DamageElement.None, source);
+                    foreach (var e in enemies) e.TakeHit(tick, DamageElement.None, source, DamageStats.Reactions);
                 };
                 GameWorld.AddToWorld(enemy, zone);
                 FloatingText.Spawn(enemy, pos, "Magma!", new Color(1f, 0.5f, 0.2f));
@@ -120,10 +120,10 @@ namespace SurvivorGame.Combat
                 foreach (var e in Abilities.Targeting.EnemiesInRadius(pos, 140f))
                 {
                     if (e == enemy) continue;
-                    e.AddBurnStacks(2, 3f, 4f, source);
+                    e.AddBurnStacks(2, 3f, 4f, source, DamageStats.Reactions);
                     if (++spread >= 3) break;
                 }
-                enemy.AddBurnStacks(1, 3f, 4f, source);
+                enemy.AddBurnStacks(1, 3f, 4f, source, DamageStats.Reactions);
                 FloatingText.Spawn(enemy, pos, "Flächenbrand!", new Color(1f, 0.6f, 0.25f));
             }
             else if (Pair(a, b, DamageElement.Water, DamageElement.Earth))
@@ -145,7 +145,7 @@ namespace SurvivorGame.Combat
                     if (e == enemy) continue;
                     Vector2 dir = (e.GlobalPosition - pos).Normalized();
                     e.ApplyKnockback(dir * 450f);
-                    e.TakeHit(splash, DamageElement.None, source);
+                    e.TakeHit(splash, DamageElement.None, source, DamageStats.Reactions);
                 }
                 GameWorld.AddToWorld(enemy, AbilityEffect.Ring(pos, 100f, new Color(0.85f, 0.75f, 0.5f), 0.35f));
                 FloatingText.Spawn(enemy, pos, "Sandsturm!", new Color(0.9f, 0.8f, 0.5f));
