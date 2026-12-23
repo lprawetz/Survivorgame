@@ -32,6 +32,7 @@ namespace SurvivorGame
         public EnemySpawner     Spawner    { get; private set; }
         public FogOfWar         Fog        { get; private set; }
         public Tombs.TombManager HeroTombs { get; private set; }
+        public Tombs.IslandManager Islands { get; private set; }
         public SurvivorGame.Villages.VillageManager VillageSystem { get; private set; }
         public Progression.MemoryTracker Memories { get; private set; }
         public SurvivorGame.Forge.ForgeManager Forges { get; private set; }
@@ -84,6 +85,9 @@ namespace SurvivorGame
             Spawner = spawner;
             _merchants = merchantSpawner;
 
+            // Wegfindung der Gegner: vor allem anderen, damit sie jedes Hindernis mitbekommt
+            AddChild(new NavField { Name = "NavField" });
+
             // Arbeitskopie: Aufgedecktes wird nur übernommen, wenn die Runde geschafft wird
             Atlas = WorldAtlas.Current(this).RunCopy();
             SpawnPlayers();
@@ -94,6 +98,8 @@ namespace SurvivorGame
             Fog.Setup(Map, Atlas);
             HeroTombs = new Tombs.TombManager { Name = "TombManager" };
             AddChild(HeroTombs);
+            // Stege und Fähren zu natürlichen Inseln (nur mit neuer Weltgrafik sperrt das Wasser)
+            if (GameplaySettings.NewWorldArt) { Islands = new Tombs.IslandManager { Name = "IslandManager" }; AddChild(Islands); }
 
             // Dörfer (Ruhezonen mit Schmied, Händler, Glücksspiel, Verzauberer, Wirt)
             VillageSystem = new SurvivorGame.Villages.VillageManager { Name = "VillageManager" };

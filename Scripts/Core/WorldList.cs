@@ -61,6 +61,29 @@ namespace SurvivorGame.Core
             return list;
         }
 
+        /// <summary>
+        /// Regeln der Weltentstehung. 1 = bis Dezember 2026, 2 = Klimazonen (kein Eis neben Wüste).
+        /// Jede Welt behält die Regeln, mit denen sie begonnen wurde – sonst passten aufgedeckte Karte,
+        /// Dörfer und Schmieden nicht mehr zum Boden.
+        /// </summary>
+        public const int CurrentGeneration = 2;
+
+        /// <summary>Entstehungsregeln einer Welt. Schon bekannte Welten ohne Eintrag stammen aus der Zeit davor.</summary>
+        public static int Generation(int seed)
+        {
+            var cfg = new ConfigFile();
+            cfg.Load(FilePath);
+            return Generation(cfg, seed);
+        }
+
+        private static int Generation(ConfigFile cfg, int seed)
+        {
+            string s = Section(seed);
+            if (cfg.HasSectionKey(s, "gen")) return (int)cfg.GetValue(s, "gen", CurrentGeneration);
+            bool known = cfg.HasSection(s) || FileAccess.FileExists($"user://world_{(uint)seed}.dat");
+            return known ? 1 : CurrentGeneration;
+        }
+
         /// <summary>Welt eintragen bzw. als zuletzt gespielt markieren (Anzeigename optional).</summary>
         public static void Touch(int seed, string label = null)
         {
@@ -68,6 +91,7 @@ namespace SurvivorGame.Core
             var cfg = new ConfigFile();
             cfg.Load(FilePath); // andere Welten erhalten
             string s = Section(seed);
+            cfg.SetValue(s, "gen", Generation(cfg, seed)); // vor dem ersten Eintrag bestimmen
             cfg.SetValue(s, "seed", seed);
             if (!string.IsNullOrWhiteSpace(label)) cfg.SetValue(s, "label", label.Trim());
             else if (!cfg.HasSectionKey(s, "label")) cfg.SetValue(s, "label", seed.ToString());

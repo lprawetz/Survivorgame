@@ -202,7 +202,7 @@ namespace SurvivorGame.Abilities
             float dps = 6f * Caster.Stats.MagicScale;
             foreach (var e in EnemyBase.Active.ToArray())
                 if (IsInstanceValid(e) && e.GlobalPosition.DistanceTo(at) <= radius)
-                    e.ApplyBurn(dps, 2.5f);
+                    e.ApplyBurn(dps, 2.5f, Caster, "Ausweichen");
         }
 
         private void Shockwave(Vector2 at)

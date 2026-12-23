@@ -52,7 +52,7 @@ namespace SurvivorGame.Villages
         /// bestehende Welten gleich bleiben), in rauen deutlich seltener, im Gebirge/Vulkan am seltensten.
         /// Wasser und die Sonderinseln (Heldengrab, Drachenfriedhof) bleiben frei.
         /// </summary>
-        private static float BiomeVillageWeight(BiomeType b) => b switch
+        internal static float BiomeVillageWeight(BiomeType b) => b switch
         {
             _ when System.Array.IndexOf(CalmBiomes, b) >= 0 => 1f,
             BiomeType.Water or BiomeType.FrozenWater or BiomeType.HeroTomb or BiomeType.DragonGraveyard => 0f,
@@ -112,6 +112,9 @@ namespace SurvivorGame.Villages
                     if (site == null || site.Position.DistanceTo(center) > LoadRange) continue;
                     _loaded[cell] = CreateVillage(cell, site);
                 }
+            foreach (var (cell, site) in _ferrySites)
+                if (!_loaded.ContainsKey(cell) && site.Position.DistanceTo(center) <= LoadRange)
+                    _loaded[cell] = CreateVillage(cell, site);
 
             foreach (var (cell, v) in new List<KeyValuePair<Vector2I, Village>>(_loaded))
                 if (!IsInstanceValid(v) || v.GlobalPosition.DistanceTo(center) > UnloadRange)
@@ -123,6 +126,15 @@ namespace SurvivorGame.Villages
 
         // Kandidaten je Zelle (gecacht) – für Abfragen wie „Wächst hier ein Baum?“
         private readonly Dictionary<Vector2I, VillageSite> _siteCache = new();
+
+        // Fährdörfer an den Grabseen (Tombs.FerryRoute), nach eigenem Schlüssel außerhalb des Zellrasters
+        private readonly Dictionary<Vector2I, VillageSite> _ferrySites = new();
+
+        /// <summary>Fährdorf eines Grabs eintragen: Es lädt und entlädt sich wie jedes andere Dorf.</summary>
+        public void RegisterFerryVillage(VillageSite site) => _ferrySites[site.Cell] = site;
+
+        /// <summary>Schlüssel des Fährdorfs zu einer Grabzelle (für WorldAtlas und Laden, fest je Welt).</summary>
+        public static Vector2I FerryKey(Vector2I tombCell) => new(100_000 + tombCell.X, 100_000 + tombCell.Y);
 
         /// <summary>true, wenn an dieser Stelle ein Dorf steht oder stehen wird (auch wenn es noch nicht geladen ist).</summary>
         public bool IsVillageSite(Vector2 pos, float margin)
@@ -140,6 +152,11 @@ namespace SurvivorGame.Villages
                     float r = site.Radius + margin;
                     if (site.Position.DistanceSquaredTo(pos) < r * r) return true;
                 }
+            foreach (var site in _ferrySites.Values)
+            {
+                float r = site.Radius + margin;
+                if (site.Position.DistanceSquaredTo(pos) < r * r) return true;
+            }
             return false;
         }
 
@@ -154,10 +171,10 @@ namespace SurvivorGame.Villages
             return site;
         }
 
-        private static bool IsBlocked(BiomeType b) => System.Array.IndexOf(Blocked, b) >= 0 && !(_roughSite && IsRough(b));
+        internal static bool IsBlocked(BiomeType b) => System.Array.IndexOf(Blocked, b) >= 0 && !(_roughSite && IsRough(b));
 
         /// <summary>Alle Punkte eines Rings frei? (n Proben)</summary>
-        private static bool RingFree(MapGenerator map, Vector2 pos, float dist, int n)
+        internal static bool RingFree(MapGenerator map, Vector2 pos, float dist, int n)
         {
             for (int i = 0; i < n; i++)
                 if (IsBlocked(map.GetBiomeAt(pos + Vector2.FromAngle(Mathf.Tau * i / n) * dist))) return false;
@@ -165,7 +182,7 @@ namespace SurvivorGame.Villages
         }
 
         /// <summary>Innen kein Wasser und kein Gebirge (Proben auf zwei Ringen).</summary>
-        private static bool InnerFree(MapGenerator map, Vector2 pos, float r) =>
+        internal static bool InnerFree(MapGenerator map, Vector2 pos, float r) =>
             RingFree(map, pos, r * 0.5f, 8) && RingFree(map, pos, r * 0.85f, 14) && RingFree(map, pos, r + 20f, 16);
 
         /// <summary>
@@ -222,7 +239,7 @@ namespace SurvivorGame.Villages
         }
 
         /// <summary>Erstes offenes Wasser entlang einer Richtung (0 = keins).</summary>
-        private static float ShoreAlong(MapGenerator map, Vector2 pos, Vector2 dir, float from, float to)
+        internal static float ShoreAlong(MapGenerator map, Vector2 pos, Vector2 dir, float from, float to)
         {
             for (float d = from; d <= to; d += 16f)
             {
@@ -234,7 +251,7 @@ namespace SurvivorGame.Villages
         }
 
         /// <summary>Auf dem Ring ist nur Wasser blockiert, und nur zur Seeseite hin (±50°).</summary>
-        private static bool OnlyWaterToward(MapGenerator map, Vector2 pos, float dist, int dir)
+        internal static bool OnlyWaterToward(MapGenerator map, Vector2 pos, float dist, int dir)
         {
             float a = dir * Mathf.Pi * 0.5f;
             for (int i = 0; i < 16; i++)
@@ -251,7 +268,7 @@ namespace SurvivorGame.Villages
         /// Baustil aus der Umgebung: Wald → Holz, Wiese → Fachwerk, Berge/Hochweide → Stein,
         /// Wüste/Halbwüste → Lehm, Eis/Kältesteppe → Frost, Sumpf/Nasswiese → Schilf. Nahes zählt mehr.
         /// </summary>
-        private static VillageStyle StyleAt(MapGenerator map, Vector2 pos, float r)
+        internal static VillageStyle StyleAt(MapGenerator map, Vector2 pos, float r)
         {
             var score = new float[6];
             float[] rings = { r * 0.6f, r + 160f, r + 450f, r + 900f };

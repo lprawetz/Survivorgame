@@ -66,6 +66,8 @@ if (-not $Only) {
     Save-Obj "Pier_V" "pier" "" ([SceneGen]::Pier($true, 362)) 0 $null
     Save-Obj "Boat_H" "boat" "" ([SceneGen]::Boat($false, 371)) 0 $null
     Save-Obj "Boat_V" "boat" "" ([SceneGen]::Boat($true, 372)) 0 $null
+    Save-Obj "Ferry_H" "boat" "" ([SceneGen]::Ferry($false, 381)) 0 $null   # Fähre zur Grabinsel
+    Save-Obj "Ferry_V" "boat" "" ([SceneGen]::Ferry($true, 381)) 0 $null
 
     $json = ConvertTo-Json -InputObject @($entries) -Depth 3
     [System.IO.File]::WriteAllText("$Out\village.json", $json, (New-Object System.Text.UTF8Encoding($false)))

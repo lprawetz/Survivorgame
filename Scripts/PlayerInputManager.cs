@@ -223,7 +223,7 @@ namespace SurvivorGame
 
         /// <summary>
         /// Umschalt-Taste in Menüs (Standard: Y am Gamepad, Tab für WASD, Num 2 für die Pfeiltasten):
-        /// z. B. Vergleich beim Händler, „Attribute direkt zeigen“ im Level-Up.
+        /// z. B. Vergleich beim Händler, „Upgrades direkt zeigen“ im Level-Up.
         /// </summary>
         public static bool IsToggleEvent(InputEvent e) => IsMenuBindEvent(e, Core.GameBind.MenuToggle);
 

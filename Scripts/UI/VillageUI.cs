@@ -277,6 +277,8 @@ namespace SurvivorGame.UI
         public void Refresh()
         {
             if (_building == null || !IsInstanceValid(_building) || _player == null || !IsInstanceValid(_player)) { Close(); return; }
+            int scrollBefore = _scroll?.ScrollVertical ?? 0;
+            int focusIndex   = _focusKey != null ? ButtonKeys(_entries).IndexOf(_focusKey) : -1;
             foreach (Node c in _entries.GetChildren()) { _entries.RemoveChild(c); c.QueueFree(); }
             foreach (Node c in _materials.GetChildren()) { _materials.RemoveChild(c); c.QueueFree(); }
             foreach (Node c in _tabBar.GetChildren()) { _tabBar.RemoveChild(c); c.QueueFree(); }
@@ -319,9 +321,59 @@ namespace SurvivorGame.UI
                 _tabBar.Visible = true;
             }
 
-            // Markierung halten: gleiches Element wie vorher (sonst wählt der SeatHost den nächstgelegenen Button)
-            Button focus = _focusKey != null ? FindByKey(_tabBar, _focusKey) ?? FindByKey(_entries, _focusKey) : null;
-            if (focus != null) _ui?.Host.Select(_player.PlayerIndex, focus);
+            // Markierung halten: gleiches Element wie vorher. Ist es jetzt gesperrt (Material oder Gold
+            // aufgebraucht) oder verschwunden, der nächste wählbare Eintrag an derselben Stelle der Liste.
+            Button focus = _focusKey != null
+                ? FindByKey(_tabBar, _focusKey) ?? FindByKey(_entries, _focusKey) ?? NearestInList(_entries, _focusKey, focusIndex) : null;
+            if (focus == null) return;
+            _ui?.Host.Select(_player.PlayerIndex, focus);
+            // Die neue Liste ist erst nach dem Anordnen so hoch wie die alte – bis dahin stünde sie wieder ganz oben
+            RestoreScroll(scrollBefore, focus);
+        }
+
+        private async void RestoreScroll(int scroll, Control focus)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            if (!IsInstanceValid(this) || !IsInsideTree() || !IsInstanceValid(_scroll)) return;
+            if (!IsInstanceValid(focus) || !focus.IsInsideTree()) return; // inzwischen schon neu aufgebaut
+            _scroll.ScrollVertical = scroll;
+            _scroll.EnsureControlVisible(focus);
+        }
+
+        /// <summary>Schlüssel aller Listen-Buttons von oben nach unten (auch gesperrte).</summary>
+        private static System.Collections.Generic.List<string> ButtonKeys(Node parent)
+        {
+            var keys = new System.Collections.Generic.List<string>();
+            foreach (var b in KeyedButtons(parent)) keys.Add((string)b.GetMeta("key"));
+            return keys;
+        }
+
+        private static System.Collections.Generic.List<Button> KeyedButtons(Node parent)
+        {
+            var list = new System.Collections.Generic.List<Button>();
+            void Walk(Node n)
+            {
+                foreach (Node c in n.GetChildren())
+                {
+                    if (c is Button b && b.HasMeta("key")) list.Add(b);
+                    else Walk(c);
+                }
+            }
+            Walk(parent);
+            return list;
+        }
+
+        /// <summary>Wählbarer Button, der dem Eintrag <paramref name="key"/> (sonst dem Platz <paramref name="index"/>) am nächsten steht.</summary>
+        private static Button NearestInList(Node parent, string key, int index)
+        {
+            var list = KeyedButtons(parent);
+            int at = list.FindIndex(b => (string)b.GetMeta("key") == key);
+            if (at < 0) at = index;
+            if (at < 0) return null;
+            Button best = null; int bd = int.MaxValue;
+            for (int i = 0; i < list.Count; i++)
+                if (!list[i].Disabled && Mathf.Abs(i - at) < bd) { bd = Mathf.Abs(i - at); best = list[i]; }
+            return best;
         }
 
         private static Button FindByKey(Node parent, string key)

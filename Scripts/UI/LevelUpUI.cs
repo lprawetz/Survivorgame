@@ -302,13 +302,13 @@ namespace SurvivorGame.UI
             {
                 int index = i;
                 var opt = options[i];
-                if (opt.Kind is OfferKind.AttributesInstead or OfferKind.Back or OfferKind.Reroll)
+                if (opt.Kind is OfferKind.UpgradesInstead or OfferKind.Back or OfferKind.Reroll)
                     AddAction(v, actions, opt, () => _system.SelectSkill(playerIndex, index), small);
                 else
                     AddCard(v, cards, opt, () => _system.SelectSkill(playerIndex, index), small);
             }
 
-            // Bei vollen Plätzen: direkt Attribute zeigen (pro Spieler gespeichert)
+            // Bei vollen Plätzen: direkt Upgrades zeigen (pro Spieler gespeichert)
             if (_system.SlotsFull(playerIndex))
             {
                 // Nur per Taste umschaltbar (nicht anwählbar, nicht klickbar) – damit es beim
@@ -320,7 +320,7 @@ namespace SurvivorGame.UI
                     bool on = !GameplaySettings.GetLevelUpAttributes(playerIndex);
                     GameplaySettings.SetLevelUpAttributes(playerIndex, on);
                     refresh(on);
-                    _system.ApplyAttributePreference(playerIndex, on);
+                    _system.ApplyUpgradePreference(playerIndex, on);
                 };
             }
 
@@ -498,7 +498,7 @@ namespace SurvivorGame.UI
         }
 
         /// <summary>
-        /// Schalter-Anzeige „[Y] Attribute direkt zeigen  AN/AUS“: Tastenkappe, Text und Zustand.
+        /// Schalter-Anzeige „[Y] Upgrades direkt zeigen  AN/AUS“: Tastenkappe, Text und Zustand.
         /// Reine Anzeige – umgeschaltet wird nur über die Umschalt-Taste des Spielers.
         /// </summary>
         private (Control Root, System.Action<bool> Refresh) AttributeToggle(int playerIndex, bool small)
@@ -537,7 +537,7 @@ namespace SurvivorGame.UI
             cap.AddChild(key);
             row.AddChild(cap);
 
-            var text = new Label { Text = "Volle Plätze: Attribute direkt zeigen", VerticalAlignment = VerticalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            var text = new Label { Text = "Volle Plätze: Upgrades direkt zeigen", VerticalAlignment = VerticalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
             text.AddThemeFontSizeOverride("font_size", fs);
             row.AddChild(text);
 
@@ -848,11 +848,11 @@ namespace SurvivorGame.UI
                 chip.Pips.Set(a.Level, preview, hit ? hl : MenuStyle.Accent, a.Mastery > 0);
             }
 
-            // Attribute: „INT 12 · STR 8 …“, bei einer Attribut-Karte mit +N
+            // Attribute: „INT 12 · STR 8 …“
             foreach (var (at, (value, plus)) in v.Strip.AttrLabels)
             {
                 value.Text = player.Stats.Get(at).ToString();
-                plus.Text = offer != null && offer.Kind == OfferKind.Attribute && offer.Attribute == at ? $"+{at.PointsPerPick()}" : "";
+                plus.Text = ""; // Attribute steigen fest je Stufe, keine Karte ändert sie
             }
         }
 
@@ -936,7 +936,7 @@ namespace SurvivorGame.UI
             GetViewport().SetInputAsHandled(); // keine Godot-Fokusnavigation – wir steuern selbst
             if (input == null) return;
 
-            // Umschalt-Taste: „Attribute direkt zeigen“ (nur im eigenen Bereich)
+            // Umschalt-Taste: „Upgrades direkt zeigen“ (nur im eigenen Bereich)
             if (PlayerInputManager.IsToggleEvent(e))
             {
                 int ts = input.GetSlotForEvent(e);
@@ -1017,6 +1017,7 @@ namespace SurvivorGame.UI
             OfferKind.UpgradeAbility => new Color(1f, 0.85f, 0.4f),
             OfferKind.MasteryChoice  => new Color(1f, 0.6f, 1f),
             OfferKind.ReplaceSlot    => new Color(1f, 0.55f, 0.45f),
+            OfferKind.Upgrade        => LevelUpgrades.GradeColor(o.Grade),
             _                        => new Color(0.7f, 0.85f, 1f),
         };
     }

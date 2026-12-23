@@ -29,7 +29,7 @@ namespace SurvivorGame.Combat
         private static void Load() => _defs ??= VillageArt.LoadSet(Dir, "camps.json");
 
         /// <summary>Lager-Sprite oder, falls es keins gibt, ein Dorf-Requisit (Fass, Kisten, Holzstapel …).</summary>
-        private static VillageDef Def(string name)
+        internal static VillageDef Def(string name)
         {
             Load();
             return _defs.TryGetValue(name, out var d) ? d : VillageArt.Get(name);

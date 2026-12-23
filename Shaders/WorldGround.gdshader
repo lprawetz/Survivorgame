@@ -83,7 +83,7 @@ const vec3 PAL[65] = vec3[65](
 );
 
 // Rampen als Palettenindizes (dunkel → hell), Startposition und Länge siehe R_*
-const int RAMPS[110] = int[110](
+const int RAMPS[114] = int[114](
 	8,9,10,11,12,13,      // R_MEADOW   0  Gras_2..7
 	7,8,9,10,11,          // R_FOREST   6  Gras_1..5
 	64,20,15,21,16,       // R_LITTER  11  Laub/Erde
@@ -106,7 +106,8 @@ const int RAMPS[110] = int[110](
 	19,15,16,54,55,       // R_COLD    92  Kältesteppe
 	10,16,11,12,13,       // R_HIGH    97  Hochweide
 	23,24,5,6,            // R_BEACH  102  Sand am Ufer
-	18,19,54,55           // R_GRAVEL 106  Kiesel
+	18,19,54,55,          // R_GRAVEL 106  Kiesel
+	64,14,15,16           // R_GRAVE  110  Friedhofserde und verwitterte Platten
 );
 const int R_MEADOW = 0;
 const int R_FOREST = 6;
@@ -131,6 +132,7 @@ const int R_COLD = 92;
 const int R_HIGH = 97;
 const int R_BEACH = 102;
 const int R_GRAVEL = 106;
+const int R_GRAVE = 110;
 
 // Biome (Reihenfolge wie BiomeType)
 const int B_WATER = 0;
@@ -180,7 +182,7 @@ vec3 ramp(int off, int n, float s) { return PAL[RAMPS[off + int(round(clamp(s, 0
 int rampLen(int off)
 {
 	if (off == R_MEADOW || off == R_SWAMP || off == R_ROCK || off == R_LAVA) return 6;
-	if (off == R_DRY || off == R_WATER || off == R_SNOW || off == R_BEACH || off == R_GRAVEL) return 4;
+	if (off == R_DRY || off == R_WATER || off == R_SNOW || off == R_BEACH || off == R_GRAVEL || off == R_GRAVE) return 4;
 	if (off == R_MURK || off == R_SHALLOW) return 3;
 	return 5;
 }
@@ -199,6 +201,12 @@ int idAt(vec2 q)
 	return int(round(texture(biome_tex, (t + 0.5) / biome_size).r * 255.0)) - 1;
 }
 bool isHigh(int id) { return id == B_MOUNTAIN || id == B_ICEMOUNT; }
+// Rampe an dieser Gebirgskachel? (Alphakanal aus CliffMap.IsRamp; dieselbe Verteilung wie die Kollision)
+bool rampAt(vec2 q)
+{
+	vec2 t = floor(q / tile_px) - biome_origin;
+	return texture(biome_tex, (t + 0.5) / biome_size).a > 0.75;
+}
 const float CLIFF_H = 56.0;   // Höhe der Felswand unter der Südkante des Gebirges
 
 void vertex()
@@ -230,6 +238,19 @@ void fragment()
 	float strokes = fbm(uv * vec2(0.035, 0.16), 3);         // lange Pinselstriche
 	float fine = fbm(uv * vec2(0.11, 0.5), 2);
 	float s = 0.5 + (big - 0.5) * 0.34 + (strokes - 0.5) * 0.11 + (fine - 0.5) * 0.05;
+
+	// Schlagschatten der Gebirge (Licht von oben links): der Boden rechts und unterhalb der Wand ist
+	// dunkler – über die Rampenstufe, also weiter nur Palettenfarben
+	if (!isHigh(id))
+	{
+		for (int k = 1; k <= 6; k++)
+		{
+			float d = float(k) * 5.0;
+			vec2 side = bp - vec2(d, d * 0.5);
+			vec2 above = bp - vec2(d * 0.4, 56.0 + d * 0.6);
+			if ((isHigh(idAt(side)) && !rampAt(side)) || (isHigh(idAt(above)) && !rampAt(above))) { s -= 0.26; break; }
+		}
+	}
 	vec3 col;
 	int blades = -1;          // Rampe der Grashalme (−1 = keine)
 	float bladeChance = 0.85;
@@ -402,28 +423,33 @@ void fragment()
 	}
 	else if (id == B_TOMB)
 	{
-		// Steinplatten in versetzten Reihen, Fugen mit Moos, glimmende Runen
+		// Alter Friedhofsgrund (wie der Friedhof selbst): dunkle Erde und Moosgras, dazwischen einzelne
+		// verwitterte, halb versunkene Steinplatten
+		float over = fbm(p * 0.007 + 40.0, 3);
+		col = rp(R_GRAVE, 0.3 + (big - 0.5) * 0.4 + (fine - 0.5) * 0.3);
+		if (over > 0.47)
+		{
+			col = rp(R_FOREST, s - 0.15 + (strokes - 0.5) * 0.2);
+			blades = R_FOREST; bladeChance = 0.6;
+			if (over < 0.49) col = PAL[8];
+		}
 		vec2 cs = vec2(40.0, 26.0);
 		float row = floor(p.y / cs.y);
 		vec2 q = vec2(p.x + mod(row, 2.0) * cs.x * 0.5, p.y);
 		vec2 cell = floor(q / cs);
 		vec2 o = q - cell * cs;
 		float stone = hash(cell + 0.5);
-		col = rp(R_TOMB, 0.35 + stone * 0.35 + (fine - 0.5) * 0.25 + (o.y < 3.0 ? 0.15 : 0.0));
-		if (o.x < 2.0 || o.y < 2.0) col = fbm(p * 0.06, 2) > 0.55 ? PAL[8] : PAL[17];
-		// Überwachsen: Zwischen den Plattenresten wächst dunkles Moosgras
-		float over = fbm(p * 0.007 + 40.0, 3) + (stone - 0.5) * 0.12;
-		if (over > 0.56)
+		float worn = fbm(p * 0.05 + cell, 2);   // Plattenränder bröckeln
+		if (hash(cell + 3.0) < 0.42 && over < 0.62 && worn > 0.3)
 		{
-			col = rp(R_FOREST, s - 0.08);
-			blades = R_FOREST;
-			if (over < 0.58) col = PAL[17];
-		}
-		float rune = hash(cell + 9.0);
-		if (rune < 0.10 && over <= 0.56 && o.x > 12.0 && o.x < 28.0 && o.y > 8.0 && o.y < 20.0)
-		{
-			vec2 r = floor((o - vec2(12.0, 8.0)) / 2.0);
-			if (hash(r + cell * 3.1) < 0.35) col = (sin(TIME * 2.0 + rune * 60.0) > 0.0) ? PAL[52] : PAL[51];
+			if (o.x < 2.0 || o.y < 2.0) col = PAL[64];   // Fugen
+			else
+			{
+				col = rp(R_GRAVE, 0.62 + stone * 0.3 + (fine - 0.5) * 0.25 + (o.y < 4.0 ? 0.12 : 0.0));
+				if (worn < 0.36) col = PAL[15];
+				if (fbm(p * 0.09 + 7.0, 2) > 0.66) col = PAL[8];   // Moosflecken
+				blades = -1;
+			}
 		}
 	}
 	else col = rp(R_MEADOW, s);
@@ -450,8 +476,7 @@ void fragment()
 		{
 			for (int k = 0; k < 3; k++) { if (isHigh(idAt(bp - vec2(0.0, top - 1.0)))) top -= 1.0; else break; }
 			bool icy = idAt(bp - vec2(0.0, top)) == B_ICEMOUNT;
-			float colx = floor((p.x + 13.0 * fbm(vec2(p.y * 0.01, 4.0), 2)) / 84.0);
-			bool slope = hash(vec2(colx, 3.3)) < 0.28;                          // begehbarer Hang statt Wand
+			bool slope = rampAt(bp - vec2(0.0, top));                            // begehbarer Hang statt Wand
 			float H = slope ? 44.0 : CLIFF_H - 10.0 * fbm(vec2(p.x * 0.02, 9.0), 2);
 			float y = top - 0.5;                                                 // 0 = Oberkante, H = Fuß
 			float tt = y / H;
@@ -480,9 +505,45 @@ void fragment()
 			}
 			else if (y <= H + 3.0 && !slope) col = rp(R_ROCK, 0.0);                // Fußlinie
 		}
+		else
+		{
+			// Seitenwände: schmaler Fels, links im Licht, rechts im Schatten; an Rampen nur Geröll
+			for (int k = 1; k <= 6; k++)
+			{
+				float d = float(k) * 2.0;
+				vec2 l = bp + vec2(d, 0.0), r = bp - vec2(d, 0.0);
+				bool left = isHigh(idAt(l)), right = isHigh(idAt(r));
+				if (!left && !right) continue;
+				if (rampAt(left ? l : r))
+				{
+					vec2 sc = floor(p / 5.0);
+					if (hash(sc + 4.4) < 0.22) { col = rp(R_ROCK, 0.45 + hash(sc + 1.2) * 0.4); blades = -1; }
+				}
+				else
+				{
+					bool ice = idAt(left ? l : r) == B_ICEMOUNT;
+					float sh = (left ? 0.80 : 0.30) - d * 0.02 + (fine - 0.5) * 0.3;
+					col = ice ? rp(R_TOMB, sh) : rp(R_ROCK, sh);
+					if (d > 10.0) col = rp(R_ROCK, 0.0);
+					blades = -1; flowers = false;
+				}
+				break;
+			}
+		}
 	}
 	else if (!isHigh(idAt(bp + vec2(0.0, 3.0)))) col = id == B_ICEMOUNT ? PAL[6] : rp(R_ROCK, 0.95);   // Abbruchkante
-	else if (!isHigh(idAt(bp - vec2(0.0, 2.0)))) col = rp(R_ROCK, 0.05);                              // Nordkante
+	else if (!rampAt(bp))
+	{
+		// Nordkante: ein Wall aus Blöcken, dunkel umrandet
+		for (int k = 1; k <= 7; k++)
+		{
+			float d = float(k) * 2.0;
+			if (isHigh(idAt(bp - vec2(0.0, d)))) continue;
+			bool joint = mod(p.x + 5.0 * hash(vec2(floor(p.x / 17.0), 2.0)), 17.0) < 1.5;
+			col = (d <= 2.0 || d >= 14.0 || joint) ? rp(R_ROCK, 0.05) : rp(id == B_ICEMOUNT ? R_SNOW : R_ROCK, 0.85 - d * 0.03);
+			break;
+		}
+	}
 
 	// Grashalme: je 16×16-Zelle höchstens ein kurzer Strich, dunkler Fuß, helle Spitze
 	if (blades >= 0)

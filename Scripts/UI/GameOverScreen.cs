@@ -24,6 +24,7 @@ namespace SurvivorGame.UI
         private Button _retryButton;
         private bool   _won;
         private Label  _memories;
+        private DamageSummary _damage;
 
         public override void _Ready()
         {
@@ -48,6 +49,10 @@ namespace SurvivorGame.UI
             _memories.AddThemeFontSizeOverride("font_size", 17);
             box.AddChild(_memories);
             box.MoveChild(_memories, divider.GetIndex() + 1);
+            _damage = new DamageSummary { Name = "DamageSummary" };
+            _damage.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopWide);
+            _damage.OffsetTop = 14f;
+            _backdrop.AddChild(_damage);
             foreach (var btn in new[] { _retryButton, GetNode<Button>("Backdrop/VBoxContainer/MenuButton") })
             {
                 btn.AddThemeFontSizeOverride("font_size", 20);
@@ -75,6 +80,7 @@ namespace SurvivorGame.UI
                 won || afterVictory ? new Color(MenuStyle.Accent, 0.55f) : new Color(0.85f, 0.2f, 0.2f, 0.5f));
             _retryButton.Text  = won ? "Weiterspielen" : afterVictory ? "Neue Runde" : "Neuer Versuch";
             _memories.Text     = (afterVictory ? "Der Sieg über die Gewitterschwinge zählt – niemand kehrt ins Grab der Helden zurück.\n" : "") + MemorySummary();
+            _damage.Refresh();
             _backdrop.Visible  = true;
             PauseController.Request(this, PauseController.GameOver);
             _retryButton.GrabFocus();

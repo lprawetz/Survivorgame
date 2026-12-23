@@ -232,7 +232,7 @@ namespace SurvivorGame.Abilities
                         {
                             if (!Targeting.Valid(e)) continue;
                             Hit(e, s.Damage * (Mastery == 2 ? 0.75f : 1f));
-                            if (Targeting.Valid(e) && !e.IsBoss && e.HpRatio < ExecuteThreshold) e.Execute(Owner);
+                            if (Targeting.Valid(e) && !e.IsBoss && e.HpRatio < ExecuteThreshold) e.Execute(Owner, Name);
                             if (e.IsDead) Souls?.AddSouls(1f);
                         }
                     },

@@ -62,7 +62,7 @@ namespace SurvivorGame.Abilities
         {
             get
             {
-                float bonus = Progression.SkillTreeHooks.DamageBonus(Owner);
+                float bonus = Progression.SkillTreeHooks.DamageBonus(Owner) + Owner.Stats.UpDamage; // + Level-Up-Upgrades
                 foreach (var a in Slots) if (a != null) bonus += a.DamageBonus;
                 return (Trait?.DamageMultiplier ?? 1f) * (1f + bonus);
             }

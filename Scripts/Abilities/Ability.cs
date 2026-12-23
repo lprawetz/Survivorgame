@@ -187,7 +187,7 @@ namespace SurvivorGame.Abilities
                 e.ApplyKnockback((dir == Vector2.Zero ? Vector2.Right : dir.Normalized()) * knockback);
             }
             Manager.Trait?.OnAbilityHit(e);
-            e.TakeHit(damage, element ?? Element, Owner);
+            e.TakeHit(damage, element ?? Element, Owner, Name);
             uniques?.AfterStarterHit(this, e, baseDamage, crit);
         }
 
@@ -216,7 +216,7 @@ namespace SurvivorGame.Abilities
 
         protected void Burn(EnemyBase e, int stacks, float dpsPerStack = 2.5f, float duration = 4f)
         {
-            if (Targeting.Valid(e)) e.AddBurnStacks(stacks, dpsPerStack * Owner.Stats.MagicScale * Manager.DamageMultiplier * (1f + Owner.Tree.Get("w:burn_dmg")), duration, Owner);
+            if (Targeting.Valid(e)) e.AddBurnStacks(stacks, dpsPerStack * Owner.Stats.MagicScale * Manager.DamageMultiplier * (1f + Owner.Tree.Get("w:burn_dmg")), duration, Owner, Name);
         }
 
         protected void Spawn(Node node) => GameWorld.AddToWorld(Owner, node);
@@ -235,6 +235,14 @@ namespace SurvivorGame.Abilities
 
         /// <summary>Richtung gerichteter Attacken: rechter Stick, sonst Laufrichtung.</summary>
         protected Vector2 AimDir => Owner.AimDirection == Vector2.Zero ? Vector2.Right : Owner.AimDirection;
+
+        /// <summary>Rechter Stick, sonst auf das Ziel (nicht in Laufrichtung – wer flieht, träfe sonst nie).</summary>
+        protected Vector2 AimAt(EnemyBase target)
+        {
+            if (Owner.IsAiming || !Targeting.Valid(target)) return AimDir;
+            Vector2 to = target.GlobalPosition - Pos;
+            return to == Vector2.Zero ? AimDir : to.Normalized();
+        }
 
         protected static float Lv(int level, float baseValue, float perLevel) => baseValue + perLevel * (level - 1);
 

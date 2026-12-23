@@ -431,6 +431,72 @@ public static partial class SceneGen
         return sp;
     }
 
+    // ================= Fährmann =================
+    // Steht an der Reling der Fähre (Fußpunkt = Deck) und stakt sie mit einer langen Stange voran.
+    // dir: Fahrtrichtung 0 Ost · 1 Süd · 2 West · 3 Nord. Die Stange taucht seitlich ins Wasser:
+    // bei Ost/West südlich der Fähre (zur Kamera), bei Nord/Süd östlich.
+    // frame: 0 Stand (Stange aufrecht) · 1 einstechen · 2 drücken · 3 durchdrücken · 4 Stange heben
+    public const int FerrymanFrames = 5;
+
+    public static Sprite Ferryman(int dir, int frame, int seed)
+    {
+        CReset();
+        VBuf b = new VBuf(170, 210, 85, 150);
+        b.S = TraderScale;
+        double tx = dir == 0 ? 1 : dir == 2 ? -1 : 0, ty = dir == 1 ? 1 : dir == 3 ? -1 : 0;   // Fahrtrichtung
+        double sx = ty != 0 ? 1 : 0, sy = ty != 0 ? 0 : 1;                                   // zur Stangenseite
+        string[] cloak = { "Neutral_1", "Neutral_2", "Neutral_3", "Kuehlgrau_2" };
+        string[] pole  = CMule;
+
+        // Stangenspitze (u = längs der Fahrt, v = zur Seite, h) und Griffpunkt der Hände je Bild
+        double[][] tipUVH  = { new[] { 2.0, 9, 0 }, new[] { 18.0, 30, -3 }, new[] { -4.0, 30, -3 }, new[] { -28.0, 30, -3 }, new[] { -12.0, 24, 12 } };
+        double[][] gripUVH = { new[] { 2.0, 9, 44 }, new[] { 7.0, 9, 50 }, new[] { -1.0, 9, 44 }, new[] { -10.0, 9, 37 }, new[] { 0.0, 9, 52 } };
+        double lean = frame == 3 ? -2.5 : frame == 1 ? 1.5 : 0;   // Oberkörper legt sich ins Staken
+        Func<double[], double[]> W = delegate(double[] p)
+        { return new[] { tx * p[0] + sx * p[1], ty * p[0] + sy * p[1], p[2] }; };
+        double[] tip = W(tipUVH[frame]), grip = W(gripUVH[frame]);
+        double lx = tx * lean, ly = ty * lean;
+
+        // Kutte bis zum Boden, Strick als Gürtel
+        foreach (double fx in new[] { -4.0, 4.0 }) CBlob(b, fx, 6, 1.6, 3.0, 3.4, 2, CHoof, 0.35, null);
+        CLathe(b, lx * 0.3, ly * 0.3, 0.5, 34, delegate(double h) { return 11 - h * 0.07; }, cloak, 0.45, delegate(double a, double h)
+        { return h < 2.2 ? new[] { cloak[0], cloak[1] } : null; });
+        CLathe(b, lx, ly, 34, 50, delegate(double h)
+        {
+            double t = (h - 34) / 16;
+            return t < 0.7 ? 8.6 + t * 1.2 : 9.4 - (t - 0.7) * 9;
+        }, cloak, 0.5, delegate(double a, double h) { return h < 36.5 ? CBurlap : null; });
+        foreach (double s in new[] { -1.0, 1.0 }) CBlob(b, lx + s * 8.4, ly, 46.5, 3.7, 3.7, 3.5, cloak, 0.5, null);
+
+        // Stange: von der Spitze durch die Hände und ein gutes Stück darüber hinaus
+        double dx = grip[0] - tip[0], dy = grip[1] - tip[1], dh = grip[2] - tip[2];
+        double dl = Math.Sqrt(dx * dx + dy * dy + dh * dh); dx /= dl; dy /= dl; dh /= dl;
+        double over = 44;
+        CTube(b, tip[0], tip[1], Math.Max(tip[2], -2), grip[0] + dx * over, grip[1] + dy * over, grip[2] + dh * over, 1.3, 1.3, pole, 0.5);
+
+        // Arme zu zwei Griffen an der Stange
+        double[] g1 = { grip[0] - dx * 5, grip[1] - dy * 5, grip[2] - dh * 5 }, g2 = { grip[0] + dx * 6, grip[1] + dy * 6, grip[2] + dh * 6 };
+        foreach (double s in new[] { -1.0, 1.0 })
+        {
+            double[] g = (s < 0) == (g1[0] < g2[0]) ? g1 : g2;
+            double shx = lx + s * 9.2, shy = ly, sh = 46.5;
+            double ex = (shx + g[0]) / 2 + s * 2.5, ey = (shy + g[1]) / 2 + 1.5, eh = Math.Min(sh, g[2]) - 4;
+            CTubes(b, new[] { new[] { shx, shy, sh, 3.0 }, new[] { ex, ey, eh, 2.7 }, new[] { g[0], g[1], g[2], 2.4 } }, cloak, 0.48);
+            CBlob(b, g[0], g[1] + 0.6, g[2], 2.3, 2.3, 2.3, CSkin, 0.5, null);
+        }
+
+        // Kopf unter einer tiefen Kapuze, nur Bart und Nase schauen heraus
+        double hc = 57.5;
+        CBlob(b, lx, ly, hc, 5.8, 5.4, 6.4, CSkin, 0.4, null);
+        CBlob(b, lx, ly + 3.2, hc - 4.2, 4.0, 2.6, 3.4, new[] { "Neutral_4", "Neutral_5", "Neutral_6" }, 0.45, null);
+        CBlob(b, lx, ly - 3.0, hc + 1.4, 7.6, 6.8, 8.4, cloak, 0.5, null);   // Kapuze sitzt hinten: Gesicht bleibt vorn frei
+        CBlob(b, lx, ly + 5.6, hc - 0.4, 1.0, 0.8, 1.2, CSkin, 0.55, null);
+
+        Sprite sp = VFinish(b, 1, 1);
+        sp.ShadowMask = null;   // steht auf dem Deck über dem Wasser
+        return sp;
+    }
+
     // ================= Planenwagen =================
     public static Sprite Wagon(int seed)
     {

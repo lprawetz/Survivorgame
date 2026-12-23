@@ -20,7 +20,7 @@ namespace SurvivorGame.Abilities
 
         public override AbilityStats GetStats(int l, int m)
         {
-            var s = new AbilityStats { Damage = Lv(l, 9f, 2.5f), Cooldown = Lv(l, 0.8f, -0.035f), Count = 1, Pierce = 1 + l / 3 };
+            var s = new AbilityStats { Damage = Lv(l, 10f, 2.8f), Cooldown = Lv(l, 0.8f, -0.035f), Count = 1, Pierce = 1 + l / 3 };
             if (m == 1) s.Damage *= 1.4f;
             if (m == 2) s.Count += 2;
             return s;
@@ -53,24 +53,25 @@ namespace SurvivorGame.Abilities
         public override string     Id          => "veh_klingenwind";
         public override bool       FiresProjectiles => true;
         public override string     Name        => "Klingenwind";
-        public override string     Description => "Sichelklingen aus Wind fliegen fächerförmig in Blickrichtung (rechter Stick zielt).";
+        public override string     Description => "Sichelklingen aus Wind fliegen fächerförmig auf den nächsten Gegner (rechter Stick zielt selbst).";
         public override DamageKind Kind        => DamageKind.Physical;
         public override (string Name, string Description) MasteryA => ("Sichelmond", "Die Klingen kehren wie Bumerangs zurück.");
         public override (string Name, string Description) MasteryB => ("Klingenkranz", "+4 Klingen in alle Richtungen.");
 
         public override AbilityStats GetStats(int l, int m)
         {
-            var s = new AbilityStats { Damage = Lv(l, 10f, 3f), Cooldown = Lv(l, 1.8f, -0.07f), Count = 2 + l / 3, Pierce = 2 + l / 3 };
+            var s = new AbilityStats { Damage = Lv(l, 13f, 3.5f), Cooldown = Lv(l, 1.7f, -0.07f), Count = 2 + l / 3, Pierce = 2 + l / 3 };
             if (m == 2) s.Count += 4;
             return s;
         }
 
         protected override bool Trigger()
         {
-            if (Targeting.Nearest(Pos, 500f) == null) return false;
+            var nearest = Targeting.Nearest(Pos, 500f);
+            if (nearest == null) return false;
             var s = S;
             int n = N(s.Count);
-            Vector2 dir = AimDir;
+            Vector2 dir = AimAt(nearest);
             for (int i = 0; i < n; i++)
             {
                 Vector2 d = Mastery == 2
@@ -78,7 +79,7 @@ namespace SurvivorGame.Abilities
                     : dir.Rotated(n > 1 ? Mathf.DegToRad(-15f + 30f * i / (n - 1)) : 0f);
                 Spawn(new SkillProjectile
                 {
-                    Owner = Owner, GlobalPosition = Pos, Direction = d, Speed = 450f, Range = 350f, Radius = 12f,
+                    Owner = Owner, GlobalPosition = Pos, Direction = d, Speed = 480f, Range = 420f, Radius = 14f,
                     Color = Col, Shape = ProjectileShape.Blade, Pierce = (int)s.Pierce, Boomerang = Mastery == 1,
                     OnHit = (p, e) => Hit(e, s.Damage),
                 });
@@ -92,14 +93,14 @@ namespace SurvivorGame.Abilities
     {
         public override string     Id          => "veh_schleppe";
         public override string     Name        => "Windschleppe";
-        public override string     Description => "Solange Vehyr läuft, bleibt hinter ihm eine Spur aus Wirbeln, die Gegner verletzt.";
+        public override string     Description => "Solange Vehyr läuft, bleibt hinter ihm eine Spur aus Wirbeln, die Verfolger verletzt und um 30 % verlangsamt.";
         public override DamageKind Kind        => DamageKind.Physical;
         public override (string Name, string Description) MasteryA => ("Sturmspur", "Wirbel 60 % größer.");
-        public override (string Name, string Description) MasteryB => ("Wirbelspur", "Wirbel halten 30 % länger, schleudern Gegner zur Seite und verlangsamen sie.");
+        public override (string Name, string Description) MasteryB => ("Wirbelspur", "Wirbel halten 30 % länger, schleudern Gegner zur Seite und verlangsamen sie um 50 %.");
 
         public override AbilityStats GetStats(int l, int m)
         {
-            var s = new AbilityStats { Damage = Lv(l, 5f, 1.5f), Cooldown = 0.15f, Radius = Lv(l, 32f, 2f), Duration = Lv(l, 1.2f, 0.1f) };
+            var s = new AbilityStats { Damage = Lv(l, 7f, 2.2f), Cooldown = 0.15f, Radius = Lv(l, 42f, 2.5f), Duration = Lv(l, 1.4f, 0.1f) };
             if (m == 1) s.Radius *= 1.6f;
             if (m == 2) s.Duration *= 1.3f;
             return s;
@@ -111,7 +112,7 @@ namespace SurvivorGame.Abilities
             var s = S;
             var swirl = new SkillZone
             {
-                Owner = Owner, GlobalPosition = Pos, Radius = Area(s.Radius), Duration = Dur(s.Duration), TickInterval = 0.4f,
+                Owner = Owner, GlobalPosition = Pos, Radius = Area(s.Radius), Duration = Dur(s.Duration), TickInterval = 0.3f,
                 Color = Col, Subtle = true,
             };
             swirl.OnTick = (z, list) =>
@@ -121,8 +122,9 @@ namespace SurvivorGame.Abilities
                     if (Mastery == 2)
                     {
                         e.ApplyKnockback((e.GlobalPosition - z.GlobalPosition).Normalized().Orthogonal() * 160f);
-                        e.ApplySlow(0.7f, 0.8f);
+                        e.ApplySlow(0.5f, 0.8f);
                     }
+                    else e.ApplySlow(0.7f, 0.6f);
                     Hit(e, s.Damage);
                 }
             };
@@ -145,7 +147,7 @@ namespace SurvivorGame.Abilities
         {
             var s = new AbilityStats
             {
-                Damage = Lv(l, 6f, 2f), Cooldown = Lv(l, 5f, -0.2f), Count = l >= 5 ? 2 : 1,
+                Damage = Lv(l, 8f, 2.5f), Cooldown = Lv(l, 4.5f, -0.18f), Count = l >= 5 ? 2 : 1,
                 Radius = Lv(l, 60f, 4f), Duration = Lv(l, 3f, 0.25f),
             };
             if (m == 1) s.Radius *= 1.8f;
@@ -155,18 +157,20 @@ namespace SurvivorGame.Abilities
 
         protected override bool Trigger()
         {
-            if (Targeting.Nearest(Pos, 500f) == null) return false;
+            var nearest = Targeting.Nearest(Pos, 500f);
+            if (nearest == null) return false;
             var s = S;
             int n = N(s.Count);
             float speed = Mastery == 1 ? 70f : 140f;
+            Vector2 aim = AimAt(nearest);
             for (int i = 0; i < n; i++)
             {
                 int ticks = 0;
                 var twister = new SkillZone
                 {
-                    Owner = Owner, GlobalPosition = Pos + AimDir.Rotated(Mathf.Tau * i / n) * 60f, Radius = Area(s.Radius),
+                    Owner = Owner, GlobalPosition = Pos + aim.Rotated(Mathf.Tau * i / n) * 60f, Radius = Area(s.Radius),
                     Duration = Dur(s.Duration), TickInterval = 0.1f, Color = Col, AboveEntities = true,
-                    Velocity = AimDir.Rotated(Mathf.Tau * i / n) * speed,
+                    Velocity = aim.Rotated(Mathf.Tau * i / n) * speed,
                 };
                 twister.OnUpdate = (z, dt) =>
                 {
@@ -181,7 +185,7 @@ namespace SurvivorGame.Abilities
                     {
                         Vector2 to = z.GlobalPosition - e.GlobalPosition;
                         if (to.Length() > 10f) e.ApplyKnockback(to.Normalized() * 40f);
-                        if (ticks % 3 == 0) Hit(e, s.Damage);
+                        if (ticks % 2 == 0) Hit(e, s.Damage);
                     }
                 };
                 Spawn(twister);
@@ -242,7 +246,7 @@ namespace SurvivorGame.Abilities
     {
         public override string     Id             => "veh_boeenschild";
         public override string     Name           => "Böenschild";
-        public override string     Description    => "Passiv: Chance, Treffern auszuweichen. Nach jedem Ausweichen schleudert ein Windstoß Gegner in der Nähe weg.";
+        public override string     Description    => "Chance, Treffern auszuweichen. Nach jedem Ausweichen und regelmäßig, sobald Gegner zu nahe kommen, schleudert ein Windstoß sie weg.";
         public override DamageKind Kind           => DamageKind.Physical;
         public override string     ExtraLabel     => "Ausweichchance";
         public override bool       ExtraIsPercent => true;
@@ -251,13 +255,25 @@ namespace SurvivorGame.Abilities
 
         public override AbilityStats GetStats(int l, int m)
         {
-            var s = new AbilityStats { Damage = Lv(l, 12f, 4f), Radius = 100f, Extra = Mathf.Min(0.3f, Lv(l, 0.08f, 0.02f)) };
+            var s = new AbilityStats
+            {
+                Damage = Lv(l, 14f, 4.5f), Cooldown = Lv(l, 3.5f, -0.12f), Radius = Lv(l, 110f, 5f),
+                Extra = Mathf.Min(0.35f, Lv(l, 0.10f, 0.025f)),
+            };
             if (m == 1) { s.Radius *= 1.6f; s.Damage *= 1.5f; }
             if (m == 2) s.Extra += 0.1f;
             return s;
         }
 
-        protected override bool Trigger() => false;
+        /// <summary>Regelmäßiger Windstoß, sobald ein Gegner im Wirkbereich steht.</summary>
+        protected override bool Trigger()
+        {
+            var s = S;
+            float r = Area(s.Radius);
+            if (Targeting.Nearest(Pos, r * 0.8f) == null) return false;
+            Explosion(Pos, r, s.Damage, 350f);
+            return true;
+        }
 
         public override void OnOwnerHit(ref float damage, EnemyBase attacker, ref bool dodged)
         {
@@ -282,7 +298,7 @@ namespace SurvivorGame.Abilities
 
         public override AbilityStats GetStats(int l, int m)
         {
-            var s = new AbilityStats { Damage = Lv(l, 8f, 2.5f), Cooldown = Lv(l, 4f, -0.15f), Count = 3 + l / 2 };
+            var s = new AbilityStats { Damage = Lv(l, 11f, 3f), Cooldown = Lv(l, 3.5f, -0.13f), Count = 3 + l / 2 };
             if (m == 1) s.Count += 2;
             if (m == 2) { s.Count *= 2; s.Damage *= 0.7f; }
             return s;

@@ -17,6 +17,7 @@ ContactRange = 70.0
 ExperienceReward = 500
 GoldReward = 200
 IsBoss = true
+Flying = true
 
 [node name="CollisionShape2D" parent="." index="0"]
 position = Vector2(0, 10)

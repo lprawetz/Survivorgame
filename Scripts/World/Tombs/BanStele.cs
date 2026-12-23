@@ -121,7 +121,8 @@ namespace SurvivorGame.Tombs
             GameWorld.AddToWorld(this, AbilityEffect.Ring(at, CircleRadius, Red3, 0.3f));
             Core.Sfx.PlayAt(this, "explosion", at, -2f);
 
-            _solid?.SetDeferred(CollisionShape2D.PropertyName.Disabled, true);
+            _solid?.QueueFree(); // entfernen statt abschalten: so gibt auch das NavField den Weg frei
+            _solid = null;
             Topple();
             Shattered?.Invoke(this);
         }

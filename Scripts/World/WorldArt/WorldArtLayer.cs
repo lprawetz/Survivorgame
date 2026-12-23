@@ -50,10 +50,17 @@ namespace SurvivorGame.WorldArt
         private sealed class ChunkArt
         {
             public Node2D Objects, Shadows;
+            public Node   Cliffs;
+            public Node   Shore;    // Uferkante (WaterMap)
             public readonly List<PlacedObj> Trees = new();
         }
 
         private MapGenerator _map;
+        private CliffMap     _cliffs;   // Gebirgskanten: Kollision und Rampen
+        private WaterMap     _water;    // Uferkante: Kollision, Stege
+
+        /// <summary>Ufer der aktuellen Welt (null ohne neue Weltgrafik: dann ist Wasser begehbar wie früher).</summary>
+        public static WaterMap Water { get; private set; }
         private Node2D       _entities, _objRoot, _shadowRoot, _ground;
         private ShaderMaterial _groundMat, _shadowMat, _windTree, _windBush;
         private ImageTexture _biomeTex;
@@ -107,6 +114,7 @@ namespace SurvivorGame.WorldArt
         {
             _map      = GameWorld.Instance?.Map;
             _entities = GameWorld.Instance?.Entities;
+            if (_map != null) { _cliffs = new CliffMap(_map); _water = new WaterMap(_map); Water = _water; }
             if (_map == null || _entities == null || !LoadDefinitions())
             {
                 GD.PushWarning("Neue Weltgrafik: Map oder Sprites fehlen – bleibe bei der alten Grafik.");
@@ -150,9 +158,11 @@ namespace SurvivorGame.WorldArt
 
             _map.ChunkGenerated += OnChunkGenerated;
             _map.ChunkUnloaded  += OnChunkUnloaded;
+            WaterMap.PassagesChanged += OnPassagesChanged;
             foreach (var c in new List<Vector2I>(_map.LoadedChunks)) BuildChunk(c);
+            AddChild(new WaterGuard { Name = "WaterGuard" });   // wer doch im Wasser steht, kommt ans Ufer
 
-            // Spieler und Gegner stoßen an Stämme und Felsen (fliegende Bosse nicht)
+            // Spieler und Gegner stoßen an Stämme, Felsen und Ufer (fliegende Gegner nicht)
             _entities.ChildEnteredTree += EnableSolidCollision;
             _entities.ChildEnteredTree += OnEntityAdded;
             foreach (Node n in _entities.GetChildren()) { EnableSolidCollision(n); OnEntityAdded(n); }
@@ -161,14 +171,17 @@ namespace SurvivorGame.WorldArt
         public override void _ExitTree()
         {
             if (_map != null) { _map.ChunkGenerated -= OnChunkGenerated; _map.ChunkUnloaded -= OnChunkUnloaded; }
+            WaterMap.PassagesChanged -= OnPassagesChanged;
+            if (Water == _water) Water = null;
+            WaterMap.Reset();
             if (_entities != null && IsInstanceValid(_entities)) { _entities.ChildEnteredTree -= EnableSolidCollision; _entities.ChildEnteredTree -= OnEntityAdded; }
             if (_objRoot != null && IsInstanceValid(_objRoot)) _objRoot.QueueFree();
         }
 
         private static void EnableSolidCollision(Node n)
         {
-            if (n is Player p) p.CollisionMask |= SolidLayer;
-            else if (n is Combat.EnemyBase e && !e.IsBoss) e.CollisionMask |= SolidLayer;
+            if (n is Player p) p.CollisionMask |= SolidLayer | WaterMap.Layer;
+            else if (n is Combat.EnemyBase e && !e.Flying) e.CollisionMask |= SolidLayer | WaterMap.Layer;
         }
 
         // ─── Lichtungen ───────────────────────────────────────────────────
@@ -214,6 +227,8 @@ namespace SurvivorGame.WorldArt
                     foreach (var tr in old.Trees) _faded.Remove(tr.Sprite);
                     _chunks.Remove(chunk);
                     old.Shadows.QueueFree();
+                    old.Cliffs?.QueueFree();
+                    old.Shore?.QueueFree();
                     var solid = old.Objects.GetNodeOrNull("Solid");
                     if (solid != null) solid.QueueFree();
                     BuildChunk(chunk);
@@ -280,7 +295,8 @@ namespace SurvivorGame.WorldArt
                             _biomeBuf[i] = (byte)((int)b + 1);                         // Biom (0 = nicht geladen)
                             if (b == BiomeType.Forest) _biomeBuf[i + 1] = 255;         // Waldanteil (weich)
                             if (b is BiomeType.Water or BiomeType.FrozenWater) _biomeBuf[i + 2] = 255; // Ufer
-                            _biomeBuf[i + 3] = 255;
+                            // Alpha: begehbare Rampe (255) oder Felswand (128), nur an Gebirgen von Bedeutung
+                            _biomeBuf[i + 3] = (byte)(IsHigh(b) && _cliffs.IsRamp(cx * cs + lx, cy * cs + ly) ? 255 : 128);
                         }
                     }
                 }
@@ -332,6 +348,23 @@ namespace SurvivorGame.WorldArt
             return img == null || img.IsEmpty() ? null : ImageTexture.CreateFromImage(img);
         }
 
+        /// <summary>Ein Steg kam hinzu oder fiel weg: Uferkante der betroffenen Chunks neu bauen.</summary>
+        private void OnPassagesChanged(Rect2 rect)
+        {
+            float chunkPx = _map.ChunkSize * _map.TileSizePx;
+            Rect2 r = rect.Grow(_map.TileSizePx * 2f);
+            var c0 = new Vector2I(Mathf.FloorToInt(r.Position.X / chunkPx), Mathf.FloorToInt(r.Position.Y / chunkPx));
+            var c1 = new Vector2I(Mathf.FloorToInt(r.End.X / chunkPx), Mathf.FloorToInt(r.End.Y / chunkPx));
+            for (int cx = c0.X; cx <= c1.X; cx++)
+                for (int cy = c0.Y; cy <= c1.Y; cy++)
+                {
+                    if (!_chunks.TryGetValue(new Vector2I(cx, cy), out var art)) continue;
+                    art.Shore?.QueueFree();
+                    art.Shore = _water.BuildBody(new Vector2I(cx, cy), Villages.VillageArt.CollisionLift);
+                    if (art.Shore != null) AddChild(art.Shore);
+                }
+        }
+
         private void OnChunkGenerated(Vector2I chunk)
         {
             _biomeDirty = true;
@@ -345,6 +378,8 @@ namespace SurvivorGame.WorldArt
             foreach (var t in art.Trees) _faded.Remove(t.Sprite);
             art.Objects.QueueFree();
             art.Shadows.QueueFree();
+            art.Cliffs?.QueueFree();
+            art.Shore?.QueueFree();
             _chunks.Remove(chunk);
         }
 
@@ -426,12 +461,14 @@ namespace SurvivorGame.WorldArt
                         }
                         if (pool == null) continue;
                         if (pool[0].Set != "reeds" && NearWater(tile)) continue;
-                        if (tombs != null && tombs.IsTombSite(pos, 900f)) continue;
+                        if (tombs != null && tombs.IsTombSite(pos, 1200f)) continue;   // ganze Grabinsel frei (Friedhof, Steg)
                     }
                     else continue;
                     if (pool == null || pool.Count == 0) continue;
                     // Nicht auf die Felswand unter dem Gebirge (WorldGround: CLIFF_H ≈ 56 px)
                     if (!IsHigh(here) && (IsHigh(_map.GetBiomeAt(pos - new Vector2(0, 30f))) || IsHigh(_map.GetBiomeAt(pos - new Vector2(0, 66f))))) continue;
+
+                    if (_cliffs.IsRampSite(pos)) continue;   // Rampen bleiben frei
 
                     // Frei halten: Spieler/Spawn, Dörfer, Legendäre Schmieden
                     bool blocked = false;
@@ -486,15 +523,20 @@ namespace SurvivorGame.WorldArt
                     }
                 }
 
+            art.Cliffs = _cliffs.BuildBody(chunk, SolidLayer, Villages.VillageArt.CollisionLift);
+            if (art.Cliffs != null) AddChild(art.Cliffs);
+            art.Shore = _water.BuildBody(chunk, Villages.VillageArt.CollisionLift);
+            if (art.Shore != null) AddChild(art.Shore);
+
             if (body != null) art.Objects.AddChild(body);
             _objRoot.AddChild(art.Objects);
             _shadowRoot.AddChild(art.Shadows);
             _chunks[chunk] = art;
         }
 
-        /// <summary>Liegt Wasser in der Nähe (Uferstreifen bleibt frei)?</summary>
-        private static bool IsHigh(BiomeType b) => b is BiomeType.Mountains or BiomeType.IceMountain;
+        private static bool IsHigh(BiomeType b) => CliffMap.IsHigh(b);
 
+        /// <summary>Liegt Wasser in der Nähe (Uferstreifen bleibt frei)?</summary>
         private bool NearWater(Vector2I tile)
         {
             for (int dy = -1; dy <= 1; dy++)

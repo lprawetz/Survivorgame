@@ -20,7 +20,7 @@ namespace SurvivorGame.Combat
     ///
     /// Synergie-Gegner (Enemies/SynergyCatalog): ab Minute 5 kommen Trupps aus einem Unterstützer
     /// (Heilerin, Spucker, Schildträger, Totemträger, Knochenrufer) und einer Eskorte – anfangs alle
-    /// 55 s, ab Minute 25 alle 25 s, spät auch mit zwei Unterstützern. Dazu vereinzelt Unterstützer
+    /// 55 s, ab Minute 25 alle 18 s, spät auch mit zwei Unterstützern. Dazu vereinzelt Unterstützer
     /// zwischen den normalen Gegnern, gedeckelt über MaxSupportsAlive. Testtaste F8 (nur Debug).
     /// </summary>
     public partial class EnemySpawner : Node
@@ -63,19 +63,22 @@ namespace SurvivorGame.Combat
         // Der erste Trupp kommt mit der ersten Freischaltung, danach immer häufiger. Ab SecondSupportTime
         // können zwei verschiedene Unterstützer zusammen kommen (z. B. Heilerin + Schildträger).
         [Export] public float SquadIntervalStart         { get; set; } = 55f;
-        [Export] public float SquadIntervalEnd           { get; set; } = 25f;   // ab Minute 25
+        [Export] public float SquadIntervalEnd           { get; set; } = 18f;   // ab Minute 25
         [Export] public float SecondSupportTime          { get; set; } = 1200f;
         [Export] public float SecondSupportChance        { get; set; } = 0.4f;
-        // Einzelne Unterstützer zwischen den normalen Gegnern (gedeckelt über MaxSupportsAlive)
+        // Einzelne Unterstützer zwischen den normalen Gegnern (gedeckelt über MaxSupportsAlive):
+        // Grundchance + Zuwachs je Schwierigkeitsstufe, Höchstwert etwa ab Minute 25
         [Export] public float SupportSingleChance        { get; set; } = 0.02f;
-        [Export] public float SupportSingleMax           { get; set; } = 0.06f;
+        [Export] public float SupportChancePerLevel      { get; set; } = 0.002f;
+        [Export] public float SupportSingleMax           { get; set; } = 0.12f;
 
         // Materialien: seltene Chance je normalem Gegner; Champions 1, der Boss je Sorte 1
         [Export] public float MaterialDropChance         { get; set; } = 0.008f; // vorher 0,04 – ergab über 1000 Material pro Runde
         /// <summary>Anteil der Material-Drops, die aus einem anderen Gebiet stammen (statt dem Biom-Material).</summary>
         [Export] public float ForeignMaterialChance      { get; set; } = 0.2f;
-        /// <summary>Chance, dass ein normaler Gegner als Goldträger erscheint (deutlich mehr Gold, siehe EnemyBase.MakeGoldCarrier).</summary>
+        /// <summary>Chance, dass ein normaler Gegner als Goldträger erscheint (deutlich mehr Gold, siehe EnemyBase.MakeGoldCarrier); steigt bis GoldCarrierMaxChance.</summary>
         [Export] public float GoldCarrierChance          { get; set; } = 0.025f;
+        [Export] public float GoldCarrierMaxChance       { get; set; } = 0.05f;   // ab Minute 25
         [Export] public int   MaxMaterialDrops           { get; set; } = 80;
 
         [Signal] public delegate void DropCollectedEventHandler(int experience, int gold);
@@ -109,7 +112,7 @@ namespace SurvivorGame.Combat
             (_difficultyTimer != null ? DifficultyIncreaseInterval - (float)_difficultyTimer.TimeLeft : 0f);
 
         /// <summary>Höchstzahl gleichzeitiger Unterstützer: wächst langsam mit der Schwierigkeit.</summary>
-        private int MaxSupportsAlive => Mathf.Min(10, 3 + _difficultyLevel / 8);
+        private int MaxSupportsAlive => Mathf.Min(14, 3 + _difficultyLevel / 5);
         private bool  _bossSpawned;
         private bool  _bossDefeated;
         private readonly RandomNumberGenerator _rng = new();
@@ -246,7 +249,7 @@ namespace SurvivorGame.Combat
         {
             float t = RunTime;
             if (t < Enemies.SynergyCatalog.FirstUnlock) return null;
-            float chance = Mathf.Min(SupportSingleMax, SupportSingleChance + 0.001f * _difficultyLevel);
+            float chance = Mathf.Min(SupportSingleMax, SupportSingleChance + SupportChancePerLevel * _difficultyLevel);
             if (_rng.Randf() >= chance) return null;
             if (Enemies.SynergyCatalog.CountAlive() >= MaxSupportsAlive) return null;
             var unlocked = Enemies.SynergyCatalog.Unlocked(t);
@@ -261,6 +264,8 @@ namespace SurvivorGame.Combat
         {
             if (scene == null) return null;
             if (!ignoreLimit && GetTree().GetNodesInGroup("enemy").Count >= MaxEnemies) return null;
+            if (InWater(position)) position = NavField.Instance?.ReachableNear(position) ?? position;
+            if (InWater(position)) return null;
             var enemy = scene.Instantiate<EnemyBase>();
             enemy.GlobalPosition = position;
             configure?.Invoke(enemy);
@@ -451,18 +456,24 @@ namespace SurvivorGame.Combat
         private EnemyBase SpawnEnemyAt(Vector2 pos, PackedScene scene, bool allowElite, bool hunting = false)
         {
             if (scene == null) return null;
+            pos = NavField.Instance?.ReachableNear(pos) ?? pos; // nicht in Felsen oder auf abgeschnittenen Höhen
+            if (InWater(pos)) return null;                      // Wasser ist nicht begehbar
 
             var enemy = scene.Instantiate<EnemyBase>();
             enemy.GlobalPosition = pos;
             enemy.Hunting = hunting;
             float eliteChance = Mathf.Min(EliteMaxChance, EliteBaseChance + EliteChancePerLevel * _difficultyLevel);
             if (allowElite && _rng.Randf() < eliteChance) enemy.MakeElite();
-            else if (!enemy.IsSupport && !BossFightActive && _rng.Randf() < GoldCarrierChance) enemy.MakeGoldCarrier(_rng.Randf());
+            else if (!enemy.IsSupport && !BossFightActive && _rng.Randf() < Mathf.Lerp(GoldCarrierChance, GoldCarrierMaxChance, Mathf.Clamp(RunTime / 1500f, 0f, 1f))) enemy.MakeGoldCarrier(_rng.Randf());
             enemy.ApplyScaling(_difficultyLevel, PlayerCount(GetTree()));
             enemy.EnemyDied += OnEnemyDied;
             GameWorld.AddToWorld(this, enemy);
             return enemy;
         }
+
+        /// <summary>Stünde ein Gegner hier im offenen Wasser (Fußpunkt)?</summary>
+        private static bool InWater(Vector2 pos) =>
+            WorldArt.WorldArtLayer.Water?.IsWater(pos + new Vector2(0f, Villages.VillageArt.SortLift)) == true;
 
         /// <summary>Gegner aus dem Biom-Pool dieser Stelle (z. B. Gefolge eines Legendären Gegners).</summary>
         public EnemyBase SpawnBiomeEnemy(Vector2 position, System.Action<EnemyBase> configure = null) =>

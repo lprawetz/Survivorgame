@@ -52,6 +52,9 @@ foreach ($o in @("wagen", "wueste", "wald", "frost", "sumpf", "berg")) {
     $seed++; $s = $seed
     Save-Part "Trader_$o" "trader" { param($f) [SceneGen]::Trader($o, $f, $s) } ([SceneGen]::TraderFrames)
 }
+# Fährmann der Fähren (je Fahrtrichtung: Stand, vier Bilder Staken)
+$dirNames = @("E", "S", "W", "N")
+for ($d = 0; $d -lt 4; $d++) { $dd = $d; Save-Part "Ferryman_$($dirNames[$d])" "ferryman" { param($f) [SceneGen]::Ferryman($dd, $f, 640) } ([SceneGen]::FerrymanFrames) }
 # Bauten
 Save-Part "Wagon"       "structure" { param($f) [SceneGen]::Wagon(601) }
 Save-Part "Canopy"      "structure" { param($f) [SceneGen]::Canopy(602) }

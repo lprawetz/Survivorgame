@@ -15,6 +15,7 @@ namespace SurvivorGame.Combat
         public float HitCooldown  { get; set; } = 0.4f;
         public float SearchRange  { get; set; } = 500f;
         public Player Source      { get; set; }
+        public string Label       { get; set; }
 
         private float     _age;
         private float     _cooldown;
@@ -39,7 +40,7 @@ namespace SurvivorGame.Combat
                 {
                     if (_cooldown <= 0f)
                     {
-                        _target.TakeHit(Damage, DamageElement.Death, Source);
+                        _target.TakeHit(Damage, DamageElement.Death, Source, Label);
                         _cooldown = HitCooldown;
                     }
                 }
