@@ -1,9 +1,10 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://cccifmbu4vm1u"]
 
-[ext_resource type="PackedScene" path="res://Scenes/World/Enemy.tscn" id="1_base"]
-[ext_resource type="Script" path="res://Scripts/Combat/Enemies/PackLeaderEnemy.cs" id="2_script"]
+[ext_resource type="PackedScene" uid="uid://2bna3kf4qtvu" path="res://Scenes/World/Enemy.tscn" id="1_base"]
+[ext_resource type="Script" uid="uid://l28obnjtlbrf" path="res://Scripts/Combat/Enemies/PackLeaderEnemy.cs" id="2_script"]
 
-[node name="Rudelfuehrer" instance=ExtResource("1_base")]
+[node name="Rudelfuehrer" unique_id=1400434650 instance=ExtResource("1_base")]
+scale = Vector2(1.35, 1.35)
 script = ExtResource("2_script")
 MaxHp = 90.0
 MovementSpeed = 70.0
@@ -12,4 +13,3 @@ ExperienceReward = 35
 GoldReward = 8
 IsSupport = true
 Tint = Color(0.95, 0.55, 0.42, 1)
-scale = Vector2(1.35, 1.35)

@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://bu648m645g0nc"]
 
-[ext_resource type="PackedScene" path="res://Scenes/World/Enemy.tscn" id="1_base"]
-[ext_resource type="Script" path="res://Scripts/Combat/Enemies/TotemCarrierEnemy.cs" id="2_script"]
-[ext_resource type="Texture2D" path="res://Assets/Characters/Enemies/Pfahltraeger.png" id="3_tex"]
+[ext_resource type="PackedScene" uid="uid://2bna3kf4qtvu" path="res://Scenes/World/Enemy.tscn" id="1_base"]
+[ext_resource type="Script" uid="uid://xop83fv8bbon" path="res://Scripts/Combat/Enemies/TotemCarrierEnemy.cs" id="2_script"]
+[ext_resource type="Texture2D" uid="uid://c75j1sxg217xo" path="res://Assets/Characters/Enemies/Pfahltraeger.png" id="3_tex"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_body"]
 radius = 12.0
@@ -10,7 +10,7 @@ radius = 12.0
 [sub_resource type="CircleShape2D" id="CircleShape2D_hurt"]
 radius = 18.0
 
-[node name="Pfahltraeger" instance=ExtResource("1_base")]
+[node name="Pfahltraeger" unique_id=1727053029 instance=ExtResource("1_base")]
 script = ExtResource("2_script")
 MaxHp = 26.0
 MovementSpeed = 85.0
@@ -19,14 +19,14 @@ ExperienceReward = 18
 GoldReward = 5
 IsSupport = true
 
-[node name="CollisionShape2D" parent="." index="0"]
+[node name="CollisionShape2D" parent="." index="0" unique_id=729465611]
 position = Vector2(0, 16)
 shape = SubResource("CircleShape2D_body")
 
-[node name="Sprite2D" parent="." index="1"]
+[node name="Sprite2D" parent="." index="1" unique_id=868529297]
 texture_filter = 1
 texture = ExtResource("3_tex")
 
-[node name="CollisionShape2D" parent="HurtBox" index="0"]
+[node name="CollisionShape2D" parent="HurtBox" parent_id_path=PackedInt32Array(535109440) index="0" unique_id=1775710503]
 position = Vector2(0, 6)
 shape = SubResource("CircleShape2D_hurt")

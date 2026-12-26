@@ -1,6 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://b5ufh86gutn56"]
 
-[ext_resource type="PackedScene" path="res://Scenes/World/Enemy.tscn" id="1_base"]
+[ext_resource type="PackedScene" uid="uid://2bna3kf4qtvu" path="res://Scenes/World/Enemy.tscn" id="1_base"]
 [ext_resource type="Texture2D" uid="uid://boylonltoubp6" path="res://Assets/Characters/Boss/Skarnyx_sprite.png" id="2_skarnyx"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_bossbody"]
@@ -9,7 +9,7 @@ radius = 36.0
 [sub_resource type="CircleShape2D" id="CircleShape2D_bosshurt"]
 radius = 60.0
 
-[node name="Boss" instance=ExtResource("1_base")]
+[node name="Boss" unique_id=2060161818 instance=ExtResource("1_base")]
 MaxHp = 25000.0
 MovementSpeed = 45.0
 ContactDamage = 25.0

@@ -1,46 +1,46 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dfq7t1f3ttftx"]
 
-[ext_resource type="Script" path="res://Scripts/World/GameWorld.cs" id="1_world"]
-[ext_resource type="Script" path="res://Scripts/MapGenerator.cs" id="2_map"]
-[ext_resource type="Script" path="res://Scripts/CoopCamera.cs" id="3_cam"]
-[ext_resource type="Script" path="res://Scripts/Combat/EnemySpawner.cs" id="4_spawn"]
-[ext_resource type="Script" path="res://Scripts/Combat/ExperienceSystem.cs" id="5_xp"]
-[ext_resource type="Script" path="res://Scripts/Combat/LevelUpSystem.cs" id="6_lvl"]
-[ext_resource type="Script" path="res://Scripts/Combat/RoundManager.cs" id="8_round"]
-[ext_resource type="Script" path="res://Scripts/Combat/MerchantSpawner.cs" id="9_mspawn"]
+[ext_resource type="Script" uid="uid://cmti58gi5gn03" path="res://Scripts/World/GameWorld.cs" id="1_world"]
+[ext_resource type="Script" uid="uid://d1cv1var7rvlv" path="res://Scripts/MapGenerator.cs" id="2_map"]
+[ext_resource type="Script" uid="uid://b0d1ai1hpl1wj" path="res://Scripts/CoopCamera.cs" id="3_cam"]
+[ext_resource type="Script" uid="uid://bv8buyksxp6f3" path="res://Scripts/Combat/EnemySpawner.cs" id="4_spawn"]
+[ext_resource type="Script" uid="uid://o7avm45hglx0" path="res://Scripts/Combat/ExperienceSystem.cs" id="5_xp"]
+[ext_resource type="Script" uid="uid://dmsdalcvbrbpc" path="res://Scripts/Combat/LevelUpSystem.cs" id="6_lvl"]
+[ext_resource type="Script" uid="uid://dcy4vwnc8r8j8" path="res://Scripts/Combat/RoundManager.cs" id="8_round"]
+[ext_resource type="Script" uid="uid://tahluft1p0yp" path="res://Scripts/Combat/MerchantSpawner.cs" id="9_mspawn"]
 [ext_resource type="PackedScene" uid="uid://c55m0f74bpe8i" path="res://Scenes/World/Player.tscn" id="10_player"]
 [ext_resource type="PackedScene" uid="uid://2bna3kf4qtvu" path="res://Scenes/World/Enemy.tscn" id="11_enemy"]
-[ext_resource type="PackedScene" path="res://Scenes/World/FrostEnemy.tscn" id="12_frost"]
-[ext_resource type="PackedScene" path="res://Scenes/World/FireEnemy.tscn" id="13_fire"]
-[ext_resource type="PackedScene" path="res://Scenes/World/DesertEnemy.tscn" id="14_desert"]
-[ext_resource type="PackedScene" path="res://Scenes/World/SwampEnemy.tscn" id="15_swamp"]
-[ext_resource type="PackedScene" path="res://Scenes/World/ForestEnemy.tscn" id="15a_forest"]
+[ext_resource type="PackedScene" uid="uid://dx7mh5yyacf5o" path="res://Scenes/World/FrostEnemy.tscn" id="12_frost"]
+[ext_resource type="PackedScene" uid="uid://blp403tytmg04" path="res://Scenes/World/FireEnemy.tscn" id="13_fire"]
+[ext_resource type="PackedScene" uid="uid://cmmlk7rqn872r" path="res://Scenes/World/DesertEnemy.tscn" id="14_desert"]
+[ext_resource type="PackedScene" uid="uid://dvbhb6caln3sg" path="res://Scenes/World/ForestEnemy.tscn" id="15a_forest"]
 [ext_resource type="PackedScene" path="res://Scenes/World/MountainEnemy.tscn" id="15b_mountain"]
 [ext_resource type="PackedScene" path="res://Scenes/World/IslandEnemy.tscn" id="15c_island"]
 [ext_resource type="PackedScene" path="res://Scenes/World/GraveyardEnemy.tscn" id="15d_graveyard"]
-[ext_resource type="PackedScene" path="res://Scenes/World/Boss.tscn" id="16_boss"]
+[ext_resource type="PackedScene" path="res://Scenes/World/SwampEnemy.tscn" id="15_swamp"]
+[ext_resource type="PackedScene" uid="uid://b5ufh86gutn56" path="res://Scenes/World/Boss.tscn" id="16_boss"]
 [ext_resource type="PackedScene" path="res://Scenes/World/Merchant.tscn" id="17_merchant"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/HUD.tscn" id="18_hud"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/LevelUpUI.tscn" id="19_lvlui"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/MerchantUI.tscn" id="20_shopui"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/PauseMenu.tscn" id="21_pause"]
-[ext_resource type="PackedScene" path="res://Scenes/UI/GameOverScreen.tscn" id="22_gameover"]
+[ext_resource type="PackedScene" uid="uid://dqgle1ykb4v11" path="res://Scenes/UI/HUD.tscn" id="18_hud"]
+[ext_resource type="PackedScene" uid="uid://bnk4weq7scwpd" path="res://Scenes/UI/LevelUpUI.tscn" id="19_lvlui"]
+[ext_resource type="PackedScene" uid="uid://c11xp8auqfi3j" path="res://Scenes/UI/MerchantUI.tscn" id="20_shopui"]
+[ext_resource type="PackedScene" uid="uid://cs7mgsd3bo3d5" path="res://Scenes/UI/PauseMenu.tscn" id="21_pause"]
+[ext_resource type="PackedScene" uid="uid://b2f86f8mevgvj" path="res://Scenes/UI/GameOverScreen.tscn" id="22_gameover"]
 
-[node name="GameWorld" type="Node2D"]
+[node name="GameWorld" type="Node2D" unique_id=743100415]
 script = ExtResource("1_world")
 PlayerScene = ExtResource("10_player")
 
-[node name="Map" type="TileMapLayer" parent="."]
+[node name="Map" type="TileMapLayer" parent="." unique_id=2127588570]
 z_index = -10
 script = ExtResource("2_map")
 
-[node name="Entities" type="Node2D" parent="."]
+[node name="Entities" type="Node2D" parent="." unique_id=1181810604]
 y_sort_enabled = true
 
-[node name="Camera" type="Camera2D" parent="."]
+[node name="Camera" type="Camera2D" parent="." unique_id=1194630982]
 script = ExtResource("3_cam")
 
-[node name="EnemySpawner" type="Node" parent="."]
+[node name="EnemySpawner" type="Node" parent="." unique_id=1681753299]
 script = ExtResource("4_spawn")
 GenericEnemies = Array[PackedScene]([ExtResource("11_enemy")])
 FrostEnemies = Array[PackedScene]([ExtResource("12_frost")])
@@ -53,25 +53,25 @@ IslandEnemies = Array[PackedScene]([ExtResource("15c_island")])
 GraveyardEnemies = Array[PackedScene]([ExtResource("15d_graveyard")])
 BossScene = ExtResource("16_boss")
 
-[node name="MerchantSpawner" type="Node" parent="."]
+[node name="MerchantSpawner" type="Node" parent="." unique_id=1789807346]
 script = ExtResource("9_mspawn")
 MerchantScene = ExtResource("17_merchant")
 
-[node name="ExperienceSystem" type="Node" parent="."]
+[node name="ExperienceSystem" type="Node" parent="." unique_id=137730815]
 script = ExtResource("5_xp")
 
-[node name="LevelUpSystem" type="Node" parent="."]
+[node name="LevelUpSystem" type="Node" parent="." unique_id=2128645900]
 script = ExtResource("6_lvl")
 
-[node name="RoundManager" type="Node" parent="."]
+[node name="RoundManager" type="Node" parent="." unique_id=559081292]
 script = ExtResource("8_round")
 
-[node name="HUD" parent="." instance=ExtResource("18_hud")]
+[node name="HUD" parent="." unique_id=339304067 instance=ExtResource("18_hud")]
 
-[node name="LevelUpUI" parent="." instance=ExtResource("19_lvlui")]
+[node name="LevelUpUI" parent="." unique_id=1806143100 instance=ExtResource("19_lvlui")]
 
-[node name="MerchantUI" parent="." instance=ExtResource("20_shopui")]
+[node name="MerchantUI" parent="." unique_id=1489947048 instance=ExtResource("20_shopui")]
 
-[node name="PauseMenu" parent="." instance=ExtResource("21_pause")]
+[node name="PauseMenu" parent="." unique_id=405163996 instance=ExtResource("21_pause")]
 
-[node name="GameOverScreen" parent="." instance=ExtResource("22_gameover")]
+[node name="GameOverScreen" parent="." unique_id=21211501 instance=ExtResource("22_gameover")]

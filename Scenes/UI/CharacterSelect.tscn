@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://tpympjkna78g"]
 
-[ext_resource type="Script" path="res://Scripts/UI/Menus/CharacterSelect.cs" id="1_ch4r2"]
+[ext_resource type="Script" uid="uid://cbwvxxi52docd" path="res://Scripts/UI/Menus/CharacterSelect.cs" id="1_ch4r2"]
 
-[node name="CharacterSelect" type="Control"]
+[node name="CharacterSelect" type="Control" unique_id=1526769177]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

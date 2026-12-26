@@ -10,24 +10,24 @@ radius = 14.0
 [sub_resource type="CircleShape2D" id="CircleShape2D_dohs4"]
 radius = 18.0
 
-[node name="Enemy" type="CharacterBody2D"]
+[node name="Enemy" type="CharacterBody2D" unique_id=1318880053]
 collision_layer = 2
 collision_mask = 3
 motion_mode = 1
 script = ExtResource("1_0ilxn")
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="." unique_id=729465611]
 position = Vector2(0, 8)
 shape = SubResource("CircleShape2D_body")
 
-[node name="Sprite2D" type="Sprite2D" parent="."]
+[node name="Sprite2D" type="Sprite2D" parent="." unique_id=868529297]
 texture = ExtResource("2_ilwlt")
 
-[node name="HurtBox" type="Area2D" parent="."]
+[node name="HurtBox" type="Area2D" parent="." unique_id=535109440]
 collision_layer = 4
 collision_mask = 8
 monitorable = false
 script = ExtResource("3_x660n")
 
-[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtBox"]
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtBox" unique_id=1775710503]
 shape = SubResource("CircleShape2D_dohs4")

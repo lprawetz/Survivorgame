@@ -1,15 +1,15 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://b0nxyga1e5l80"]
 
-[ext_resource type="PackedScene" path="res://Scenes/World/Enemy.tscn" id="1_base"]
-[ext_resource type="Texture2D" path="res://Assets/Characters/Enemies/Biome/Felsbeisser.png" id="2_tex"]
+[ext_resource type="PackedScene" uid="uid://2bna3kf4qtvu" path="res://Scenes/World/Enemy.tscn" id="1_base"]
+[ext_resource type="Texture2D" uid="uid://c13l5bqfnqjcx" path="res://Assets/Characters/Enemies/Biome/Felsbeisser.png" id="2_tex"]
 
-[node name="MountainEnemy" instance=ExtResource("1_base")]
+[node name="MountainEnemy" unique_id=921443151 instance=ExtResource("1_base")]
 MaxHp = 50.0
 MovementSpeed = 42.0
 ContactDamage = 8.0
 ExperienceReward = 15
 GoldReward = 4
 
-[node name="Sprite2D" parent="." index="1"]
+[node name="Sprite2D" parent="." index="1" unique_id=868529297]
 texture_filter = 1
 texture = ExtResource("2_tex")
