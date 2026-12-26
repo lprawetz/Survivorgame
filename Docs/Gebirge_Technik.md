@@ -1,119 +1,107 @@
-# Gebirge: Technik, Entscheidungen, Stand
+# Gelände mit Dorfwegen: Technik, Entscheidungen, Stand
 
-Übergabe-Dokument für die Geländemechanik (Berge als Kulisse mit Pässen). Die Regeln, *wo* was entsteht,
-stehen in [Generierungsregeln.md](Generierungsregeln.md); offene Aufgaben in [TODO.md](TODO.md)
+Übergabe-Dokument für die Geländemechanik. Die Regeln, *wo* was entsteht, stehen in
+[Generierungsregeln.md](Generierungsregeln.md); offene Aufgaben in [TODO.md](TODO.md)
 (Milestone „Welt im Stilprobe-Stil“).
 
-**Stand:** Eigenständige Stilprobe, noch nicht im Hauptspiel. Das Hauptspiel nutzt weiter `CliffMap`/`WaterMap`.
+**Zielbild:** Berge sind ansteigendes, größtenteils begehbares Gelände: unten Wald, dann Sträucher, oben karges
+Geröll. Gebahnte Wege verbinden die Dörfer und folgen dem Gelände über Sättel und durch Wälder. Abseits stehen
+Buschwerk und Geröll im Weg. Schroffe Felsmassive sind selten und besonderen Orten vorbehalten (Legendäre Schmiede).
+
+**Stand:** Eigenständige Stilprobe, noch nicht im Hauptspiel. Das Hauptspiel nutzt weiter `CliffMap`/`WaterMap`
+und kennt noch keine Wege zwischen Dörfern.
 
 ## Dateien
 
 | Datei | Inhalt |
 |---|---|
 | `Scenes/Probe/MountainProbe.tscn` | Probe-Szene (im Editor starten) |
-| `Scripts/World/Mountains/MountainProbe.cs` | Alles in einer Datei: Plan, Höhenkarte, Kollision, Wegsuche, Bewuchs, Kamera, Testmodus |
+| `Scripts/World/Mountains/MountainProbe.cs` | Ablauf, Bewegung, Kamera, Erreichbarkeit, Prüf- und Bildermodus |
+| `Scripts/World/Mountains/MountainProbe.Terrain.cs` | Höhe, Orte, See und Bach, Wegsuche und Trassen, Höhenstufen |
+| `Scripts/World/Mountains/MountainProbe.Growth.cs` | Bewuchs, Geröll, Häuser und ihre Kollision |
 | `Shaders/MountainCommon.gdshaderinc` | Projektion, Raymarch, Sichtbereich (von beiden Shadern genutzt) |
-| `Shaders/MountainTerrain.gdshader` | Boden und Berge: Licht, Schatten, Höhenstufen, Wasser, Schnitt im Sichtbereich |
+| `Shaders/MountainTerrain.gdshader` | Boden: Licht, Schatten, Höhenstufen, Wasser, Schnitt im Sichtbereich |
 | `Shaders/MountainSprite.gdshader` | Figuren und Objekte: Verdeckung durch Gelände, Silhouette der Figur |
 
 ## Aufbau
 
-**Welt:**
-- 6144 × 6144 px; Höhenkarte mit 768 × 768 Zellen (8 px je Zelle).
-- Die Karte geht als Textur `mt_height` (RGBA-Float) an die Shader:
-  - R = Höhe (px)
-  - G = Pfad
-  - B = Wasser
-  - A = Kälte (um wie viel Baum- und Schneegrenze tiefer liegen)
+**Welt:** 6144 × 6144 px, etwa der Abstand zweier Dörfer im Hauptspiel (90 Kacheln). Höhenkarte mit 768 × 768 Zellen
+(8 px je Zelle), als Textur `mt_height` an die Shader: R = Höhe (px), G = Weg, B = Wasser, A = Kälte.
 
-**Ablauf von `Generate(seed)`:**
+**Ablauf von `Plan(seed)`:**
 
-1. **`Plan`**
-   - Massiv mit 3 Eingängen am Rand.
-   - Bereiche im Massiv (Schmiede plus Arena, Hochtal, Bergsee, gemischt) mit 900 px Mindestabstand.
-   - Pässe als minimaler Spannbaum plus eine Abkürzung.
-   - Bodenhöhen werden gesenkt, bis kein Pass steiler als `MaxRise` ist.
-   - 2 Einzelberge im Tiefland.
-   - Pässe per `RoutePass`: seitlich die tiefste Stelle suchen, glätten, Catmull-Rom-Kurve.
-   - Danach Seen (`PlaceLake`) und Abflüsse (`AddOutflow`).
-2. **`BuildField`:**
-   - Grundgelände `RawHeight` (Massiv, Randgebirge, Einzelberge; Gipfelgruppen und Sättel per Rauschen).
-   - Mit `min()` werden Bereiche (Blob-Umriss, flacher Boden) und Pässe (Korridor mit wechselnder Breite) hineingeschnitten.
-   - Bäche graben ihr Bett.
-   - Wasser, das auf einem Weg läge, wird zu 0 (Furt).
-3. **`CheckReachable`:** Breitensuche mit genau der Begehbarkeit der Figur (`Walkable`). Ist ein Bereich nicht erreichbar oder sind es weniger als 3, wird der nächste Seed probiert (bis zu 12 Versuche).
-4. **Feinschliff:**
-   - `ComputeCold`: Höhenstufen, Nordhänge.
-   - Textur erzeugen.
-   - `FindVistas`: Aussichtspunkte, nur erreichbare.
-   - `Populate`: Objekte setzen.
+1. **Grundform** (`BaseHeight`): breiter Bergrücken quer durch die Welt, verbogener Umriss, Kammlinie mit Gipfeln und
+   einem Hauptsattel, Hügel im Tiefland, vereinzelte Felsstufen.
+2. **Orte** (`Place`): drei Dörfer im Tiefland (südlich, nördlich, am freien Ende des Rückens), Schmiede hoch oben,
+   Bergsee, Arena. Gesucht wird jeweils der flachste passende Platz.
+3. **Formen:** Felsmassiv um die Schmiede (`RaiseCrag`, nach Süden offen), dann Böden einebnen (`Level`, breit auslaufend).
+4. **Wasser** (`AddLake`): See und Bach, der dem Gefälle bis an den Rand der Welt folgt.
+5. **Wege** (`AddRoad`): Wegsuche (Dijkstra, 32-px-Raster, 16 Richtungen), glätten, Höhenprofil, Trasse ins Gelände legen.
+   Der Weg von Dorf 1 nach 2 führt über einen Pass auf dem Kamm (`FindPass`). Schmiede, See und Arena bekommen einen
+   schmaleren Pfad zum nächsten Weg.
+6. **Bewuchs** (`PlanGrowth`): versetztes Raster (70 px), je Zelle höchstens ein Objekt nach Höhenstufe; Dickicht und
+   Lichtungen wechseln sich ab.
+7. **Prüfen:** Breitensuche mit der Begehbarkeit der Figur (`CheckReachable`), danach wird jeder Weg mit der echten
+   Bewegung abgelaufen (`WalkRoad`). Schlägt etwas fehl, wird der nächste Seed genommen.
 
 **Darstellung (Shader):**
-- **Projektion:** Schräg von oben, `s = p + h·(0, −lift)`, Raymarch über die Höhenkarte (72 Schritte + 6 Verfeinerungen).
-- **Licht** aus Westen, Schlagschatten, Umgebungsverdeckung, Wolkenschatten, Dunst nach Entfernung, Nebelbänke.
-- **Farben:** Nur aus der Palette, in Stufen und ohne Verlauf.
+- Schräg von oben, `s = p + h·(0, −lift)`, Raymarch über die Höhenkarte (72 Schritte + 6 Verfeinerungen).
+- **Verdeckung:** Gelände verdeckt nur, was hinter ihm liegt, wenn es nach Norden steiler als 1,0 abfällt. Begehbar ist
+  höchstens 0,9. Begehbare Hänge verdecken deshalb nie etwas, nur Felswände (und Bäume).
+- Licht aus Westen, Schlagschatten, Wolkenschatten, Dunst. Farben nur aus der Palette, in Stufen.
+- Objekte außerhalb des Bilds werden ausgeblendet und nicht aktualisiert.
 
-**Sichtbereich um die Figur:**
-- Ellipse mit Radius 150 px, höchstens 75 % durchsichtig, nach außen weich.
-- Durchsichtig wird nur, was die Figur wirklich verdeckt: Gelände vor ihr und höher als sie, Objekte südlich von ihr.
-- Hinter verdecktem Fels zeigt der Shader einen waagerechten Schnitt auf Figurenhöhe:
-  - Berginneres als einfarbige Fläche mit dunkler Randlinie.
-  - Die Linie liegt fest in der Welt und wandert nicht mit der Figur.
+**Sichtbereich um die Figur:** Ellipse mit Radius 150 px, höchstens 75 % durchsichtig. Durchsichtig wird nur, was die
+Figur verdeckt. Hinter Fels erscheint ein waagerechter Schnitt auf Figurenhöhe.
 
 **Kollision:**
-- **Begehbar** (`Walkable`): Steigung am Fuß und ±8 px in 4 Richtungen ≤ 0,9, und kein Wasser.
-- **Gleiten** (`Move`): An Wänden wird der Anteil gegen die Wand entfernt (Normale aus dem Höhengradienten). Sonst werden gedrehte Richtungen probiert.
-- **Teilschritte** von höchstens 4 px.
+- **Begehbar** (`Walkable`): Steigung am Fuß und ±8 px in 4 Richtungen ≤ 0,9, kein Wasser, kein Hindernis.
+- **Hindernisse:** Kreise (`Block`), Suche über ein 64-px-Raster. Büsche und kleine Steine haben hier Kollision, im
+  Hauptspiel nicht. Häuser sind Reihen von Kreisen.
+- **Gleiten** (`Move`): an Wänden, Ufern und Hindernissen entlang statt hängenzubleiben.
+- **Tempo** (`Pace`): auf dem Weg voll, abseits bremst die Steigung um bis zu 40 %.
 
 ## Entscheidungen (mit Begründung)
 
 | Entscheidung | Warum |
 |---|---|
-| Draufsicht schräg von oben, **keine Iso-Perspektive** | passt zu den vorhandenen Sprites und zum Rest des Spiels |
-| `Persp = 0` (keine Parallaxe) | Mit Parallaxe rutschten hohe Wände schneller ins Bild als der Boden, das wirkte unruhig (Wunsch des Spielers) |
-| **Absinken** hinter der Kamera und das alte **Ausblenden** um die Figur verworfen | „spannend, aber die normale Ansicht war zielführender“. Das Absinken bleibt per Taste T zum Vergleich erhalten, standardmäßig aus. |
-| Sichtbereich mit **Schnitt auf Figurenhöhe** statt verzerrtem Gelände | Vorher verzog sich der Bereich unter der Figur, wenn man von der Rückseite auf einen Berg zulief. Gewünscht war ein fester Bergrand als Linie und das Innere als einfarbige Fläche. |
-| Nur Verdecker werden durchsichtig, nie alles im Kreis | Sonst sähen Objekte rund um die Figur ausgeblendet „komisch“ aus |
-| Berghöhen stark variierend (Gipfelgruppen, tiefe Sättel) | Eine gleichmäßige Mindesthöhe wirkte künstlich. Pässe laufen durch Senken und Sättel. |
-| Zufällige Umrisse (Blob aus 5 Wellen, höchstens ±38 %) für Bereiche und Seen | natürlicher. Der See hat eine eigene Form. Die Arena bleibt eher rund (Monolithen-Ring). |
-| Wege zuerst, die Natur weicht aus | Ein See quer über dem Weg sah falsch aus, siehe Generierungsregeln |
-| Gleit-Kollision mit Fußbreite | Vorher blieb man am Hang hängen oder lief kurz auf den Hang |
+| Ansteigendes, begehbares Gelände statt unbegehbarer Massive mit eingeschnittenen Pässen | Wunsch des Spielers: realitätsnäher, Wald → Sträucher → karger Fels. Ersetzt das frühere Zielbild. |
+| Hänge auch abseits der Wege frei begehbar, aber mit viel Buschwerk und Geröll samt Kollision | Platz zum Ausweichen bleibt, Wege lohnen sich trotzdem |
+| Schroffe Massive nur selten; Legendäre Schmieden liegen nur dort | Der Ort soll weithin als besonders auffallen |
+| Felskessel der Schmiede nach Süden offen | Eine südliche Wand würde die Schmiede in dieser Ansicht verdecken |
+| Bergweg mit festem Pass auf dem Kamm | Ohne ihn suchte sich der Weg tiefe Einschnitte oder lief außen um den Berg herum |
+| Wege höchstens 0,42 steil angelegt | gut begehbar; notfalls schneidet der Weg ein |
+| Wasser vor den Wegen | Die Wegsuche umgeht den See selbst; Bäche kreuzt sie als Furt |
+| Draufsicht schräg von oben, **keine Iso-Perspektive**, `Persp = 0` (keine Parallaxe) | passt zu den Sprites; mit Parallaxe wirkte das Bild unruhig |
+| **Absinken** hinter der Kamera verworfen (Taste T zum Vergleich) | die normale Ansicht war zielführender |
+| Sichtbereich mit Schnitt auf Figurenhöhe; nur Verdecker werden durchsichtig | verzerrtes Gelände und ausgeblendete Objekte rundherum wirkten falsch |
 
 ## Testen
 
 ```
 dotnet build
-"C:\Program Files (x86)\Godot_v4.7.1-stable_mono_win64\Godot_v4.7.1-stable_mono_win64_console.exe" --path . Scenes/Probe/MountainProbe.tscn -- --shots=<Ordner>
+Godot_v4.8-stable_mono_win64_console.exe --headless --path . Scenes/Probe/MountainProbe.tscn -- --check=100,101,102
+Godot_v4.8-stable_mono_win64_console.exe --path . Scenes/Probe/MountainProbe.tscn -- --shots=<Ordner> --seeds=4242,108
 ```
 
-**`--shots=<Ordner>`:**
-- Läuft die Seeds in `ShotSeeds` (4242, 1337, 9001) ab: Übersicht, Einzelberg, Hang-Test, Aussichtspunkte, jeder Bereich.
-- Speichert PNGs und schreibt nebenher Werte ins Log: FPS, steilster Stand, Hang-Test.
-- Braucht ein Fenster, also nicht headless.
+- **`--check=…`** (headless): plant jeden Seed einmal und meldet je Weg Länge, höchsten Punkt, steilste Stelle und
+  Reisezeit, dazu Felsanteil, Hindernisse und das Tempo beim Geradeauslaufen abseits der Wege. Rund 4 s je Seed; viele
+  Seeds auf mehrere Prozesse verteilen.
+- **`--shots=<Ordner>`** (braucht ein Fenster): Übersicht, Stellen am Bergweg, abseits, Aussichtspunkte, alle Orte.
+- **Im Spiel:** WASD laufen · R neue Welt · T Absinken · C Sichtbereich
 
-**`--headless … -- --check=100,200,300`:**
-- Nur erzeugen und Regeln prüfen, ohne Bilder.
-- Meldet Erreichbarkeit, See/Weg-Regel und Zahl der Abflüsse.
-
-**`--nostreams`:** Schaltet die Bäche zum Vergleich ab.
-
-**Im Spiel:**
-- **WASD** laufen
-- **R** neue Welt
-- **T** Absinken
-- **C** Sichtbereich
+**Messwerte** (Seeds 100–123 und 200–223): 46 von 48 passen im ersten Versuch, etwa 3–4 s je Welt. Wege höchstens 0,48 steil,
+rund 5 % der Fläche sind Fels. Abseits kommt man geradeaus mit etwa 45 % des Wegtempos voran.
 
 ## Bekannte Schwächen / offen
 
-- **Verworfene Seeds:** Viele Seeds werden verworfen (Erzeugen bis zu 14 s), siehe TODO.
-- **Steile Wände:** Steile Nordwände wirken noch senkrecht gestreift.
-- **Aussichtspunkte:** Es gibt nur wenige (0–2 je Welt).
-- **Testbild Bergsee:** Der Testpunkt kann auf einem Pass unterhalb des Bodens liegen.
-- **Bäche im Tiefland:** Sie versickern vorläufig. Später sollen sie in einen Fluss oder See münden.
-- **Hochmoor:** Hat noch keinen eigenen Boden (nur Schilf und Büsche auf Wiese).
+- **Verworfene Seeds:** etwa 4 % (Pfad zur Schmiede oder Bergweg nicht gefunden, z. B. Seed 102, 200).
+- **Kampf im Dickicht:** noch nicht mit Gegnern getestet; Dichte in `Growth` und `PlanGrowth` einstellbar.
+- **Dichter Wald:** Kronen verdecken abseits viel, nur der Sichtbereich um die Figur hilft.
+- **Furten** sind trockene Wegstücke im Bach, noch ohne Trittsteine oder Brücke.
+- **Bäche** enden am Rand der Probewelt; später sollen sie in Fluss oder See münden.
 - **Einbau ins Hauptspiel (großer Schritt):**
-  - ersetzt `CliffMap`
-  - Gegner, Geschosse und Sortierung an der Höhenkarte
-  - Platzierung von Dörfern, Gräbern, Horten und Schmieden
-  - Sichtbereich auch für Bäume und Häuser, im Koop je Spieler
-- **Weitere Geländeformen:** Tafelberge, Krater, Flusstäler, und die geplanten Regeln 4–7 (Wind, Übergänge, Geröll, Wege und Orte).
+  - Höhenkarte in Abschnitten aus dem Weltseed (die Hauptwelt ist unbegrenzt), ersetzt `CliffMap`
+  - Wege zwischen Nachbardörfern, unabhängig von der Ladereihenfolge immer gleich
+  - Gegner, Geschosse, Wegsuche (`NavField`) und Sortierung an der Höhenkarte
+  - Platzierung von Gräbern, Horten und Schmieden; Sichtbereich im Koop je Spieler

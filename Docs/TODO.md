@@ -90,22 +90,16 @@ Code: `Scripts/Legendary/` · Entwurf: `Docs/Legendaere_Waffen.md`
 
 Neue Weltgrafik (Option „Neue Weltgrafik (Probe)“): Boden-Shader aus der Biomkarte, Sprites aus `Tools/WorldArt`.
 
-- [ ] **Gebirge neu: Berge als Kulisse mit Pässen** – Richtung steht: Gebirge sind weitgehend unbegehbare, hoch
-      aufragende Massive (Höhenkarte aus dem Seed, schräg von oben mit leichter Perspektive gezeichnet, Licht,
-      Schlagschatten, Schnee, Dunst). Vereinzelt führen schmale Pässe wie Schlauchlevel hindurch; dort und dahinter
-      entstehen kleine besondere Bereiche mit passender Kulisse (Arenen Legendärer Gegner, Legendäre Schmieden).
-      Aussichtspunkte auf den Pässen zeigen im Dunst einen erreichbaren Ort. Perspektive bleibt Draufsicht.
-      **Stilprobe**: `Scenes/Probe/MountainProbe.tscn` (Code: `Scripts/World/Mountains/MountainProbe.cs`,
-      `Shaders/MountainTerrain.gdshader`, `MountainSprite.gdshader`, `MountainCommon.gdshaderinc`).
+- [ ] **Gelände neu: Dorfwege über Berge und durch Wälder** – Berge sind ansteigendes, größtenteils begehbares Gelände
+      (Wald → Sträucher → karges Geröll). Wege verbinden die Dörfer und folgen dem Gelände; abseits stehen Buschwerk und
+      Geröll mit Kollision im Weg. Schroffe Felsmassive sind selten, Legendäre Schmieden liegen nur dort.
+      **Stilprobe**: `Scenes/Probe/MountainProbe.tscn` (Code: `Scripts/World/Mountains/`, Shader: `Shaders/Mountain*`).
       Stand, Entscheidungen und Schwächen: `Docs/Gebirge_Technik.md`; Regeln: `Docs/Generierungsregeln.md`.
-      **Offen**: Probe weiter begutachten; dann Einbau in die echte Welt (ersetzt `CliffMap`, Gegner/Geschosse/Sortierung an
-      der Höhenkarte, Platzierung von Dörfern, Gräbern, Horten, Schmieden); weitere Geländeformen (Tafelberge,
-      Krater, Flusstäler) danach
-- [ ] **Gebirgsprobe: zu viele verworfene Seeds** – oft ist ein Bereich nicht erreichbar oder es passen keine drei
-      Bereiche ins Massiv, dann wird der nächste Seed probiert (Erzeugen bis zu 14 s). Liegt nicht an den
-      Generierungsregeln (mit und ohne Bäche gleich). Ursache suchen (zu steile Pässe? Bereiche zu groß für das
-      Massiv?) und den Plan so bauen, dass er fast immer im ersten Versuch passt. Testen mit `--check=…`
-      (siehe `Docs/Generierungsregeln.md`)
+      **Offen**: Probe begutachten (Dichte abseits der Wege, Wegführung, Höhenstufen); Kampf mit Gegnern im Gelände
+      ausprobieren; dann Einbau in die echte Welt (Höhenkarte in Abschnitten, ersetzt `CliffMap`; Wege zwischen
+      Nachbardörfern; Gegner/Geschosse/Sortierung an der Höhenkarte; Platzierung von Gräbern, Horten, Schmieden)
+- [ ] **Geländeprobe: restliche verworfene Seeds** (etwa 4 %, z. B. 102, 200): Pfad zur Schmiede oder Bergweg nicht
+      gefunden. Prüfen mit `--check=…`
 - [ ] Danach: alte Kachelgrafik entfernen, neue Welt als Standard
 
 ## Gegner-Synergien

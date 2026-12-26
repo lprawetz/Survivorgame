@@ -6,6 +6,10 @@ shader_type canvas_item;
 
 varying vec2 wpos;
 
+uniform float mt_treeline = 330.0; // Höhenstufen wie im Bewuchs (MountainProbe.Terrain.cs)
+uniform float mt_snowline = 820.0;
+uniform float mt_shrubs   = 130.0;
+
 // Palette (Assets/Palette/Survivorgame_Palette.gpl)
 const vec3 GRAS_2 = vec3(3.0, 83.0, 47.0) / 255.0;
 const vec3 GRAS_3 = vec3(17.0, 110.0, 37.0) / 255.0;
@@ -108,20 +112,6 @@ vec3 shade(vec3 hit)
 		int w = 1 + int(vnoise(p * 0.04 + vec2(TIME * 0.25, 0.0)) > 0.72) - int(shade < 0.5) - int(cloudShade);
 		col = water < 0.56 ? WASSER_6 : ramp(WASSER_2, WASSER_3, WASSER_4, WASSER_5, w);
 	}
-	else if (t < 2.0)
-	{
-		// Talboden: Wiese mit Flecken, Pfad aus Erde
-		float patchN = fbm(p * 0.004);
-		int g = 2 + int(patchN > 0.62) - int(patchN < 0.38);
-		g -= int(shade < 0.5) + int(ao * 1.8 + 0.2) + int(cloudShade);
-		col = g <= 0 ? GRAS_2 : g == 1 ? GRAS_3 : g == 2 ? GRAS_4 : g == 3 ? GRAS_5 : GRAS_6;
-		float path = mt_path(p) + (vnoise(p * 0.08) - 0.5) * 0.5;
-		if (path > 0.5)
-		{
-			int e = 2 - int(shade < 0.5) - int(cloudShade) + int(vnoise(p * 0.2) > 0.8);
-			col = ramp(ERDE_2, ERDE_3, ERDE_4, ERDE_5, e);
-		}
-	}
 	else
 	{
 		// Steile Wände werden schräg von oben gestreckt gezeichnet: ihr Muster läuft deshalb über die
@@ -131,13 +121,20 @@ vec3 shade(vec3 hit)
 		// Höhenstufen (Docs/Generierungsregeln.md, Regel 3): Hochweide → Baumgrenze → lückige Matten → Fels
 		// → Schnee. Nordhänge liegen im Schatten, dort sinken die Grenzen (mt_cold, wie im C#-Bewuchs).
 		float cold = mt_cold(p);
-		float treeLine = 430.0 - cold + (fbm(p * 0.01) - 0.5) * 40.0;
-		float snowLine = 820.0 - 1.5 * cold + (fbm(p * 0.003) - 0.5) * 160.0;
+		float treeLine = mt_treeline - cold + (fbm(p * 0.01) - 0.5) * 40.0;
+		float snowLine = mt_snowline - 1.5 * cold + (fbm(p * 0.003) - 0.5) * 160.0;
 		bool snow = (t > snowLine && slope < 1.0) || (t > snowLine + 250.0 && slope < 1.6);
-		bool meadow = !snow && ((t < 60.0 && slope < 1.0) || (slope < 0.75 && t < treeLine));                      // Hochweide
-		bool matte  = !snow && !meadow && slope < 0.75 && t < treeLine + 150.0
-		           && fbm(p * 0.02) > 0.42 + (t - treeLine) / 300.0;                                               // alpine Matten, lückig
-		if (!meadow && !matte)
+		bool gentle = slope < 0.85;
+		bool meadow = !snow && gentle && t < treeLine;                                                             // Waldboden, Wiese
+		// nach oben immer lückigeres Gras, dazwischen Geröllboden
+		bool matte  = !snow && gentle && !meadow && fbm(p * 0.012) > 0.30 + 0.32 * (t - treeLine) / mt_shrubs;
+		bool scree  = !snow && gentle && !meadow && !matte;
+		if (scree)
+		{
+			float st = vnoise(p * 0.07);
+			lv += int(st > 0.74) - int(st < 0.24) - 1; // einzelne Steine und Lücken
+		}
+		else 		if (!meadow && !matte)
 		{
 			// Felsschichten: waagerechte Bänder in Weltöhe – machen die Höhe ablesbar
 			float strata = fract(t / 46.0 + (fbm(tex * vec2(0.004, 0.002)) - 0.5) * 1.1);
@@ -155,7 +152,8 @@ vec3 shade(vec3 hit)
 		if (snow)                         col = ramp(WIND_2, WIND_3, WIND_4, NEUTRAL_7, lv);
 		else if (path > 0.5 && slope < 0.8) col = ramp(ERDE_2, ERDE_3, ERDE_4, ERDE_5, lv);
 		else if (meadow || matte)         col = ramp(GRAS_2, GRAS_3, GRAS_4, GRAS_5, lv);
-		else if (t < treeLine + fbm(tex * 0.005) * 160.0) col = ramp(STEIN_1, STEIN_2, STEIN_3, NEUTRAL_5, lv);
+		else if (scree) col = ramp(STEIN_2, STEIN_3, NEUTRAL_5, WIND_1, lv);
+		else if (t < treeLine + 120.0 + fbm(tex * 0.005) * 160.0) col = ramp(STEIN_1, STEIN_2, STEIN_3, NEUTRAL_5, lv);
 		else                              col = ramp(KG_1, KG_2, KG_3, WIND_1, lv);
 		if (lv < -1) col *= 0.8;
 	}
