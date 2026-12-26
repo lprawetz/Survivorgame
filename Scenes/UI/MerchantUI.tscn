@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://c11xp8auqfi3j"]
 
-[ext_resource type="Script" path="res://Scripts/UI/MerchantUI.cs" id="1_shop"]
+[ext_resource type="Script" uid="uid://bvmo6et0feg26" path="res://Scripts/UI/MerchantUI.cs" id="1_shop"]
 
-[node name="MerchantUI" type="CanvasLayer"]
+[node name="MerchantUI" type="CanvasLayer" unique_id=1145598930]
 process_mode = 3
 layer = 9
 script = ExtResource("1_shop")

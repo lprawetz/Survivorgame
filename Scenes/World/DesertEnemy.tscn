@@ -1,9 +1,9 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://cmmlk7rqn872r"]
 
-[ext_resource type="PackedScene" path="res://Scenes/World/Enemy.tscn" id="1_base"]
-[ext_resource type="Texture2D" path="res://Assets/Characters/Enemies/Biome/Sandschakal.png" id="2_tex"]
+[ext_resource type="PackedScene" uid="uid://2bna3kf4qtvu" path="res://Scenes/World/Enemy.tscn" id="1_base"]
+[ext_resource type="Texture2D" uid="uid://c37jfvc6gdww4" path="res://Assets/Characters/Enemies/Biome/Sandschakal.png" id="2_tex"]
 
-[node name="DesertEnemy" instance=ExtResource("1_base")]
+[node name="DesertEnemy" unique_id=426047349 instance=ExtResource("1_base")]
 MaxHp = 30.0
 MovementSpeed = 55.0
 ContactDamage = 6.0

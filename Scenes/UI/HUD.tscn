@@ -1,10 +1,10 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dqgle1ykb4v11"]
 
-[ext_resource type="Script" path="res://Scripts/UI/HUD.cs" id="1_hudsc"]
+[ext_resource type="Script" uid="uid://y76evw1rfq0" path="res://Scripts/UI/HUD.cs" id="1_hudsc"]
 
-[node name="HUD" type="CanvasLayer"]
+[node name="HUD" type="CanvasLayer" unique_id=290680637]
 
-[node name="HUDControl" type="Control" parent="."]
+[node name="HUDControl" type="Control" parent="." unique_id=1396247832]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

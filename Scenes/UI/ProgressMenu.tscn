@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://brq08jkhutocl"]
 
-[ext_resource type="Script" path="res://Scripts/UI/Menus/ProgressMenu.cs" id="1_pr0gr"]
+[ext_resource type="Script" uid="uid://da8qjy80cmjx0" path="res://Scripts/UI/Menus/ProgressMenu.cs" id="1_pr0gr"]
 
-[node name="ProgressMenu" type="Control"]
+[node name="ProgressMenu" type="Control" unique_id=1838872123]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -11,7 +11,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_pr0gr")
 
-[node name="Title" type="Label" parent="."]
+[node name="Title" type="Label" parent="." unique_id=1467394986]
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
@@ -21,7 +21,7 @@ grow_horizontal = 2
 text = "Fortschritt"
 horizontal_alignment = 1
 
-[node name="Ritual" type="Label" parent="."]
+[node name="Ritual" type="Label" parent="." unique_id=876949419]
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
@@ -30,7 +30,7 @@ offset_bottom = 118.0
 grow_horizontal = 2
 horizontal_alignment = 1
 
-[node name="Content" type="PanelContainer" parent="."]
+[node name="Content" type="PanelContainer" parent="." unique_id=696669107]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -44,33 +44,33 @@ offset_bottom = 70.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="VBox" type="VBoxContainer" parent="Content"]
+[node name="VBox" type="VBoxContainer" parent="Content" unique_id=713457231]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="WeaponsHeader" type="Label" parent="Content/VBox"]
+[node name="WeaponsHeader" type="Label" parent="Content/VBox" unique_id=510617524]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "Legendäre Waffen"
 
-[node name="WeaponGrid" type="GridContainer" parent="Content/VBox"]
+[node name="WeaponGrid" type="GridContainer" parent="Content/VBox" unique_id=1597834511]
 layout_mode = 2
 theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 12
 columns = 3
 
-[node name="HeroesHeader" type="Label" parent="Content/VBox"]
+[node name="HeroesHeader" type="Label" parent="Content/VBox" unique_id=1880510890]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "Helden"
 
-[node name="HeroGrid" type="GridContainer" parent="Content/VBox"]
+[node name="HeroGrid" type="GridContainer" parent="Content/VBox" unique_id=841231433]
 layout_mode = 2
 theme_override_constants/h_separation = 8
 theme_override_constants/v_separation = 12
 columns = 5
 
-[node name="InfoPanel" type="PanelContainer" parent="."]
+[node name="InfoPanel" type="PanelContainer" parent="." unique_id=1581849431]
 layout_mode = 1
 anchors_preset = 12
 anchor_top = 1.0
@@ -83,21 +83,21 @@ offset_bottom = -25.0
 grow_horizontal = 2
 grow_vertical = 0
 
-[node name="VBox" type="VBoxContainer" parent="InfoPanel"]
+[node name="VBox" type="VBoxContainer" parent="InfoPanel" unique_id=1471553386]
 layout_mode = 2
 theme_override_constants/separation = 4
 
-[node name="SetName" type="Label" parent="InfoPanel/VBox"]
+[node name="SetName" type="Label" parent="InfoPanel/VBox" unique_id=714171504]
 layout_mode = 2
 theme_override_font_sizes/font_size = 18
 
-[node name="SetDescription" type="Label" parent="InfoPanel/VBox"]
+[node name="SetDescription" type="Label" parent="InfoPanel/VBox" unique_id=1702367430]
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
 text = "Wähle einen Eintrag, um Details zu sehen."
 autowrap_mode = 2
 
-[node name="BackButton" type="Button" parent="."]
+[node name="BackButton" type="Button" parent="." unique_id=1794886363]
 layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0

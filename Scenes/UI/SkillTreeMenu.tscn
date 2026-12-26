@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://uit1ocu0uffs"]
 
-[ext_resource type="Script" path="res://Scripts/UI/Menus/SkillTreeMenu.cs" id="1_sk1ll"]
+[ext_resource type="Script" uid="uid://cyql6wkovowlf" path="res://Scripts/UI/Menus/SkillTreeMenu.cs" id="1_sk1ll"]
 
-[node name="SkillTreeMenu" type="Control"]
+[node name="SkillTreeMenu" type="Control" unique_id=429771931]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

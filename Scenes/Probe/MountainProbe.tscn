@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://cvebbklwdwtf2"]
 
-[ext_resource type="Script" path="res://Scripts/World/Mountains/MountainProbe.cs" id="1"]
+[ext_resource type="Script" uid="uid://d0n6gks1ebn1r" path="res://Scripts/World/Mountains/MountainProbe.cs" id="1"]
 
-[node name="MountainProbe" type="Node2D"]
+[node name="MountainProbe" type="Node2D" unique_id=900828439]
 script = ExtResource("1")

@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://r5yi4aiaki58"]
 
-[ext_resource type="Script" path="res://Scripts/UI/Menus/OptionsMenu.cs" id="1_0pt1n"]
+[ext_resource type="Script" uid="uid://2bv41tc5a4h3" path="res://Scripts/UI/Menus/OptionsMenu.cs" id="1_0pt1n"]
 
-[node name="OptionsMenu" type="Control"]
+[node name="OptionsMenu" type="Control" unique_id=1929470476]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -11,7 +11,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_0pt1n")
 
-[node name="Title" type="Label" parent="."]
+[node name="Title" type="Label" parent="." unique_id=1733710856]
 layout_mode = 1
 anchors_preset = 10
 anchor_right = 1.0
@@ -21,7 +21,7 @@ grow_horizontal = 2
 text = "Optionen"
 horizontal_alignment = 1
 
-[node name="Panel" type="PanelContainer" parent="."]
+[node name="Panel" type="PanelContainer" parent="." unique_id=1664577643]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -35,93 +35,93 @@ offset_bottom = 235.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="VBoxContainer" type="VBoxContainer" parent="Panel"]
+[node name="VBoxContainer" type="VBoxContainer" parent="Panel" unique_id=363607254]
 layout_mode = 2
 theme_override_constants/separation = 12
 
-[node name="AudioHeader" type="Label" parent="Panel/VBoxContainer"]
+[node name="AudioHeader" type="Label" parent="Panel/VBoxContainer" unique_id=1109221612]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "Audio"
 
-[node name="MasterVolumeLabel" type="Label" parent="Panel/VBoxContainer"]
+[node name="MasterVolumeLabel" type="Label" parent="Panel/VBoxContainer" unique_id=901413321]
 layout_mode = 2
 text = "Gesamtlautstärke"
 
-[node name="MasterVolume" type="HSlider" parent="Panel/VBoxContainer"]
+[node name="MasterVolume" type="HSlider" parent="Panel/VBoxContainer" unique_id=470085147]
 layout_mode = 2
 max_value = 1.0
 step = 0.05
 value = 1.0
 
-[node name="MusicVolumeLabel" type="Label" parent="Panel/VBoxContainer"]
+[node name="MusicVolumeLabel" type="Label" parent="Panel/VBoxContainer" unique_id=690208514]
 layout_mode = 2
 text = "Musik"
 
-[node name="MusicVolume" type="HSlider" parent="Panel/VBoxContainer"]
+[node name="MusicVolume" type="HSlider" parent="Panel/VBoxContainer" unique_id=162822475]
 layout_mode = 2
 max_value = 1.0
 step = 0.05
 value = 1.0
 
-[node name="SFXVolumeLabel" type="Label" parent="Panel/VBoxContainer"]
+[node name="SFXVolumeLabel" type="Label" parent="Panel/VBoxContainer" unique_id=507982984]
 layout_mode = 2
 text = "Effekte"
 
-[node name="SFXVolume" type="HSlider" parent="Panel/VBoxContainer"]
+[node name="SFXVolume" type="HSlider" parent="Panel/VBoxContainer" unique_id=1091516541]
 layout_mode = 2
 max_value = 1.0
 step = 0.05
 value = 1.0
 
-[node name="DisplayHeader" type="Label" parent="Panel/VBoxContainer"]
+[node name="DisplayHeader" type="Label" parent="Panel/VBoxContainer" unique_id=1310154031]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "Anzeige"
 
-[node name="ModeRow" type="HBoxContainer" parent="Panel/VBoxContainer"]
+[node name="ModeRow" type="HBoxContainer" parent="Panel/VBoxContainer" unique_id=613666789]
 layout_mode = 2
 
-[node name="ModeLabel" type="Label" parent="Panel/VBoxContainer/ModeRow"]
+[node name="ModeLabel" type="Label" parent="Panel/VBoxContainer/ModeRow" unique_id=1052711408]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Anzeigemodus"
 
-[node name="WindowMode" type="OptionButton" parent="Panel/VBoxContainer/ModeRow"]
+[node name="WindowMode" type="OptionButton" parent="Panel/VBoxContainer/ModeRow" unique_id=1042652048]
 custom_minimum_size = Vector2(220, 0)
 layout_mode = 2
 
-[node name="ResolutionRow" type="HBoxContainer" parent="Panel/VBoxContainer"]
+[node name="ResolutionRow" type="HBoxContainer" parent="Panel/VBoxContainer" unique_id=542258273]
 layout_mode = 2
 
-[node name="ResolutionLabel" type="Label" parent="Panel/VBoxContainer/ResolutionRow"]
+[node name="ResolutionLabel" type="Label" parent="Panel/VBoxContainer/ResolutionRow" unique_id=74113621]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Fenstergröße"
 
-[node name="Resolution" type="OptionButton" parent="Panel/VBoxContainer/ResolutionRow"]
+[node name="Resolution" type="OptionButton" parent="Panel/VBoxContainer/ResolutionRow" unique_id=1644577759]
 custom_minimum_size = Vector2(220, 0)
 layout_mode = 2
 
-[node name="CombatHeader" type="Label" parent="Panel/VBoxContainer"]
+[node name="CombatHeader" type="Label" parent="Panel/VBoxContainer" unique_id=2061960957]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "Kampf"
 
-[node name="CombatRow" type="HBoxContainer" parent="Panel/VBoxContainer"]
+[node name="CombatRow" type="HBoxContainer" parent="Panel/VBoxContainer" unique_id=253699882]
 layout_mode = 2
 
-[node name="EnemyHealthBars" type="CheckButton" parent="Panel/VBoxContainer/CombatRow"]
+[node name="EnemyHealthBars" type="CheckButton" parent="Panel/VBoxContainer/CombatRow" unique_id=1469801891]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Gegner-Lebensbalken"
 
-[node name="DamageNumbers" type="CheckButton" parent="Panel/VBoxContainer/CombatRow"]
+[node name="DamageNumbers" type="CheckButton" parent="Panel/VBoxContainer/CombatRow" unique_id=1156690391]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Schadenszahlen"
 
-[node name="BackButton" type="Button" parent="."]
+[node name="BackButton" type="Button" parent="." unique_id=1260094541]
 layout_mode = 1
 anchors_preset = 2
 anchor_top = 1.0
@@ -133,7 +133,7 @@ offset_bottom = -30.0
 grow_vertical = 0
 text = "Zurück"
 
-[node name="ApplyButton" type="Button" parent="."]
+[node name="ApplyButton" type="Button" parent="." unique_id=1554153594]
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0

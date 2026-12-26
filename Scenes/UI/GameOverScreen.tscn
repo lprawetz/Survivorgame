@@ -1,23 +1,22 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://b2f86f8mevgvj"]
 
-[ext_resource type="Script" path="res://Scripts/UI/GameOverScreen.cs" id="1_gover"]
+[ext_resource type="Script" uid="uid://c8pa7ejj8ub23" path="res://Scripts/UI/GameOverScreen.cs" id="1_gover"]
 
-[node name="GameOverScreen" type="CanvasLayer"]
+[node name="GameOverScreen" type="CanvasLayer" unique_id=739930648]
 layer = 20
 script = ExtResource("1_gover")
 
-[node name="Backdrop" type="Panel" parent="."]
+[node name="Backdrop" type="Panel" parent="." unique_id=688880121]
 process_mode = 3
-layout_mode = 3
+visible = false
+self_modulate = Color(0, 0, 0, 0.85)
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-self_modulate = Color(0, 0, 0, 0.85)
-visible = false
 
-[node name="VBoxContainer" type="VBoxContainer" parent="Backdrop"]
+[node name="VBoxContainer" type="VBoxContainer" parent="Backdrop" unique_id=784715177]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -32,16 +31,16 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 20
 
-[node name="Title" type="Label" parent="Backdrop/VBoxContainer"]
+[node name="Title" type="Label" parent="Backdrop/VBoxContainer" unique_id=623856106]
 layout_mode = 2
+theme_override_font_sizes/font_size = 36
 text = "Game Over"
 horizontal_alignment = 1
-theme_override_font_sizes/font_size = 36
 
-[node name="RetryButton" type="Button" parent="Backdrop/VBoxContainer"]
+[node name="RetryButton" type="Button" parent="Backdrop/VBoxContainer" unique_id=708295638]
 layout_mode = 2
 text = "Erneut versuchen"
 
-[node name="MenuButton" type="Button" parent="Backdrop/VBoxContainer"]
+[node name="MenuButton" type="Button" parent="Backdrop/VBoxContainer" unique_id=1752536060]
 layout_mode = 2
 text = "Hauptmenü"

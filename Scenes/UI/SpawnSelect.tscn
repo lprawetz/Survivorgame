@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://d1dtwaemedyv8"]
 
-[ext_resource type="Script" path="res://Scripts/UI/Menus/SpawnSelect.cs" id="1_sp4wn"]
+[ext_resource type="Script" uid="uid://co84vduswiah5" path="res://Scripts/UI/Menus/SpawnSelect.cs" id="1_sp4wn"]
 
-[node name="SpawnSelect" type="Control"]
+[node name="SpawnSelect" type="Control" unique_id=1472878016]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0

@@ -1,23 +1,22 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://cs7mgsd3bo3d5"]
 
-[ext_resource type="Script" path="res://Scripts/UI/PauseMenu.cs" id="1_pause"]
+[ext_resource type="Script" uid="uid://d1uwwskuemnfx" path="res://Scripts/UI/PauseMenu.cs" id="1_pause"]
 
-[node name="PauseMenu" type="CanvasLayer"]
+[node name="PauseMenu" type="CanvasLayer" unique_id=1096149758]
 layer = 15
 script = ExtResource("1_pause")
 
-[node name="Backdrop" type="Panel" parent="."]
+[node name="Backdrop" type="Panel" parent="." unique_id=1379765746]
 process_mode = 3
-layout_mode = 3
+visible = false
+self_modulate = Color(0, 0, 0, 0.8)
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-self_modulate = Color(0, 0, 0, 0.8)
-visible = false
 
-[node name="VBoxContainer" type="VBoxContainer" parent="Backdrop"]
+[node name="VBoxContainer" type="VBoxContainer" parent="Backdrop" unique_id=343962667]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
@@ -32,20 +31,20 @@ grow_horizontal = 2
 grow_vertical = 2
 theme_override_constants/separation = 20
 
-[node name="Title" type="Label" parent="Backdrop/VBoxContainer"]
+[node name="Title" type="Label" parent="Backdrop/VBoxContainer" unique_id=351669501]
 layout_mode = 2
+theme_override_font_sizes/font_size = 32
 text = "Pause"
 horizontal_alignment = 1
-theme_override_font_sizes/font_size = 32
 
-[node name="ResumeButton" type="Button" parent="Backdrop/VBoxContainer"]
+[node name="ResumeButton" type="Button" parent="Backdrop/VBoxContainer" unique_id=195586149]
 layout_mode = 2
 text = "Weiter"
 
-[node name="InventoryButton" type="Button" parent="Backdrop/VBoxContainer"]
+[node name="InventoryButton" type="Button" parent="Backdrop/VBoxContainer" unique_id=1408632]
 layout_mode = 2
 text = "Inventar"
 
-[node name="MenuButton" type="Button" parent="Backdrop/VBoxContainer"]
+[node name="MenuButton" type="Button" parent="Backdrop/VBoxContainer" unique_id=1612271632]
 layout_mode = 2
 text = "Hauptmenü"

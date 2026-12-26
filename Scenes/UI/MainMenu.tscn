@@ -1,8 +1,8 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://b4mewc03xe7se"]
 
-[ext_resource type="Script" path="res://Scripts/UI/Menus/MainMenu.cs" id="1_m4n3u"]
+[ext_resource type="Script" uid="uid://d1fcipe8odjsx" path="res://Scripts/UI/Menus/MainMenu.cs" id="1_m4n3u"]
 
-[node name="MainMenu" type="Control"]
+[node name="MainMenu" type="Control" unique_id=1408800799]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -11,7 +11,7 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_m4n3u")
 
-[node name="Title" type="Label" parent="."]
+[node name="Title" type="Label" parent="." unique_id=395217656]
 layout_mode = 1
 anchors_preset = 4
 anchor_top = 0.5
@@ -25,8 +25,7 @@ theme_override_font_sizes/font_size = 48
 text = "Survivorgame"
 vertical_alignment = 2
 
-
-[node name="VBoxContainer" type="VBoxContainer" parent="."]
+[node name="VBoxContainer" type="VBoxContainer" parent="." unique_id=1039898166]
 layout_mode = 1
 anchors_preset = 4
 anchor_top = 0.5
@@ -38,18 +37,18 @@ offset_bottom = 140.0
 grow_vertical = 2
 theme_override_constants/separation = 14
 
-[node name="PlayButton" type="Button" parent="VBoxContainer"]
+[node name="PlayButton" type="Button" parent="VBoxContainer" unique_id=430604298]
 layout_mode = 2
 text = "Spielen"
 
-[node name="ProgressButton" type="Button" parent="VBoxContainer"]
+[node name="ProgressButton" type="Button" parent="VBoxContainer" unique_id=2097482166]
 layout_mode = 2
 text = "Fortschritt"
 
-[node name="OptionsButton" type="Button" parent="VBoxContainer"]
+[node name="OptionsButton" type="Button" parent="VBoxContainer" unique_id=1078541777]
 layout_mode = 2
 text = "Optionen"
 
-[node name="QuitButton" type="Button" parent="VBoxContainer"]
+[node name="QuitButton" type="Button" parent="VBoxContainer" unique_id=705098198]
 layout_mode = 2
 text = "Beenden"

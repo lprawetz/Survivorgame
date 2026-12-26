@@ -1,15 +1,15 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dx7mh5yyacf5o"]
 
-[ext_resource type="PackedScene" path="res://Scenes/World/Enemy.tscn" id="1_base"]
-[ext_resource type="Texture2D" path="res://Assets/Characters/Enemies/Biome/Frostwichtel.png" id="2_tex"]
+[ext_resource type="PackedScene" uid="uid://2bna3kf4qtvu" path="res://Scenes/World/Enemy.tscn" id="1_base"]
+[ext_resource type="Texture2D" uid="uid://4oemc6csc13e" path="res://Assets/Characters/Enemies/Biome/Frostwichtel.png" id="2_tex"]
 
-[node name="FrostEnemy" instance=ExtResource("1_base")]
+[node name="FrostEnemy" unique_id=1858858445 instance=ExtResource("1_base")]
 MaxHp = 45.0
 MovementSpeed = 35.0
 ContactDamage = 7.0
 ExperienceReward = 14
 GoldReward = 3
 
-[node name="Sprite2D" parent="." index="1"]
+[node name="Sprite2D" parent="." index="1" unique_id=868529297]
 texture_filter = 1
 texture = ExtResource("2_tex")
