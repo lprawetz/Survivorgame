@@ -1,0 +1,70 @@
+# Gelände im Hauptspiel: Berge, Dichte, Wege
+
+Seit Dezember 2026 fest in der Spielwelt (Option „Neue Weltgrafik“). Entstanden aus der Geländeprobe
+([Gebirge_Technik.md](Gebirge_Technik.md)); allgemeine Lageregeln stehen in [Generierungsregeln.md](Generierungsregeln.md).
+
+## Was entsteht
+
+- **Berge** steigen vom Rand her an: Bergwald (bis Höhe 150) → Sträucher (bis 250) → Geröll und Fels, ab etwa 455 Schnee.
+  Im Inneren wechseln Gipfel und Täler. Felskuppen mit Wänden stehen dazwischen; ihr Rand ist abschnittsweise Hang, so
+  kommt man auf die meisten hinauf.
+- **Begehbar** (Fläche, auf der eine Figur mit Radius 14 stehen kann): Gebirge und Wald rund 70 %, Wiese rund 90 %.
+  Büsche haben Kollision, Schilf nicht.
+- **Wiese, Hochweide, Nasswiese:** überwiegend Büsche in lockeren Gruppen, sehr wenige Bäume, hin und wieder ein Fels.
+- **Wald:** Bäume, Büsche, einzelne Felsen und kleine Lichtungen (gut drei Viertel der Zellen zu 1050 px haben eine).
+- **Wege** verbinden benachbarte Dörfer von Tor zu Tor, meiden Wasser und steile Hänge und bleiben auf voller Breite frei.
+  Ist kein trockener Weg möglich, gibt es keinen.
+- **Legendäre Schmieden** liegen in neuen Welten (Generation 3) in einem nach Süden offenen Felskessel hoch im Gebirge.
+  Ältere Welten behalten ihre Schmieden am Fuß der Berge, damit entdeckte Orte stimmen. Dorthin führt absichtlich kein Weg.
+
+## Dateien
+
+| Datei | Inhalt |
+|---|---|
+| `Scripts/World/Terrain/TerrainMap.cs` | Höhe, Felskuppen, Wände samt Kollision, Felskessel, Lichtungen |
+| `Scripts/World/Terrain/RoadMap.cs` | welche Dörfer verbunden sind, Wegsuche |
+| `Scripts/World/Terrain/TerrainCheck.cs` | Prüfmodus (Kommandozeile) |
+| `Scripts/World/WorldArt/WorldArtLayer.cs` | Bewuchs und Dichten (`BiomeObjects`, `MountainObjects`, `BuildChunk`), Daten an den Shader |
+| `Shaders/WorldGround.gdshader` | Höhenstufen, Licht und Schatten, Felswände, Wege |
+
+## Wie es funktioniert
+
+**Höhe in Bildkoordinaten.** Begehbare Hänge verdecken nie etwas. Deshalb speichert `TerrainMap` die Höhe direkt für den
+Bildpunkt, an dem man den Boden sieht. Figuren, Gegner, Geschosse und Beute laufen weiter auf der flachen Ebene; niemand
+muss die Höhe kennen. Eine senkrechte Wand fällt im Bild um 1 px je px – ein Durchlauf von Nord nach Süd begrenzt das
+Gefälle darauf und macht so aus jeder Stufe eine richtig hohe Wand.
+
+**Grundform.** Anteil der Gebirgskacheln in der Umgebung, weich gemittelt (Gitter von 4 Kacheln). Nur das Rohbiom wird
+gebraucht, also hängt nichts davon ab, was schon geladen ist.
+
+**Ruhezonen.** Um Dörfer, Wege, Verstecke, Türme, Horte und Schmieden laufen Felskuppen aus (`Calm`).
+
+**Wege.** Zwei Dörfer sind verbunden, wenn kein gemeinsamer Nachbar näher an beiden liegt. A* auf einem 128-px-Raster, der
+Weg bleibt in den Zellen seiner beiden Dörfer. Steht ein Versteck, Turm, Hort oder eine Schmiede im Weg, wird neu gesucht.
+
+**Laden.** `Prepare` rechnet je Bild höchstens einen Weg oder Chunk voraus.
+
+**Shader.** Je Chunk eine Lage in einem Texturstapel (10 × 10 Plätze, reihum benutzt): R Höhe/1024, G Wegnähe, B Fels,
+A Gelände vorhanden. 32 Bit je Kanal, mit 16 Bit werden Hänge streifig. Lagennummer mit `mod`, nicht `%` (bei negativen
+Zahlen undefiniert).
+
+**Beim Ändern gemeinsam anpassen:** Höhenstufen (`TreeLine`, `ShrubLine`), Wandgrenzen (`Steep` ↔ `wallKind`) und
+`RoadFree` stehen in C# und im Shader.
+
+## Prüfen
+
+Der Start einer Runde löscht einen offenen Spielstand. Deshalb **immer** mit umgebogenem Benutzerordner (PowerShell):
+
+```
+$env:APPDATA = "C:\Temp\SurvivorTest"   # nur in diesem Fenster
+Godot_console.exe --headless --path . res://Scenes/World/GameWorld.tscn -- --terrain-check --seed=7 --walk
+```
+
+| Option | Wirkung |
+|---|---|
+| (keine) | begehbarer und erreichbarer Anteil je Biom, Wege, Schmieden samt Zugang, Rechenzeiten |
+| `--walk` | läuft alle Wege der Umgebung ab und meldet Hindernisse |
+| `--ride` | rennt 8000 px geradeaus und misst Ruckler |
+| `--fight` | prüft, ob Gegner durch das Gelände zur Figur finden |
+| `--forge=<Ordner>` | Bildreihe der nächsten Legendären Schmiede: Ruhe, schlafend, Schmiede-Effekt |
+| `--shots=Ordner` | Bilder (ohne `--headless`) |

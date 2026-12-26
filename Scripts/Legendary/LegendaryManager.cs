@@ -292,6 +292,17 @@ namespace SurvivorGame.Legendary
             return false;
         }
 
+        /// <summary>Alle Horte in einem Bereich als Kreise (x, y, Radius).</summary>
+        public void CollectSites(Rect2 area, List<Vector3> into)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return;
+            float cellPx = CellTiles * map.TileSizePx;
+            for (int x = Mathf.FloorToInt(area.Position.X / cellPx); x <= Mathf.FloorToInt(area.End.X / cellPx); x++)
+                for (int y = Mathf.FloorToInt(area.Position.Y / cellPx); y <= Mathf.FloorToInt(area.End.Y / cellPx); y++)
+                    if (LairInCell(new Vector2I(x, y)) is Lair l) into.Add(new Vector3(l.Position.X, l.Position.Y, 300f));
+        }
+
         private Lair? FindLair(MapGenerator map, Vector2I cell)
         {
             float cellPx = CellTiles * map.TileSizePx;

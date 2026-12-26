@@ -23,7 +23,7 @@ zu Fuß erreichbar und jeder Weg ablaufbar sein, sonst wird der Seed verworfen.
 |---|---|
 | Berge steigen sanft an und sind größtenteils begehbar. Der Kamm hat Gipfel und Sättel. | **umgesetzt** |
 | Schroffer Fels ist die Ausnahme: vereinzelte Felsstufen und wenige hohe Massive (zusammen rund 5 % der Fläche). | **umgesetzt** |
-| **Legendäre Schmieden** liegen nur an hohen Felsmassiven, in einem nach Süden offenen Kessel. | **umgesetzt** (Hauptspiel: noch am Fuß von Gebirgen) |
+| **Legendäre Schmieden** liegen nur an hohen Felsmassiven, in einem nach Süden offenen Kessel. | **umgesetzt** (Hauptspiel: in neuen Welten, siehe [Gelaende.md](Gelaende.md)) |
 
 ## 2. Wege
 

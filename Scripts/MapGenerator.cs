@@ -364,7 +364,12 @@ namespace SurvivorGame
         {
             var key = new Vector2I(x, y);
             if (_rawCache.TryGetValue(key, out var cached)) return cached;
+            return _rawCache[key] = NaturalBiome(x, y);
+        }
 
+        /// <summary>Rohbiom ohne Zwischenspeicher und ohne Bereinigung (für Gelände und Wegsuche über große Flächen).</summary>
+        public BiomeType NaturalBiome(int x, int y)
+        {
             float dist     = Mathf.Sqrt((float)x * x + (float)y * y);
             float altitude = _altitudeNoise.GetNoise2D(x, y);
             float moisture = _moistureNoise.GetNoise2D(x, y);
@@ -396,8 +401,6 @@ namespace SurvivorGame
                         ? BiomeType.DragonGraveyard
                         : BiomeType.HeroTomb;
             }
-
-            _rawCache[key] = biome;
             return biome;
         }
 

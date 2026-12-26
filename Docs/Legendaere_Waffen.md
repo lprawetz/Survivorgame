@@ -141,4 +141,5 @@ Runen und Hammerzeichen, links steht ein Blasebalg, rechts ein Amboss mit schweb
 
 - **Sprites und Leuchtmasken** (`Assets/World/Places/Forge_*`): `Tools/WorldArt/ForgeGen.cs`, exportiert mit `Export-PlaceSprites.ps1`.
 - **Feuer, Lava, Runen, Augen**: `Shaders/ForgeGlow.gdshader`. **Blasebalg, Hammer, Rauch, Funken**: `Scripts/World/Forge/LegendaryForge.cs`.
+- **Bilder zum Prüfen**: `--terrain-check --seed=7 --forge=<Ordner>` (Aufruf wie in [Gelaende.md](Gelaende.md) beschrieben).
 - `Forge_Hearth`, `Forge_Pillar` und `Forge_Anvil` sind die alte Fassung, nur die Geländeprobe benutzt sie noch.

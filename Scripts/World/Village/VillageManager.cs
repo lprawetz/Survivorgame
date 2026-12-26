@@ -160,6 +160,24 @@ namespace SurvivorGame.Villages
             return false;
         }
 
+        /// <summary>Dorf einer Zelle oder null, auch wenn es noch nicht geladen ist (für die Wege).</summary>
+        public VillageSite SiteAt(Vector2I cell)
+        {
+            var map = GameWorld.Instance?.Map;
+            return map == null ? null : GetSite(map, cell, CellTiles * map.TileSizePx);
+        }
+
+        /// <summary>Alle Dörfer in einem Bereich als Kreise (x, y, Radius).</summary>
+        public void CollectSites(Rect2 area, List<Vector3> into)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return;
+            float cellPx = CellTiles * map.TileSizePx;
+            for (int x = Mathf.FloorToInt(area.Position.X / cellPx); x <= Mathf.FloorToInt(area.End.X / cellPx); x++)
+                for (int y = Mathf.FloorToInt(area.Position.Y / cellPx); y <= Mathf.FloorToInt(area.End.Y / cellPx); y++)
+                    if (GetSite(map, new Vector2I(x, y), cellPx) is { } s) into.Add(new Vector3(s.Position.X, s.Position.Y, s.Radius));
+        }
+
         private int CellHash(Vector2I cell) => (int)((uint)(cell.X * 73856093) ^ (uint)(cell.Y * 19349663) ^ (uint)(_seed * 83492791));
 
         /// <summary>Dorf einer Zelle (deterministisch, gecacht) – null, wenn dort keins steht.</summary>

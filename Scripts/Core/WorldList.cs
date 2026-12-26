@@ -62,11 +62,12 @@ namespace SurvivorGame.Core
         }
 
         /// <summary>
-        /// Regeln der Weltentstehung. 1 = bis Dezember 2026, 2 = Klimazonen (kein Eis neben Wüste).
+        /// Regeln der Weltentstehung. 1 = bis Dezember 2026, 2 = Klimazonen (kein Eis neben Wüste),
+        /// 3 = Legendäre Schmieden nur noch oben in hohen Felsmassiven.
         /// Jede Welt behält die Regeln, mit denen sie begonnen wurde – sonst passten aufgedeckte Karte,
         /// Dörfer und Schmieden nicht mehr zum Boden.
         /// </summary>
-        public const int CurrentGeneration = 2;
+        public const int CurrentGeneration = 3;
 
         /// <summary>Entstehungsregeln einer Welt. Schon bekannte Welten ohne Eintrag stammen aus der Zeit davor.</summary>
         public static int Generation(int seed)

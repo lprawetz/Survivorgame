@@ -8,8 +8,8 @@
 Geröll. Gebahnte Wege verbinden die Dörfer und folgen dem Gelände über Sättel und durch Wälder. Abseits stehen
 Buschwerk und Geröll im Weg. Schroffe Felsmassive sind selten und besonderen Orten vorbehalten (Legendäre Schmiede).
 
-**Stand:** Eigenständige Stilprobe, noch nicht im Hauptspiel. Das Hauptspiel nutzt weiter `CliffMap`/`WaterMap`
-und kennt noch keine Wege zwischen Dörfern.
+**Stand:** Eigenständige Stilprobe. Das Hauptspiel hat seit Dezember 2026 ein eigenes, einfacheres Verfahren mit
+demselben Zielbild: [Gelaende.md](Gelaende.md). Dieses Dokument beschreibt nur noch die Probe.
 
 ## Dateien
 
@@ -100,8 +100,4 @@ rund 5 % der Fläche sind Fels. Abseits kommt man geradeaus mit etwa 45 % des We
 - **Dichter Wald:** Kronen verdecken abseits viel, nur der Sichtbereich um die Figur hilft.
 - **Furten** sind trockene Wegstücke im Bach, noch ohne Trittsteine oder Brücke.
 - **Bäche** enden am Rand der Probewelt; später sollen sie in Fluss oder See münden.
-- **Einbau ins Hauptspiel (großer Schritt):**
-  - Höhenkarte in Abschnitten aus dem Weltseed (die Hauptwelt ist unbegrenzt), ersetzt `CliffMap`
-  - Wege zwischen Nachbardörfern, unabhängig von der Ladereihenfolge immer gleich
-  - Gegner, Geschosse, Wegsuche (`NavField`) und Sortierung an der Höhenkarte
-  - Platzierung von Gräbern, Horten und Schmieden; Sichtbereich im Koop je Spieler
+- **Einbau ins Hauptspiel:** erledigt, mit eigenem Verfahren, siehe [Gelaende.md](Gelaende.md)

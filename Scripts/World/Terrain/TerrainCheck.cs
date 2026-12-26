@@ -1,0 +1,347 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace SurvivorGame.Terrain
+{
+    /// <summary>
+    /// Prüfmodus für das Gelände der echten Spielwelt. Nur mit Kommandozeile, z. B.:
+    ///   Godot --headless --path . res://Scenes/World/GameWorld.tscn -- --terrain-check --seed=7
+    ///   Godot --path . res://Scenes/World/GameWorld.tscn -- --terrain-check --seed=7 --shots=C:/Ziel
+    /// Misst je Biom, wie viel Fläche eine Figur betreten kann, läuft die Wege zwischen den Dörfern ab, misst die
+    /// Rechenzeit je Chunk und macht auf Wunsch Bilder. Achtung: Der Start einer Runde löscht einen offenen
+    /// Spielstand – deshalb mit umgebogenem Benutzerordner (Umgebungsvariable APPDATA) aufrufen.
+    /// </summary>
+    public partial class TerrainCheck : Node
+    {
+        private const float Body = 14f;      // Radius der Figuren
+        private const int   Res = 16;         // px je Messpunkt
+
+        private static string Arg(string name)
+        {
+            foreach (var a in OS.GetCmdlineUserArgs())
+                if (a == "--" + name) return "";
+                else if (a.StartsWith("--" + name + "=")) return a[(name.Length + 3)..];
+            return null;
+        }
+
+        public static bool Active => Arg("terrain-check") != null;
+
+        /// <summary>Vor dem Aufbau der Welt: Seed setzen.</summary>
+        public static void Prepare(Node world)
+        {
+            if (int.TryParse(Arg("seed"), out int seed)) world.GetNodeOrNull<Core.SaveSystem>("/root/SaveSystem")?.SetWorldSeed(seed);
+        }
+
+        public override void _Ready() => Run();
+
+        private async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+
+        private async void Run()
+        {
+            try { await Check(); }
+            catch (Exception e) { GD.PrintErr("CHECK FEHLER ", e); GetTree().Quit(1); }
+        }
+
+        private MapGenerator _map;
+        private TerrainMap _terrain;
+
+        private async Task Check()
+        {
+            var world = GameWorld.Instance;
+            await Frames(5);
+            _map = world.Map; _terrain = world.Terrain;
+            foreach (var t in new[] { "EnemySpawner", "MerchantSpawner", "RoundManager" }) world.GetNode(t).ProcessMode = ProcessModeEnum.Disabled;
+            var player = (Player)GetTree().GetFirstNodeInGroup("player");
+            player.SetPhysicsProcess(false);
+            float cellPx = Villages.VillageManager.Instance.CellTiles * _map.TileSizePx;
+
+            // ─── Einzelzeiten der Vorbereitung (unberührte Gegend) ───
+            {
+                var parts = new List<string>();
+                void Time(string what, int n, Action<int> run)
+                {
+                    double sum = 0, max = 0;
+                    for (int i = 0; i < n; i++) { var w = Stopwatch.StartNew(); run(i); double ms = w.Elapsed.TotalMilliseconds; sum += ms; max = Math.Max(max, ms); }
+                    parts.Add($"{what} Ø {sum / n:0.0} max {max:0}");
+                }
+                Time("Dorf", 30, i => Villages.VillageManager.Instance.SiteAt(new Vector2I(-4 + i % 6, -4 + i / 6)));
+                Time("Weg", 1, i => _terrain.Roads.RoutesNear(new Rect2(-3f * cellPx, -3f * cellPx, 10f, 10f)).ToList());
+                Time("Schmiede", 12, i => world.Forges.SiteAt(new Vector2I(3 + i % 4, i / 4)));
+                Time("Horte", 12, i => world.Legendary.LairInCell(new Vector2I(6 + i % 4, i / 4)));
+                Time("Orte", 12, i => world.Pois.CollectSites(new Rect2(30000f + i * 3000f, 0f, 3000f, 3000f), new List<Vector3>()));
+                GD.Print("ZEIT Vorbereitung (ms): " + string.Join(", ", parts));
+            }
+
+            // ─── Wege und Berge in der Umgebung suchen ───
+            var watch = Stopwatch.StartNew();
+            var routes = _terrain.Roads.RoutesNear(new Rect2(-2.4f * cellPx, -2.4f * cellPx, 4.8f * cellPx, 4.8f * cellPx)).ToList();
+            float high = 0f, len = 0f, worst = 0f;
+            foreach (var r in routes)
+                for (int i = 1; i < r.Length; i++)
+                {
+                    float d = r[i].DistanceTo(r[i - 1]); len += d;
+                    high = Mathf.Max(high, _terrain.BaseHeight(r[i]));
+                    worst = Mathf.Max(worst, Mathf.Abs(_terrain.BaseHeight(r[i]) - _terrain.BaseHeight(r[i - 1])) / Mathf.Max(d, 1f));
+                }
+            int sites = 0;
+            for (int x = -3; x <= 2; x++) for (int y = -3; y <= 2; y++) if (Villages.VillageManager.Instance.SiteAt(new Vector2I(x, y)) != null) sites++;
+            GD.Print($"WEGE regeln={_map.Generation} seed={_map.Seed} doerfer={sites} wege={routes.Count} laenge={len / 1000f:0}k hoechster={high:0} steilste={worst:0.00} suche={watch.ElapsedMilliseconds}ms");
+
+            var forges = new List<Vector2>();
+            watch.Restart();
+            float far = 40000f;
+            world.Forges.CollectSites(new Rect2(-far, -far, 2 * far, 2 * far), forges);
+            GD.Print($"SCHMIEDEN {forges.Count} im Umkreis von {far / 64f:0} Kacheln: " + string.Join(" ", forges.Select(f => $"({f.X:0},{f.Y:0}) h={_terrain.BaseHeight(f):0}")) + $" {watch.ElapsedMilliseconds}ms");
+
+            // Messorte: Gebirge, Wald und Wiese, möglichst mitten im Biom
+            var spots = new List<(string Name, Vector2 Pos)>();
+            foreach (var (name, want) in new[] { ("Gebirge", BiomeType.Mountains), ("Wald", BiomeType.Forest), ("Wiese", BiomeType.Meadow) })
+            {
+                var found = new List<Vector2>();
+                for (int ring = 0; ring < 90 && found.Count < 3; ring++)
+                    for (int k = 0; k < 8 + ring * 2 && found.Count < 3; k++)
+                    {
+                        var p = Vector2.FromAngle(Mathf.Tau * k / (8 + ring * 2)) * (ring * 640f);
+                        bool inside = true;
+                        for (int i = 0; i < 8 && inside; i++)
+                        {
+                            var q = p + Vector2.FromAngle(i * Mathf.Pi / 4f) * 1100f;
+                            inside = _map.NaturalBiome((int)(q.X / 64f), (int)(q.Y / 64f)) == want;
+                        }
+                        if (!inside || _map.NaturalBiome((int)(p.X / 64f), (int)(p.Y / 64f)) != want) continue;
+                        if (found.Any(f => f.DistanceTo(p) < 3500f)) continue;
+                        found.Add(p);
+                    }
+                for (int i = 0; i < found.Count; i++) spots.Add(($"{name}{i}", found[i]));
+            }
+            foreach (var f in forges.Take(2)) spots.Add(($"Schmiede{forges.IndexOf(f)}", f));
+            // je Weg der höchste Punkt
+            int ri = 0;
+            foreach (var r in routes.OrderByDescending(r => r.Max(p => _terrain.BaseHeight(p))).Take(3)) spots.Add(($"Weg{ri++}", r.MaxBy(p => _terrain.BaseHeight(p))));
+            foreach (var x in spots) GD.Print($"ORT {x.Name} ({x.Pos.X:0},{x.Pos.Y:0}) h={_terrain.BaseHeight(x.Pos):0}");
+
+            var share = new SortedDictionary<string, (int Free, int Reach, int All)>();
+            string shots = Arg("shots");
+            foreach (var (name, pos) in spots)
+            {
+                await Visit(player, pos);
+                Measure(pos, share);
+                if (name.StartsWith("Schmiede")) GD.Print($"ZUGANG {name}: {(ReachesEdge(pos) ? "ja" : "NEIN")}");
+                if (shots != null) GD.Print("LAGEN " + WorldArt.WorldArtLayer.CheckLayers());
+                if (shots != null) await Shot(shots, $"{_map.Seed}_{name}");
+            }
+            foreach (var (k, v) in share)
+                if (v.All > 4000) GD.Print($"BEGEHBAR {k,-28} frei={100f * v.Free / v.All:0.0}% erreichbar={100f * v.Reach / v.All:0.0}% n={v.All}");
+
+            // ─── Schmiede aus der Nähe: Ablauf der Animation und Schmiede-Effekt ───
+            if (Arg("forge") is { } forgeDir && forges.Count > 0)
+            {
+                await Visit(player, forges[0] + new Vector2(0f, 75f));
+                foreach (var layer in GetTree().Root.FindChildren("*", "CanvasLayer", true, false)) ((CanvasLayer)layer).Visible = false;
+                var cam = GetViewport().GetCamera2D();
+                cam.ProcessMode = ProcessModeEnum.Disabled;
+                cam.Zoom = new Vector2(1.7f, 1.7f); cam.GlobalPosition = forges[0] - new Vector2(0f, 60f); cam.ResetSmoothing();
+                async Task Series(string name, int count, double gap)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        await ToSignal(GetTree().CreateTimer(gap), SceneTreeTimer.SignalName.Timeout);
+                        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                        GetViewport().GetTexture().GetImage().SavePng($"{forgeDir}/{name}_{i:00}.png");
+                    }
+                }
+                await Series("ruhe", 12, 0.18);
+                cam.Zoom = Vector2.One; cam.GlobalPosition = forges[0] - new Vector2(0f, 60f);
+                await Series("spielansicht", 2, 0.3);
+                player.GlobalPosition += new Vector2(0f, 420f);
+                await Series("schlafend", 2, 1.2);
+                player.GlobalPosition -= new Vector2(0f, 420f);
+                ((Forge.LegendaryForge)GetTree().GetFirstNodeInGroup("legendary_forge")).Celebrate(new Color("4FA4F7"));
+                await Series("schmieden", 12, 0.18);
+                GD.Print($"SCHMIEDE Bilder fertig fps={Engine.GetFramesPerSecond():0}");
+                cam.ProcessMode = ProcessModeEnum.Inherit;
+            }
+
+            // ─── Laufzeit: geradeaus rennen, Bildzeiten messen ───
+            if (Arg("ride") != null)
+            {
+                await Visit(player, spots[0].Pos);
+                await Frames(120);
+                var times = new List<double>();
+                for (int i = 0; i < 900; i++)
+                {
+                    player.GlobalPosition += Vector2.FromAngle(0.6f) * 9f;      // gut doppelte Laufgeschwindigkeit
+                    double terrain = _terrain.ComputeMs, build = WorldArt.WorldArtLayer.BuildMs, prep = _terrain.PrepareMs;
+                    watch.Restart(); await Frames(1); times.Add(watch.Elapsed.TotalMilliseconds);
+                    if (times[^1] > 40) GD.Print($"RUCKLER {times[^1]:0} ms bei {player.GlobalPosition}: Gelände {_terrain.ComputeMs - terrain:0}, Bewuchs samt Gelände {WorldArt.WorldArtLayer.BuildMs - build:0}, Vorausrechnen {_terrain.PrepareMs - prep:0}");
+                }
+                times.Sort();
+                GD.Print($"FAHRT Bildzeit ms: Mitte {times[450]:0.0}, 95% {times[855]:0.0}, 99% {times[891]:0.0}, längste {string.Join(" ", times.TakeLast(6).Select(t => t.ToString("0")))}");
+            }
+
+            // ─── Kommen Gegner durch das Dickicht zur Figur? ───
+            if (Arg("fight") != null)
+                foreach (var spot in spots.Where(s => s.Name is "Gebirge0" or "Gebirge1" or "Wald0" or "Wiese1" or "Schmiede0"))
+                {
+                    Vector2 at = spot.Name == "Schmiede0" ? spot.Pos + new Vector2(0f, 60f) : spot.Pos;
+                    await Visit(player, at);
+                    await ToSignal(GetTree().CreateTimer(0.6), SceneTreeTimer.SignalName.Timeout);   // Wegfeld aufbauen lassen
+                    var foes = new List<Combat.EnemyBase>();
+                    for (int i = 0; i < 24; i++)
+                    {
+                        Vector2 p = player.GlobalPosition + Vector2.FromAngle(Mathf.Tau * i / 24f) * 850f;
+                        if (world.Spawner.SpawnBiomeEnemy(Combat.NavField.Instance.ReachableNear(p), e => { e.Hunting = true; e.MovementSpeed = 120f; }) is { } e && !e.Stationary) foes.Add(e);
+                    }
+                    var near = new HashSet<Combat.EnemyBase>(); int spawned = foes.Count;
+                    var before = new Dictionary<Combat.EnemyBase, Vector2>();
+                    for (int tick = 0; tick < 130; tick++)
+                    {
+                        if (tick == 100) foreach (var e in foes) if (IsInstanceValid(e)) before[e] = e.GlobalPosition;
+                        await ToSignal(GetTree().CreateTimer(0.1), SceneTreeTimer.SignalName.Timeout);
+                        player.Heal(99999f);
+                        GetTree().Paused = false;   // Level-ups würden den Test anhalten
+                        if (player.IsDead) { GD.Print("GEGNER Figur tot"); break; }
+                        foreach (var e in foes) if (!IsInstanceValid(e) || e.IsQueuedForDeletion() || e.GlobalPosition.DistanceTo(player.GlobalPosition) < 330f) near.Add(e);
+                    }
+                    var late = foes.Where(e => !near.Contains(e))
+                        .Select(e => $"{(before.TryGetValue(e, out var b) && b.DistanceTo(e.GlobalPosition) < 25f ? "HAENGT " : "")}{e.SceneFilePath.GetFile().GetBaseName()}@{(e.GlobalPosition - player.GlobalPosition).Round()}");
+                    GD.Print($"GEGNER {spot.Name}{(Villages.VillageManager.Instance.IsVillageSite(at, 0f) ? " (im Dorf)" : "")}: {near.Count}/{spawned} angekommen; unterwegs: {string.Join(" ", late)}");
+                    foreach (Node n in GetTree().GetNodesInGroup("enemy")) n.QueueFree();
+                }
+
+            // ─── Alle Wege ablaufen ───
+            int bad = 0, steps = 0;
+            if (Arg("walk") != null)
+                foreach (var r in routes)
+                {
+                    Vector2 last = Vector2.Inf;
+                    for (int i = 1; i < r.Length; i++)
+                        for (float t = 0f; t < 1f; t += 24f / Mathf.Max(24f, r[i].DistanceTo(r[i - 1])))
+                        {
+                            var p = r[i - 1].Lerp(r[i], t);
+                            if (last == Vector2.Inf || p.DistanceTo(last) > 1500f) { last = p; await Visit(player, p); }
+                            steps++;
+                            if (_circles.Any(c => new Vector2(c.X, c.Y).DistanceTo(p) < c.Z + Body) || InRect(p)) { if (bad++ < 12) GD.Print($"BLOCKIERT ({p.X:0},{p.Y:0}) {_map.GetBiomeAt(p)} wand={_terrain.IsWall(p)} wasser={WorldArt.WorldArtLayer.Water?.IsWater(p)}"); }
+                        }
+                }
+            if (steps > 0) GD.Print($"ABGELAUFEN punkte={steps} blockiert={bad}");
+            GD.Print($"ZEIT je Chunk: Gelände Ø {_terrain.ComputeMs / Math.Max(1, _terrain.ComputeCount):0.0} ms, längster {_terrain.ComputeMax:0} ms, n={_terrain.ComputeCount}; Bewuchs Ø {WorldArt.WorldArtLayer.BuildMs / Math.Max(1, WorldArt.WorldArtLayer.BuildCount):0.0} ms");
+            GetTree().Quit();
+        }
+
+        private async Task Visit(Player player, Vector2 foot)
+        {
+            player.GlobalPosition = foot - new Vector2(0f, 40f);
+            for (int i = 0; i < 40; i++)
+            {
+                await Frames(1);
+                var c = _map.WorldToChunk(foot);
+                bool all = true;
+                for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) all &= _map.IsChunkLoaded(c + new Vector2I(x, y));
+                if (all) break;
+            }
+            await Frames(3);
+            CollectShapes(foot, 2300f);
+        }
+
+        // ─── Kollision einsammeln ─────────────────────────────────────────
+
+        private readonly List<Vector3> _circles = new();
+        private readonly List<Rect2> _rects = new();
+        private bool InRect(Vector2 p) { foreach (var r in _rects) if ((p - p.Clamp(r.Position, r.End)).Length() < Body) return true; return false; }
+
+        // Kollision liegt um 32 px (VillageArt.CollisionLift) über dem Fußpunkt; hier zurückgerechnet
+        private void CollectShapes(Vector2 center, float range)
+        {
+            _circles.Clear(); _rects.Clear();
+            foreach (Node n in GetTree().Root.FindChildren("*", "CollisionShape2D", true, false))
+            {
+                if (n is not CollisionShape2D cs || cs.GetParent() is not StaticBody2D b || (b.CollisionLayer & (WorldArt.WorldArtLayer.SolidLayer | WaterMap.Layer)) == 0 || b.IsQueuedForDeletion()) continue;
+                Vector2 p = cs.GlobalPosition + new Vector2(0f, 32f);
+                if (Mathf.Abs(p.X - center.X) > range || Mathf.Abs(p.Y - center.Y) > range) continue;
+                if (cs.Shape is CircleShape2D c) _circles.Add(new Vector3(p.X, p.Y, c.Radius));
+                else if (cs.Shape is RectangleShape2D r) _rects.Add(new Rect2(p - r.Size * 0.5f, r.Size));
+            }
+        }
+
+        private bool[] _solid; private bool[] _reach; private Vector2 _from; private const int N = 2048 / Res * 2;
+
+        private void Raster(Vector2 center)
+        {
+            _solid = new bool[N * N]; _reach = new bool[N * N];
+            _from = center - new Vector2(N, N) * Res * 0.5f;
+            void Mark(Rect2 box, Func<Vector2, bool> hit)
+            {
+                int x0 = Math.Max(0, (int)((box.Position.X - _from.X) / Res)), x1 = Math.Min(N - 1, (int)((box.End.X - _from.X) / Res) + 1);
+                int y0 = Math.Max(0, (int)((box.Position.Y - _from.Y) / Res)), y1 = Math.Min(N - 1, (int)((box.End.Y - _from.Y) / Res) + 1);
+                for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++)
+                    if (!_solid[y * N + x] && hit(_from + new Vector2(x + 0.5f, y + 0.5f) * Res)) _solid[y * N + x] = true;
+            }
+            foreach (var c in _circles) { var m = new Vector2(c.X, c.Y); float r = c.Z + Body; Mark(new Rect2(m - new Vector2(r, r), new Vector2(2 * r, 2 * r)), p => p.DistanceSquaredTo(m) < r * r); }
+            foreach (var r in _rects) Mark(r.Grow(Body), p => (p - p.Clamp(r.Position, r.End)).LengthSquared() < Body * Body);
+            // erreichbar vom Rand des Ausschnitts
+            var q = new Queue<int>();
+            void Push(int x, int y) { int i = y * N + x; if (!_solid[i] && !_reach[i]) { _reach[i] = true; q.Enqueue(i); } }
+            for (int i = 0; i < N; i++) { Push(i, 0); Push(i, N - 1); Push(0, i); Push(N - 1, i); }
+            while (q.Count > 0)
+            {
+                int i = q.Dequeue(), x = i % N, y = i / N;
+                if (x > 0) Push(x - 1, y); if (x < N - 1) Push(x + 1, y); if (y > 0) Push(x, y - 1); if (y < N - 1) Push(x, y + 1);
+            }
+        }
+
+        private bool ReachesEdge(Vector2 pos)
+        {
+            for (int d = 60; d < 200; d += 16)
+            {
+                Vector2 q = (pos + new Vector2(0f, d) - _from) / Res;
+                if (_reach[(int)q.Y * N + (int)q.X]) return true;
+            }
+            return false;
+        }
+
+        private void Measure(Vector2 center, SortedDictionary<string, (int Free, int Reach, int All)> share)
+        {
+            Raster(center);
+            const int skip = 260 / Res;   // Umkreis der Figur wird freigehalten
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    if (Math.Abs(x - N / 2) < skip && Math.Abs(y - N / 2) < skip) continue;
+                    Vector2 p = _from + new Vector2(x + 0.5f, y + 0.5f) * Res;
+                    if (Villages.VillageManager.Instance.IsVillageSite(p, 100f)) continue;
+                    var b = _map.GetBiomeAt(p);
+                    var keys = new List<string> { b.ToString() };
+                    if (b == BiomeType.Mountains) { float h = _terrain.Height(p); keys.Add(h < TerrainMap.TreeLine ? "Mountains 1 Bergwald" : h < TerrainMap.ShrubLine ? "Mountains 2 Straeucher" : "Mountains 3 Fels"); }
+                    foreach (var k in keys)
+                    {
+                        share.TryGetValue(k, out var v);
+                        share[k] = (v.Free + (_solid[y * N + x] ? 0 : 1), v.Reach + (_reach[y * N + x] ? 1 : 0), v.All + 1);
+                    }
+                }
+        }
+
+        private async Task Shot(string dir, string name)
+        {
+            foreach (var layer in GetTree().Root.FindChildren("*", "CanvasLayer", true, false)) ((CanvasLayer)layer).Visible = false;
+            var cam = GetViewport().GetCamera2D();
+            cam.ProcessMode = ProcessModeEnum.Disabled;
+            foreach (float zoom in new[] { 1f, 0.42f })
+            {
+                cam.Zoom = new Vector2(zoom, zoom);
+                cam.GlobalPosition = ((Node2D)GetTree().GetFirstNodeInGroup("player")).GlobalPosition;
+                cam.ResetSmoothing();
+                await Frames(40);
+                double fps = Engine.GetFramesPerSecond();
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+                GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}_{(zoom == 1f ? "nah" : "weit")}.png");
+                GD.Print($"BILD {name} zoom={zoom} fps={fps:0}");
+            }
+            cam.ProcessMode = ProcessModeEnum.Inherit;
+        }
+    }
+}

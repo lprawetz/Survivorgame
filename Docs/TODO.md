@@ -90,16 +90,8 @@ Code: `Scripts/Legendary/` · Entwurf: `Docs/Legendaere_Waffen.md`
 
 Neue Weltgrafik (Option „Neue Weltgrafik (Probe)“): Boden-Shader aus der Biomkarte, Sprites aus `Tools/WorldArt`.
 
-- [ ] **Gelände neu: Dorfwege über Berge und durch Wälder** – Berge sind ansteigendes, größtenteils begehbares Gelände
-      (Wald → Sträucher → karges Geröll). Wege verbinden die Dörfer und folgen dem Gelände; abseits stehen Buschwerk und
-      Geröll mit Kollision im Weg. Schroffe Felsmassive sind selten, Legendäre Schmieden liegen nur dort.
-      **Stilprobe**: `Scenes/Probe/MountainProbe.tscn` (Code: `Scripts/World/Mountains/`, Shader: `Shaders/Mountain*`).
-      Stand, Entscheidungen und Schwächen: `Docs/Gebirge_Technik.md`; Regeln: `Docs/Generierungsregeln.md`.
-      **Offen**: Probe begutachten (Dichte abseits der Wege, Wegführung, Höhenstufen); Kampf mit Gegnern im Gelände
-      ausprobieren; dann Einbau in die echte Welt (Höhenkarte in Abschnitten, ersetzt `CliffMap`; Wege zwischen
-      Nachbardörfern; Gegner/Geschosse/Sortierung an der Höhenkarte; Platzierung von Gräbern, Horten, Schmieden)
-- [ ] **Geländeprobe: restliche verworfene Seeds** (etwa 4 %, z. B. 102, 200): Pfad zur Schmiede oder Bergweg nicht
-      gefunden. Prüfen mit `--check=…`
+- [ ] **Geländeprobe entfernen?** `Scenes/Probe/MountainProbe.tscn` samt `Scripts/World/Mountains/` und `Shaders/Mountain*`:
+      Das Gelände ist im Hauptspiel (`Docs/Gelaende.md`). **Offen**: Probe behalten oder löschen
 - [ ] Danach: alte Kachelgrafik entfernen, neue Welt als Standard
 
 ## Gegner-Synergien

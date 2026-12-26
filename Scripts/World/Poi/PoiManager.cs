@@ -225,6 +225,20 @@ namespace SurvivorGame.Poi
             return new Watchtower { Cell = cell, Kind = t.Kind, GlobalPosition = t.Pos };
         }
 
+        /// <summary>Alle Verstecke und Türme in einem Bereich als Kreise (x, y, Radius).</summary>
+        public void CollectSites(Rect2 area, List<Vector3> into)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return;
+            float cp = CacheCellTiles * map.TileSizePx, tp = TowerCellTiles * map.TileSizePx;
+            for (int x = Mathf.FloorToInt(area.Position.X / cp); x <= Mathf.FloorToInt(area.End.X / cp); x++)
+                for (int y = Mathf.FloorToInt(area.Position.Y / cp); y <= Mathf.FloorToInt(area.End.Y / cp); y++)
+                    if (FindCache(map, new Vector2I(x, y), cp) is CacheSpot c) into.Add(new Vector3(c.Pos.X, c.Pos.Y, 60f));
+            for (int x = Mathf.FloorToInt(area.Position.X / tp); x <= Mathf.FloorToInt(area.End.X / tp); x++)
+                for (int y = Mathf.FloorToInt(area.Position.Y / tp); y <= Mathf.FloorToInt(area.End.Y / tp); y++)
+                    if (FindTower(map, new Vector2I(x, y), tp) is TowerSpot t) into.Add(new Vector3(t.Pos.X, t.Pos.Y, 110f));
+        }
+
         /// <summary>true, wenn hier ein Cache oder Turm steht (auch wenn er noch nicht geladen ist) – z. B. damit dort kein Baum wächst.</summary>
         public bool IsPoiSite(Vector2 pos, float margin)
         {
