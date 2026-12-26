@@ -174,5 +174,65 @@
         "shadow":  true,
         "shX":  -7,
         "shY":  -1
+    },
+    {
+        "name":  "Forge_Titan",
+        "kind":  "place",
+        "w":  300,
+        "h":  400,
+        "baseX":  150,
+        "baseY":  366,
+        "shadow":  true,
+        "shX":  -133,
+        "shY":  -86,
+        "frames":  1
+    },
+    {
+        "name":  "Forge_Floor",
+        "kind":  "place",
+        "w":  300,
+        "h":  304,
+        "baseX":  150,
+        "baseY":  150,
+        "shadow":  false,
+        "shX":  -141,
+        "shY":  -140,
+        "frames":  1
+    },
+    {
+        "name":  "Forge_RuneAnvil",
+        "kind":  "place",
+        "w":  110,
+        "h":  80,
+        "baseX":  52,
+        "baseY":  62,
+        "shadow":  true,
+        "shX":  -25,
+        "shY":  -12,
+        "frames":  1
+    },
+    {
+        "name":  "Forge_Bellows",
+        "kind":  "place",
+        "w":  96,
+        "h":  84,
+        "baseX":  50,
+        "baseY":  66,
+        "shadow":  true,
+        "shX":  -33,
+        "shY":  -14,
+        "frames":  6
+    },
+    {
+        "name":  "Forge_Hammer",
+        "kind":  "place",
+        "w":  150,
+        "h":  130,
+        "baseX":  48,
+        "baseY":  112,
+        "shadow":  false,
+        "shX":  -57,
+        "shY":  -4,
+        "frames":  8
     }
 ]

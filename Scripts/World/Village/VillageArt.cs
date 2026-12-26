@@ -8,6 +8,7 @@ namespace SurvivorGame.Villages
     {
         public string    Name, Kind, Style, Prop;
         public Texture2D Tex, Shadow;
+        public Texture2D Fx;        // Leuchtmaske <Name>_fx.png, falls vorhanden (Legendäre Schmiede)
         public Vector2   Base, ShadowOffset;
         public float     Radius;
         public Vector2   Foot;      // Grundfläche (Häuser)
@@ -67,6 +68,7 @@ namespace SurvivorGame.Villages
                     Prop   = d.ContainsKey("prop") ? d["prop"].AsString() : "",
                     Tex    = LoadTexture(dir + name + ".png"),
                     Shadow = d["shadow"].AsBool() ? LoadTexture(dir + name + "_shadow.png") : null,
+                    Fx     = ResourceLoader.Exists(dir + name + "_fx.png") || FileAccess.FileExists(dir + name + "_fx.png") ? LoadTexture(dir + name + "_fx.png") : null,
                     Base   = new Vector2(d["baseX"].AsSingle(), d["baseY"].AsSingle()),
                     ShadowOffset = new Vector2(d["shX"].AsSingle(), d["shY"].AsSingle()),
                     Radius = d.ContainsKey("radius") ? d["radius"].AsSingle() : 0f,
