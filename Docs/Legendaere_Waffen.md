@@ -126,3 +126,19 @@ Es fallen nur Bruchstücke, die dem Spieler noch fehlen. Das gilt gezählt über
 - Mehr Geschosse (Vehyr) sind die stärkste Art von Bonus. Deshalb gibt es dort 45 % pro Pfeil und keinen zusätzlichen Schadensbonus.
 - Die Nahkampf-Variante (Morvaine) bekommt hohen Grundschaden und Hinrichtung als Ausgleich für das Risiko.
 - Nach dem ersten Testen nachjustieren. Die Werte stehen hier und noch nicht im Code.
+
+## Aussehen der Legendären Schmiede
+
+Ein steinerner Zwergenkönig als Hochofen, sein Maul ist die Feuerstelle. Davor liegt eine runde Bodenplatte mit Lavarinne,
+Runen und Hammerzeichen, links steht ein Blasebalg, rechts ein Amboss mit schwebendem Runenhammer.
+
+| Zustand | Was sich bewegt |
+|---|---|
+| Niemand da | Feuer, Lava und Funken; der Blasebalg pumpt und facht das Feuer an, der Hammer schlägt; Augen fast zu, Runen glimmen |
+| Figur in der Nähe | Augen öffnen sich, Licht läuft durch die Runen |
+| Alle drei Bruchstücke im Rucksack | Hammerzeichen, Kronstein und Hammerrune leuchten in der Farbe der Waffe, Flammen schlagen aus dem Schlot |
+| Neu schmieden (sobald das Fenster zu ist) | drei schwere Hammerschläge mit Druckwellen, dann eine Lichtsäule in der Farbe der Waffe |
+
+- **Sprites und Leuchtmasken** (`Assets/World/Places/Forge_*`): `Tools/WorldArt/ForgeGen.cs`, exportiert mit `Export-PlaceSprites.ps1`.
+- **Feuer, Lava, Runen, Augen**: `Shaders/ForgeGlow.gdshader`. **Blasebalg, Hammer, Rauch, Funken**: `Scripts/World/Forge/LegendaryForge.cs`.
+- `Forge_Hearth`, `Forge_Pillar` und `Forge_Anvil` sind die alte Fassung, nur die Geländeprobe benutzt sie noch.

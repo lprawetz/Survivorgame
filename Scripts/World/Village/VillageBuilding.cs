@@ -82,7 +82,7 @@ namespace SurvivorGame.Villages
             };
             Vector2 promptPos = BuildingKind switch
             {
-                Kind.Esse    => new Vector2(-90, 40),
+                Kind.Esse    => new Vector2(-90, 190),
                 Kind.Truhe   => new Vector2(-90, -52),
                 Kind.Schrein => new Vector2(-90, -100),
                 _            => HouseDef != null ? new Vector2(-90, 34) : new Vector2(-90, -96),
@@ -97,11 +97,13 @@ namespace SurvivorGame.Villages
 
         private static Label MakeLabel(string text, Vector2 pos, int size, Color color)
         {
-            var l = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center, Position = pos, Size = new Vector2(180, 20) };
+            var l = new Label { Text = text, HorizontalAlignment = HorizontalAlignment.Center };
             l.AddThemeFontSizeOverride("font_size", size);
             l.AddThemeConstantOverride("outline_size", 4);
             l.AddThemeColorOverride("font_outline_color", UI.MenuStyle.Outline);
             l.AddThemeColorOverride("font_color", color);
+            // breiter als jeder Text: Zu schmale Felder wachsen nur nach rechts, der Text säße dann nicht mittig
+            l.Position = pos - new Vector2(60, 0); l.Size = new Vector2(300, 20);
             return l;
         }
 
