@@ -91,6 +91,7 @@ namespace SurvivorGame
 
             // Wegfindung der Gegner: vor allem anderen, damit sie jedes Hindernis mitbekommt
             AddChild(new NavField { Name = "NavField" });
+            AddChild(new EnemyMotionLog { Name = "EnemyMotionLog" });   // Fehlersuche: fliegende Gegner
 
             // Arbeitskopie: Aufgedecktes wird nur übernommen, wenn die Runde geschafft wird
             Atlas = WorldAtlas.Current(this).RunCopy();

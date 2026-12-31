@@ -184,7 +184,7 @@ namespace SurvivorGame.Abilities
             {
                 Vector2 origin = from ?? Pos;
                 Vector2 dir = e.GlobalPosition - origin;
-                e.ApplyKnockback((dir == Vector2.Zero ? Vector2.Right : dir.Normalized()) * knockback);
+                e.ApplyKnockback((dir == Vector2.Zero ? Vector2.Right : dir.Normalized()) * knockback, Name);
             }
             Manager.Trait?.OnAbilityHit(e);
             e.TakeHit(damage, element ?? Element, Owner, Name);

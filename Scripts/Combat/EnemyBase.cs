@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace SurvivorGame.Combat
 {
@@ -282,7 +283,9 @@ namespace SurvivorGame.Combat
                 // Blick zum Ziel (auch beim Zurückweichen von Fernkämpfern und Unterstützern)
                 if (_sprite != null && !Stationary && Mathf.Abs(toGoal.X) > 4f) _sprite.FlipH = toGoal.X < 0;
             }
+            Vector2 from = GlobalPosition;
             MoveAndSlide();
+            SeparateFromTwin(from);
             UpdateBob(dt);
 
             // Dörfer sind tabu: Gegner werden aus dem Bannkreis geschoben
@@ -294,6 +297,22 @@ namespace SurvivorGame.Combat
             if (Target != null && ContactDamage > 0f && _fleeTime <= 0f)
                 ApplyContactDamage(dt);
             Behave(dt);
+        }
+
+        /// <summary>
+        /// Stehen zwei Gegner genau aufeinander (z. B. am selben freien Punkt erschienen), drückt die Kollision
+        /// beide in jedem Schritt in dieselbe Richtung, nach oben: Sie trennen sich nie und schießen gemeinsam
+        /// durchs Bild. Dann rückt dieser ein Stück zur Seite, und die Kollision schiebt sie normal auseinander.
+        /// </summary>
+        private void SeparateFromTwin(Vector2 from)
+        {
+            for (int i = 0; i < GetSlideCollisionCount(); i++)
+            {
+                if (GetSlideCollision(i).GetCollider() is not EnemyBase other || !IsInstanceValid(other)) continue;
+                if (other.GlobalPosition.DistanceSquaredTo(from) > 1f) continue;
+                GlobalPosition = from + Vector2.FromAngle(GD.Randf() * Mathf.Tau) * 6f;
+                return;
+            }
         }
 
         // ─── Aggro ───────────────────────────────────────────────────────
@@ -682,12 +701,28 @@ namespace SurvivorGame.Combat
         /// <summary>Verdammnis: stirbt der Gegner in dieser Zeit, gibt er mehr EP.</summary>
         public void ApplyDoom(float duration) => _doomTime = Mathf.Max(_doomTime, duration);
 
-        /// <summary>Rückstoß als abklingende Geschwindigkeit (respektiert Kollisionen).</summary>
-        public void ApplyKnockback(Vector2 velocity)
+        /// <summary>Obergrenze für aufaddierten Rückstoß (px/s). Ein einzelner stärkerer Stoß wirkt trotzdem voll.</summary>
+        public const float MaxKnockback = 1000f;
+
+        /// <summary>
+        /// Rückstoß als abklingende Geschwindigkeit (respektiert Kollisionen). Mehrere Stöße addieren sich
+        /// höchstens bis MaxKnockback. source: Auslöser fürs EnemyMotionLog (sonst die aufrufende Methode).
+        /// </summary>
+        public void ApplyKnockback(Vector2 velocity, string source = null,
+                                   [CallerMemberName] string member = "", [CallerFilePath] string file = "")
         {
             if (IsBoss) velocity *= 0.2f;
-            _knockback += velocity;
+            _knockback = (_knockback + velocity).LimitLength(Mathf.Max(MaxKnockback, velocity.Length()));
+            _pushSource = source; _pushMember = member; _pushFile = file;
+            _pushAt = Time.GetTicksMsec();
         }
+
+        private string _pushSource, _pushMember, _pushFile;
+        private ulong  _pushAt;
+
+        /// <summary>Rückstoß und sein letzter Auslöser (für EnemyMotionLog).</summary>
+        public string DescribePush() => _pushFile == null ? "Rückstoß nie"
+            : $"Rückstoß {_knockback.Length():0} (zuletzt {_pushSource ?? $"{System.IO.Path.GetFileNameWithoutExtension(_pushFile)}.{_pushMember}"} vor {Time.GetTicksMsec() - _pushAt} ms)";
 
         // Element-Male (für Reaktionen)
         public bool HasMarker(DamageElement e) => _markers[(int)e] > 0f;
