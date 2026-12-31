@@ -103,8 +103,9 @@ namespace SurvivorGame
             Fog.Setup(Map, Atlas);
             HeroTombs = new Tombs.TombManager { Name = "TombManager" };
             AddChild(HeroTombs);
-            // Stege und Fähren zu natürlichen Inseln (nur mit neuer Weltgrafik sperrt das Wasser)
-            if (GameplaySettings.NewWorldArt) { Islands = new Tombs.IslandManager { Name = "IslandManager" }; AddChild(Islands); }
+            // Stege und Fähren zu natürlichen Inseln
+            Islands = new Tombs.IslandManager { Name = "IslandManager" };
+            AddChild(Islands);
 
             // Dörfer (Ruhezonen mit Schmied, Händler, Glücksspiel, Verzauberer, Wirt)
             VillageSystem = new SurvivorGame.Villages.VillageManager { Name = "VillageManager" };
@@ -132,8 +133,8 @@ namespace SurvivorGame
             // Musik je Biom mit Überblendung beim Biomwechsel
             AddChild(new BiomeMusic { Name = "BiomeMusic" });
 
-            // Probe der neuen Weltgrafik (Wiese & Wald) – nach Dörfern/Schmieden, damit deren Plätze frei bleiben
-            WorldArt.WorldArtLayer.AttachIfEnabled(this);
+            // Weltgrafik (Boden, Bewuchs, Ufer) – nach Dörfern/Schmieden, damit deren Plätze frei bleiben
+            AddChild(new WorldArt.WorldArtLayer { Name = "WorldArt" });
 
             // Erinnerungen (Währung des Skilltrees)
             Memories = new Progression.MemoryTracker { Name = "MemoryTracker" };

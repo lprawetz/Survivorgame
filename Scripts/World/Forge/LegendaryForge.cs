@@ -353,11 +353,11 @@ namespace SurvivorGame.Forge
 
         private void BuildArt()
         {
-            var titan = World.PlaceArt.GetAlways("Forge_Titan");
-            var floor = World.PlaceArt.GetAlways("Forge_Floor");
-            var anvil = World.PlaceArt.GetAlways("Forge_RuneAnvil");
-            var bellows = World.PlaceArt.GetAlways("Forge_Bellows");
-            var hammer = World.PlaceArt.GetAlways("Forge_Hammer");
+            var titan = World.PlaceArt.Get("Forge_Titan");
+            var floor = World.PlaceArt.Get("Forge_Floor");
+            var anvil = World.PlaceArt.Get("Forge_RuneAnvil");
+            var bellows = World.PlaceArt.Get("Forge_Bellows");
+            var hammer = World.PlaceArt.Get("Forge_Hammer");
             if (titan == null || floor == null || anvil == null || bellows == null || hammer == null || GameWorld.Instance?.Entities == null)
             {
                 GD.PushError("Legendäre Schmiede: Sprites fehlen (Tools/WorldArt/Export-PlaceSprites.ps1)");

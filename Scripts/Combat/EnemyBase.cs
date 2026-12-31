@@ -223,7 +223,7 @@ namespace SurvivorGame.Combat
 
             _sprite = GetNodeOrNull<Sprite2D>("Sprite2D");
             if (_sprite != null) _sprite.Modulate = Tint;
-            FigureReadability.Apply(this, _sprite); // Umriss + gedämpfter Boden (neue Weltgrafik)
+            FigureReadability.Apply(this, _sprite); // Umriss + gedämpfter Boden
 
             _hurtBox = GetNodeOrNull<HurtBox>("HurtBox");
             if (_hurtBox != null)

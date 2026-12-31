@@ -58,7 +58,7 @@ namespace SurvivorGame
 
         private void UpdateAltitude(Vector2 center, float dt)
         {
-            var terrain = Core.GameplaySettings.NewWorldArt ? GameWorld.Instance?.Terrain : null;
+            var terrain = GameWorld.Instance?.Terrain;
             float h = terrain?.BaseHeight(center + new Vector2(0f, Villages.VillageArt.SortLift)) ?? 0f;
             bool jumped = _lastCenter.DistanceSquaredTo(center) > 1500f * 1500f;   // Start, Laden, Teleport
             _lastCenter = center;

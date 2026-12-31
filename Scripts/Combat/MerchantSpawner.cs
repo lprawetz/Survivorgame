@@ -144,7 +144,7 @@ namespace SurvivorGame.Combat
 
             // kein Lager in eine Felswand, höchstens am Wegrand
             var terrain = GameWorld.Instance?.Terrain;
-            if (Core.GameplaySettings.NewWorldArt && terrain != null && (!terrain.IsOpen(pos, 190f) || terrain.RoadDistance(pos) < 130f)) return false;
+            if (terrain != null && (!terrain.IsOpen(pos, 190f) || terrain.RoadDistance(pos) < 130f)) return false;
 
             foreach (var m in _merchants)
                 if (IsInstanceValid(m) && m.GlobalPosition.DistanceTo(pos) < MerchantSpacing) return false;

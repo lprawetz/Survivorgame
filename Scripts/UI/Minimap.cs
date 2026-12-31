@@ -261,28 +261,12 @@ namespace SurvivorGame.UI
             _biomeColors = new byte[values.Length][];
             foreach (var biome in values)
             {
-                Color color = MapColor(biome);
+                Color color = BiomeCatalog.MapColors[biome];
                 _biomeColors[(int)biome] = new[]
                 {
                     (byte)(color.R * 255), (byte)(color.G * 255), (byte)(color.B * 255)
                 };
             }
-        }
-
-        private static Color MapColor(BiomeType biome)
-        {
-            switch (biome)
-            {
-                case BiomeType.HeroTomb:        return TombSite.ObeliskCyan;
-                case BiomeType.DragonGraveyard: return new Color("#D8D2C0");
-                case BiomeType.Island:          return new Color("#BFC27A");
-                case BiomeType.Shallows:        return new Color("#6FBFD2");
-                case BiomeType.Lava:            return new Color("#F0641E");
-                case BiomeType.CooledLava:      return new Color("#57474A");
-            }
-            var (group, tint) = BiomeCatalog.Visuals[biome];
-            Color baseColor = BiomeCatalog.FallbackColors.TryGetValue(group, out var c) ? c : Colors.Gray;
-            return tint == Colors.White ? baseColor : baseColor * tint;
         }
 
         // ─── Zeichnen ─────────────────────────────────────────────────────
@@ -299,7 +283,7 @@ namespace SurvivorGame.UI
             int   tpp     = _large ? LargeTilesPerPx : SmallTilesPerPx;
             float pxScale = display / Mathf.Max(1, _imageSize);
             Vector2 centerWorld = _map.TileToWorld(_centerTile);
-            float tileSize = _map.TileSet?.TileSize.X ?? 64;
+            float tileSize = _map.TileSizePx;
 
             Vector2 ToMap(Vector2 world) =>
                 ((world - centerWorld) / (tileSize * tpp) + new Vector2(_imageSize / 2f, _imageSize / 2f)) * pxScale

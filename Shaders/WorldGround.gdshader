@@ -276,7 +276,7 @@ void fragment()
 	if (tile.x < 0.0 || tile.y < 0.0 || tile.x >= biome_size || tile.y >= biome_size) discard;
 	vec4 b = texture(biome_tex, (tile + 0.5) / biome_size);
 	int id = int(round(b.r * 255.0)) - 1;
-	if (id < 0) discard;                                   // Chunk noch nicht geladen: alte Grafik
+	if (id < 0) discard;                                   // Chunk noch nicht geladen
 	vec4 soft = texture(biome_soft, (bp / tile_px - biome_origin) / biome_size);
 	float forest_w = texture(biome_soft, (p / tile_px - biome_origin) / biome_size).g; // weicher Waldanteil
 	float water_w = soft.b;                                // weicher Wasseranteil an der Grenze

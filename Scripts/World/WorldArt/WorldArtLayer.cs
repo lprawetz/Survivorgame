@@ -6,8 +6,7 @@ using SurvivorGame.Core;
 namespace SurvivorGame.WorldArt
 {
     /// <summary>
-    /// Neue Weltgrafik im Stil der Stilprobe für alle Biome (Option „Neue Weltgrafik“ in den
-    /// Einstellungen). Läuft über der alten Kachelwelt, die nur noch in nicht geladenen Chunks durchscheint.
+    /// Weltgrafik im Stil der Stilprobe für alle Biome.
     ///
     ///   1. Boden    – ein Rechteck über dem sichtbaren Bereich mit Shader (Shaders/WorldGround.gdshader).
     ///                 Die Biome der geladenen Chunks stehen in einer kleinen Textur um die Kamera
@@ -76,7 +75,7 @@ namespace SurvivorGame.WorldArt
         private Image        _flatLayer;
         private WaterMap     _water;    // Uferkante: Kollision, Stege
 
-        /// <summary>Ufer der aktuellen Welt (null ohne neue Weltgrafik: dann ist Wasser begehbar wie früher).</summary>
+        /// <summary>Ufer der aktuellen Welt (null außerhalb der Runde).</summary>
         public static WaterMap Water { get; private set; }
         private Node2D       _entities, _objRoot, _shadowRoot, _ground;
         private ShaderMaterial _groundMat, _shadowMat, _windTree, _windBush, _stillMat;
@@ -133,13 +132,6 @@ namespace SurvivorGame.WorldArt
         public const float MerchantClearing = 240f;   // Händlerlager (MerchantCamp.Bounds)
         private readonly List<Vector3> _clearings = new(); // x, y, Radius
 
-        /// <summary>Hängt die Probe an die Spielwelt, wenn sie in den Einstellungen aktiv ist.</summary>
-        public static void AttachIfEnabled(GameWorld world)
-        {
-            if (!GameplaySettings.NewWorldArt) return;
-            world.AddChild(new WorldArtLayer { Name = "WorldArt" });
-        }
-
         public override void _Ready()
         {
             _map      = GameWorld.Instance?.Map;
@@ -147,12 +139,12 @@ namespace SurvivorGame.WorldArt
             if (_map != null) { _terrain = GameWorld.Instance.Terrain; _water = new WaterMap(_map); Water = _water; }
             if (_map == null || _entities == null || !LoadDefinitions())
             {
-                GD.PushWarning("Neue Weltgrafik: Map oder Sprites fehlen – bleibe bei der alten Grafik.");
+                GD.PushError("Weltgrafik: Karte oder Sprites (Assets/World/Objects) fehlen – die Welt bleibt ohne Boden und Ufer.");
                 QueueFree();
                 return;
             }
 
-            // 1. Boden (über der Kachelkarte, z −10)
+            // 1. Boden (unterste Ebene)
             _groundMat = new ShaderMaterial { Shader = GD.Load<Shader>(GroundPath) };
             _ground = new Node2D { Name = "Ground", ZIndex = -9, ZAsRelative = false, Material = _groundMat, TextureFilter = TextureFilterEnum.Nearest };
             _ground.Draw += DrawGround;

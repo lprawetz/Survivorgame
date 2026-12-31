@@ -178,7 +178,7 @@ namespace SurvivorGame.Tombs
                     list.Add(p);
 
                     int kind = 1 + (int)(VillageArt.Hash((int)x, (int)y + 5, seed + 3) * 3f);
-                    if (World.PlaceArt.GetAlways($"Grave_{Mathf.Clamp(kind, 1, 3)}") is { } def) AddProp(def, p);
+                    if (World.PlaceArt.Get($"Grave_{Mathf.Clamp(kind, 1, 3)}") is { } def) AddProp(def, p);
                 }
             return list;
         }
@@ -204,13 +204,13 @@ namespace SurvivorGame.Tombs
             AddSolid(solid, new Vector2(-70f, HalfSize.Y), new Vector2(14f, 12f));               // Torpfosten
             AddSolid(solid, new Vector2(70f, HalfSize.Y), new Vector2(14f, 12f));
 
-            if (World.PlaceArt.GetAlways("Fence_H") is { } rail)
+            if (World.PlaceArt.Get("Fence_H") is { } rail)
                 for (float x = -HalfSize.X + 32f; x <= HalfSize.X - 32f; x += 64f)
                 {
                     AddProp(rail, new Vector2(x, -HalfSize.Y));
                     if (Mathf.Abs(x) > 90f) AddProp(rail, new Vector2(x, HalfSize.Y));    // Tor im Süden offen
                 }
-            if (World.PlaceArt.GetAlways("Fence_Post") is { } post)
+            if (World.PlaceArt.Get("Fence_Post") is { } post)
             {
                 for (float y = -HalfSize.Y; y <= HalfSize.Y; y += 40f)
                 {
@@ -232,7 +232,7 @@ namespace SurvivorGame.Tombs
                 Position = new Vector2(CryptFoot.X, (top + bottom) * 0.5f),
             });
 
-            if (World.PlaceArt.GetAlways("Crypt") is not { } def) return;
+            if (World.PlaceArt.Get("Crypt") is not { } def) return;
             _crypt = AddProp(def, CryptFoot);
 
             // Kinder der Krypta liegen darüber: Licht im Durchgang, dann die Tür, dann der leuchtende Spalt
@@ -240,7 +240,7 @@ namespace SurvivorGame.Tombs
             glow.Draw += () => DrawDoorLight(glow);
             _crypt.AddChild(glow);
 
-            if (World.PlaceArt.GetAlways("Crypt_Door") is { } door)
+            if (World.PlaceArt.Get("Crypt_Door") is { } door)
             {
                 Vector2 bottomLocal = new(0, VillageArt.SortLift - 19f);
                 _door = new Sprite2D

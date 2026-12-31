@@ -6,19 +6,15 @@ namespace SurvivorGame.World
 {
     /// <summary>
     /// Sprites der Orte (Schrein, Legendäre Schmiede, Türme, Heldengrab) aus Assets/World/Places
-    /// (Tools/WorldArt/Export-PlaceSprites.ps1). Nur mit der neuen Weltgrafik; ohne sie zeichnen die
-    /// Orte weiter ihre alten Formen. Leuchtende und bewegte Teile malen die Orte selbst darüber.
+    /// (Tools/WorldArt/Export-PlaceSprites.ps1). Leuchtende und bewegte Teile malen die Orte selbst darüber.
     /// </summary>
     public static class PlaceArt
     {
         private const string Dir = "res://Assets/World/Places/";
         private static Dictionary<string, VillageDef> _defs;
 
-        /// <summary>Sprite, wenn die neue Weltgrafik an ist und das Bild existiert, sonst null.</summary>
-        public static VillageDef Get(string name) => Core.GameplaySettings.NewWorldArt ? GetAlways(name) : null;
-
-        /// <summary>Sprite unabhängig von der Weltgrafik-Option (Dörfer nutzen ihre Grafik immer).</summary>
-        public static VillageDef GetAlways(string name)
+        /// <summary>Sprite eines Orts (null, wenn das Bild fehlt).</summary>
+        public static VillageDef Get(string name)
         {
             _defs ??= VillageArt.LoadSet(Dir, "places.json");
             return _defs.TryGetValue(name, out var d) ? d : null;

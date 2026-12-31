@@ -56,7 +56,6 @@ namespace SurvivorGame.UI.Menus
             _healthBarsButton   = GetNode<CheckButton>(Box + "CombatRow/EnemyHealthBars");
             _damageNumbersButton = GetNode<CheckButton>(Box + "CombatRow/DamageNumbers");
 
-            _newWorldButton = new CheckButton { Name = "NewWorldArt", Text = "Neue Weltgrafik (Probe: Wiese & Wald)", SizeFlagsHorizontal = SizeFlags.ExpandFill };
             _backButton         = GetNode<Button>("BackButton");
             _applyButton        = GetNode<Button>("ApplyButton");
 
@@ -144,12 +143,6 @@ namespace SurvivorGame.UI.Menus
             Move(_healthBarsButton, game);
             Move(_damageNumbersButton, game);
             combatRow.QueueFree();
-            game.AddChild(Sub("Welt"));
-            game.AddChild(_newWorldButton);
-            var hint = new Label { Text = "Gilt ab der nächsten Runde.", AutowrapMode = TextServer.AutowrapMode.WordSmart };
-            hint.AddThemeFontSizeOverride("font_size", 12);
-            hint.AddThemeColorOverride("font_color", new Color(MenuStyle.TextNormal, 0.55f));
-            game.AddChild(hint);
 
             var controls = Page("Steuerung");
             BuildControlsPage(controls);
@@ -381,7 +374,7 @@ namespace SurvivorGame.UI.Menus
         private void SetupCombat()
         {
             ResetCombat();
-            foreach (var b in new[] { _healthBarsButton, _damageNumbersButton, _newWorldButton })
+            foreach (var b in new[] { _healthBarsButton, _damageNumbersButton })
             {
                 b.Toggled      += _ => UpdateApplyButton();
                 b.MouseEntered += () => b.GrabFocus();
@@ -392,13 +385,11 @@ namespace SurvivorGame.UI.Menus
         {
             _healthBarsButton.SetPressedNoSignal(GameplaySettings.ShowEnemyHealthBars);
             _damageNumbersButton.SetPressedNoSignal(GameplaySettings.ShowDamageNumbers);
-            _newWorldButton.SetPressedNoSignal(GameplaySettings.NewWorldArt);
         }
 
         private bool CombatChanged() =>
             _healthBarsButton.ButtonPressed    != GameplaySettings.ShowEnemyHealthBars ||
-            _damageNumbersButton.ButtonPressed != GameplaySettings.ShowDamageNumbers ||
-            _newWorldButton.ButtonPressed      != GameplaySettings.NewWorldArt;
+            _damageNumbersButton.ButtonPressed != GameplaySettings.ShowDamageNumbers;
 
         // ───────────────────────── Audio ─────────────────────────
 
@@ -453,7 +444,6 @@ namespace SurvivorGame.UI.Menus
 
             GameplaySettings.ShowEnemyHealthBars = _healthBarsButton.ButtonPressed;
             GameplaySettings.ShowDamageNumbers   = _damageNumbersButton.ButtonPressed;
-            GameplaySettings.NewWorldArt         = _newWorldButton.ButtonPressed;
             GameplaySettings.Save();
 
             if (!DisplayChanged())

@@ -212,7 +212,7 @@ namespace SurvivorGame
                 if (_sprite != null && ResourceLoader.Exists(_data.SpritePath))
                     _sprite.Texture = GD.Load<Texture2D>(_data.SpritePath);
                 SetupAnimation();
-                FigureReadability.Apply(this, _sprite); // Umriss + gedämpfter Boden (neue Weltgrafik)
+                FigureReadability.Apply(this, _sprite); // Umriss + gedämpfter Boden
                 Name = $"P{PlayerIndex + 1}_{_data.GetVariantName(VariantIndex)}";
             }
             else

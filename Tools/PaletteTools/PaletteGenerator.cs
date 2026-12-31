@@ -166,33 +166,6 @@ public static class PaletteGenerator
         }
     }
 
-    // Bild auf die Palette umrechnen (nächste Farbe in OKLab)
-    static Bitmap Quantize(Bitmap src, List<Color> pal)
-    {
-        List<double[]> labs = new List<double[]>();
-        foreach (Color c in pal) labs.Add(ToLab(c));
-        Dictionary<int, Color> cache = new Dictionary<int, Color>();
-        Bitmap r = new Bitmap(src.Width, src.Height);
-        for (int y = 0; y < src.Height; y++)
-            for (int x = 0; x < src.Width; x++)
-            {
-                Color c = src.GetPixel(x, y);
-                int key = c.ToArgb();
-                Color best;
-                if (!cache.TryGetValue(key, out best))
-                {
-                    double[] l = ToLab(c); double bd = 1e9; best = pal[0];
-                    for (int i = 0; i < labs.Count; i++)
-                    {
-                        double d = (l[0] - labs[i][0]) * (l[0] - labs[i][0]) + (l[1] - labs[i][1]) * (l[1] - labs[i][1]) + (l[2] - labs[i][2]) * (l[2] - labs[i][2]);
-                        if (d < bd) { bd = d; best = pal[i]; }
-                    }
-                    cache[key] = best;
-                }
-                r.SetPixel(x, y, best);
-            }
-        return r;
-    }
     // ---------- Testszene ----------
     static Bitmap _b;
     static void P(int x, int y, Color c) { if (x >= 0 && y >= 0 && x < _b.Width && y < _b.Height) _b.SetPixel(x, y, c); }
@@ -333,7 +306,7 @@ public static class PaletteGenerator
         return r;
     }
 
-    public static string Run(string outDir, string previewPath, double sat, string title, string tileDir)
+    public static string Run(string outDir, string previewPath, double sat, string title)
     {
         Ramps.Clear();
         Build(sat);
@@ -380,7 +353,7 @@ public static class PaletteGenerator
         Scene(scene);
         Bitmap gray = Map(scene, Gray), deut = Map(scene, Deut);
         int S = 2, W = 320 * S, Hh = 180 * S;
-        using (Bitmap img = new Bitmap(W * 2 + 30, Hh * 2 + 30 + 60 + 230))
+        using (Bitmap img = new Bitmap(W * 2 + 30, Hh * 2 + 30 + 60))
         using (Graphics gfx = Graphics.FromImage(img))
         using (Font font = new Font("Segoe UI", 11, FontStyle.Bold))
         using (Font small = new Font("Consolas", 8))
@@ -411,18 +384,6 @@ public static class PaletteGenerator
                 row++;
             }
             gfx.DrawString(title, font, txt, W + 200, Hh + 36);
-            string[] tn = { "Grass1", "Forest1" };
-            int tx = 10, ty = Hh * 2 + 100;
-            gfx.DrawString("Tiles: Original  →  auf Palette umgerechnet", font, txt, 10, ty - 26);
-            foreach (string t in tn)
-            {
-                using (Bitmap orig = new Bitmap(Path.Combine(tileDir, t + ".png")))
-                using (Bitmap q = Quantize(orig, all))
-                {
-                    gfx.DrawImage(orig, new Rectangle(tx, ty, 190, 190)); tx += 200;
-                    gfx.DrawImage(q, new Rectangle(tx, ty, 190, 190)); tx += 240;
-                }
-            }
             img.Save(previewPath, ImageFormat.Png);
         }
         return log.ToString();

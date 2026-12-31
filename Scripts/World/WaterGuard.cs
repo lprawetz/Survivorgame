@@ -10,7 +10,6 @@ namespace SurvivorGame
     /// freie Ufer. Gegner, für die sich keins findet, verschwinden (ohne Beute).
     ///
     /// Spieler ohne Uferkante (gerade an Deck einer Fähre, siehe Ferry) und fliegende Gegner (EnemyBase.Flying) bleiben unberührt.
-    /// Hängt an der neuen Weltgrafik, denn nur mit ihr sperrt das Wasser.
     /// </summary>
     public partial class WaterGuard : Node
     {

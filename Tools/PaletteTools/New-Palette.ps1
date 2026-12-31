@@ -23,4 +23,4 @@ New-Item -ItemType Directory -Force $out | Out-Null
 if (-not ("PaletteGenerator" -as [type])) {
     Add-Type -TypeDefinition (Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot "PaletteGenerator.cs")) -ReferencedAssemblies System.Drawing
 }
-[PaletteGenerator]::Run($out, (Join-Path $out "Survivorgame_Palette_Preview.png"), $Saturation, $Title, (Join-Path $root "Assets/World/Tiles"))
+[PaletteGenerator]::Run($out, (Join-Path $out "Survivorgame_Palette_Preview.png"), $Saturation, $Title)
