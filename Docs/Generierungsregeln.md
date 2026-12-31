@@ -4,7 +4,11 @@ Regeln, nach denen Welten pro Seed erzeugt werden. Vorbild ist die Natur: Wer di
 das Gelände „lesen“ können (Wasser fließt bergab, oben wird es kahl, hinter dem Gebirge trocken).
 Zufall entscheidet nur innerhalb dieser Regeln.
 
-Status: **umgesetzt** (in der Gebirgsprobe `Scripts/World/Mountains/MountainProbe.cs`) · *geplant*
+Status: **umgesetzt** (in der Gebirgsprobe `Scripts/World/Mountains/MountainProbe.cs`) · **Hauptspiel** (dort umgesetzt,
+Technik in [Gelaende.md](Gelaende.md)) · **Kartenprobe** (neue Weltgenerierung, noch nicht im Spiel: `Scenes/Probe/MapProbe.tscn`,
+`Scripts/World/Generation/`) · *geplant*
+
+**Pflege:** Jeder neue Entschluss zu Gelände oder Biomen wird hier gleich mit eingetragen, auch wenn er erst geplant ist.
 
 ## Reihenfolge der Erzeugung
 
@@ -15,6 +19,33 @@ Jede Stufe darf nur auf die vorherigen reagieren:
 Wege kommen nach dem Wasser: Die Wegsuche weicht Seen aus und kreuzt Bäche nur, wo es sich lohnt. Am Ende muss jeder Ort
 zu Fuß erreichbar und jeder Weg ablaufbar sein, sonst wird der Seed verworfen.
 
+*Geplant für die Hauptwelt* (Wasser wird berechnet, siehe 3a; Biome folgen daraus, siehe 4a):
+
+**Höhe → Niederschlag → Wasser → Biome → Orte → Wege mit Furten und Brücken → Bewuchs**
+
+### Endlose Welt aus Flussgebieten
+
+Entschluss vom 30.12.2026.
+
+| Regel | Status |
+|---|---|
+| Die Welt ist **endlos** und besteht aus unregelmäßig geformten **Flussgebieten**, im Mittel etwa 1.000 Kacheln breit. | **Kartenprobe** |
+| Grenzen zwischen Flussgebieten sind **Wasserscheiden**: Bergkämme oder sanfte Schwellen. Kein Wasser überquert sie. | **Kartenprobe** |
+| Jedes Flussgebiet hat ein **eigenes Ziel fürs Wasser** (großer See oder Meer) und lässt sich allein aus dem Seed berechnen, egal in welcher Reihenfolge. | **Kartenprobe** |
+| Berechnet wird **im Hintergrund und mit Vorlauf**. Weit entfernte Gebiete werden gelöscht und bei der Rückkehr exakt gleich neu berechnet. | **Kartenprobe** (Vorlauf noch *geplant*) |
+| Bestehende Welten behalten ihr Gelände, das neue gilt nur für neu erzeugte. | *geplant* |
+
+### Ruhe in der Landschaft
+
+| Regel | Status |
+|---|---|
+| **Groß vor klein:** Wenige große Formen, mehrere Bildschirme breit, geben die Landschaft vor. Kleine verändern sie nur leicht. | **Kartenprobe** |
+| **Unten ruhig, oben rau:** Je höher das Gelände, desto stärker das Auf und Ab. | **Kartenprobe** |
+| **Viel Tiefland, wenig Gipfel.** | **Kartenprobe** |
+| **Klima ändert sich langsam:** Feuchtigkeit und Temperatur wechseln nur über weite Strecken. | **Kartenprobe** |
+| **Eine Senke, ein Charakter:** Jede Senke wird als Ganzes See, Sumpf oder üppiger Bewuchs. | **Kartenprobe** |
+| **Keine Schnipsel:** Zu kleine Biomflecken gehen im Nachbarn auf. | **Kartenprobe** |
+
 ---
 
 ## 1. Berge und Fels
@@ -24,6 +55,53 @@ zu Fuß erreichbar und jeder Weg ablaufbar sein, sonst wird der Seed verworfen.
 | Berge steigen sanft an und sind größtenteils begehbar. Der Kamm hat Gipfel und Sättel. | **umgesetzt** |
 | Schroffer Fels ist die Ausnahme: vereinzelte Felsstufen und wenige hohe Massive (zusammen rund 5 % der Fläche). | **umgesetzt** |
 | **Legendäre Schmieden** liegen nur an hohen Felsmassiven, in einem nach Süden offenen Kessel. | **umgesetzt** (Hauptspiel: in neuen Welten, siehe [Gelaende.md](Gelaende.md)) |
+
+### Große Gebirgszüge
+
+Entschluss vom 30.12.2026.
+
+| Regel | Status |
+|---|---|
+| In großen Abständen gibt es **große Gebirgszüge** mit **Hochebenen** auf etwa 400 Höhe und Gipfeln bis etwa 900. Nie direkt am Start. | **Kartenprobe** |
+| Dazwischen liegen nur kleinere, niedrigere Gebirge ohne Eis und Vulkane. | **Kartenprobe** |
+| **Eis- und Vulkangebiete gibt es nur in großen Gebirgszügen**, und nur weiter draußen in der Welt. | **Kartenprobe** |
+| Jeder Gebirgszug ist als Ganzes entweder vereist oder vulkanisch, nie beides. Der Rest ist normales Gebirge mit Hochweiden. | **Kartenprobe** |
+| Kaltes Tiefland ist Kältesteppe, nicht Eiswüste. | **Kartenprobe** |
+| **Legendäre Schmieden** entstehen in der neuen Welt nur in großen Gebirgszügen. | *geplant* |
+
+### Lava
+
+| Regel | Status |
+|---|---|
+| Lava läuft aus den Gipfeln der Vulkane **auf denselben Wegen bergab wie Wasser**, je Gipfel mehrere Ströme. | **Kartenprobe** |
+| Sie **kühlt unterwegs ab**: erst glühend, dann erstarrt. Danach endet der Strom, er kommt also nur eine begrenzte Strecke weit. Im Flachen kühlt sie schneller ab als am Steilhang. | **Kartenprobe** |
+| Am Wasser erstarrt sie sofort. In einer Mulde bleibt ein kleiner Lavasee. | **Kartenprobe** |
+| Der Boden daneben ist verbrannt (Vernarbte Hänge). | **Kartenprobe** |
+| **Glühende Lava ist nicht passierbar**, erstarrte ist normal begehbar. | *geplant* |
+| Weg trifft großen Lavastrom: **behelfsmäßige Steinbrücke**, sichtbar einfacher als die ausgebauten Brücken über Flüsse. | *geplant* |
+| Weg trifft kleinen Lavalauf: **Trittsteine**. Wie eine Furt, aber die Charaktere treten sichtbar auf die Felsen, nie in die Lava. | *geplant* |
+
+### Hügel und Dünen
+
+| Regel | Status |
+|---|---|
+| **Wiese und Wald** haben sanfte, breite Hügel (bis etwa 75 hoch). | **Hauptspiel** |
+| Die **Wüste** hat Dünen (bis etwa 55 hoch): flache Seite nach Westen, steilere nach Osten. | **Hauptspiel** |
+| Hügel und Dünen sind überall begehbar und bilden nie Wände. Man erkennt sie nur an Licht und Schatten. | **Hauptspiel** |
+| **Flach bleiben** Sümpfe, Ufer, Dörfer und andere feste Orte. Zum Rand hin laufen die Hügel aus. | **Hauptspiel** |
+| Am Fuß der Berge gehen Hügel in den Berghang über, sie liegen nie obendrauf. | **Hauptspiel** |
+| Neue Geländeformen verschieben in bestehenden Welten keine Wege und Orte. | **Hauptspiel** |
+
+### Lesbarkeit und Tiefe
+
+| Regel | Status |
+|---|---|
+| **Was sperrt, sieht auch so aus:** dunkle Felswand mit Schichten, dunkle Linie und Schatten am Fuß, möglichst mit hellem Grat. Das gilt für alle Himmelsrichtungen. | **Hauptspiel** |
+| Was nicht sperrt (z. B. Risse im Boden), darf nicht wie eine Kante aussehen. | **Hauptspiel** |
+| Das Licht kommt immer von links oben. Felsen werfen lange Schatten, Mulden sind dunkler. | **Hauptspiel** |
+| Die Kamera zoomt ab Höhe 150 sanft heraus, ab 420 auf 75 %. | **Hauptspiel** |
+| **Nebel** gibt es nur hoch oben: ab Höhe 250, voll ab 400. Kleine Erhebungen lösen nie Nebel aus. | **Hauptspiel** |
+| Im Nebel liegt nur, was deutlich tiefer ist als die Gruppe. Gegner, Geschosse und Beute bleiben immer klar. | **Hauptspiel** |
 
 ## 2. Wege
 
@@ -45,9 +123,26 @@ zu Fuß erreichbar und jeder Weg ablaufbar sein, sonst wird der Seed verworfen.
 | Bäche münden in einen Fluss, See oder ins Meer. | *geplant* (Probe: bis zum Rand der Welt) |
 | Sumpf gibt es nur in flachen, tiefen und nassen Lagen (Mündungen, Seeufer, Senken), nie am Hang. | *geplant* |
 
+### 3a. Wasserfluss wird berechnet
+
+Entschluss vom 30.12.2026: Niederschlag fällt auf das Gelände und läuft rechnerisch bergab. Daraus ergeben sich alle Gewässer.
+
+| Regel | Status |
+|---|---|
+| Je Gegend gibt es einen festen **Niederschlag**. Er richtet sich nach dem Klima, nicht nach dem fertigen Biom, weil das Biom selbst vom Wasser abhängt. | **Kartenprobe** |
+| Für jedes Gewässer steht fest, **wohin es fließt**. | **Kartenprobe** |
+| Die **Wassermenge** entscheidet: wenig = Sumpf oder üppiger Bewuchs, mehr = Wasserlauf, mehrere Wasserläufe zusammen = Fluss. | **Kartenprobe** |
+| Ein See steht nie höher als das Gelände, aus dem sein Wasser kommt. Tiefe Bergsenken laufen nicht bis zum Rand voll, dort liegt ein kleiner See im Talgrund. | **Kartenprobe** |
+| Wasser gräbt Täler. Ein Lauf steigt flussabwärts nie an. | **Kartenprobe** |
+| In der **Wüste** fällt fast kein Niederschlag. Dort entspringen keine Flüsse, sie fließen nur aus feuchteren Gegenden hindurch. An ihren Ufern liegt ein schmaler **Grünstreifen**, der über Halbwüste nach und nach in Wüste übergeht. | **Kartenprobe** |
+| **Oasen** können in tiefen Wüstensenken entstehen: ein kleiner Teich mit Grün darum. Sie sind selten und kein Muss. | **Kartenprobe** |
+| **Über der Bewuchsgrenze** (250) gibt es nur Wasserläufe, keinen Sumpf und keinen üppigen Bewuchs. | **Kartenprobe** |
+| Weg trifft Wasserlauf: **Furt**. Weg trifft Fluss: **Brücke**. | *geplant* |
+
 ## 4. Höhenstufen
 
-Von unten nach oben, nie in anderer Reihenfolge:
+Von unten nach oben, nie in anderer Reihenfolge. Die Werte der Tabelle gelten für die Probe; im Hauptspiel sind die Berge
+niedriger: Wald bis 150, Sträucher bis 250, darüber Geröll und Fels, Schnee ab etwa 455.
 
 | Höhe (Grundwert) | Zone | Boden | Bewuchs mit Kollision |
 |---|---|---|---|
@@ -64,6 +159,18 @@ Von unten nach oben, nie in anderer Reihenfolge:
 | Boden (Shader) und Bewuchs (C#) lesen dieselben Werte. | **umgesetzt** (Kanal A der Höhentextur) |
 | Gletscher und Eisseen gibt es nur in den Hochlagen. | *geplant* |
 
+### 4a. Biome folgen der Höhe
+
+Entschluss vom 30.12.2026, ersetzt die feste Zuordnung „Biom bestimmt Höhe“. Die Welt entsteht zuerst als durchgehendes
+Höhenbild, danach bekommt jede Stelle das Biom, das zu Höhe, Lage und Nachbarn passt.
+
+| Regel | Status |
+|---|---|
+| Höhen gelten wie **über Normalnull**: 0 ist der Meeresspiegel. | **Kartenprobe** |
+| Gelände hat keine feste Höhe, sondern verläuft in einem **Höhenbereich**: Ufer und Sumpf 0–20, Wüste 0–120, Wiese und Wald 0–150, Gebirge 150–800, einzelne Gipfel bis etwa 900. | **Kartenprobe** |
+| **Ufer und Küstensumpf** liegen knapp über 0 und sind fast eben. Eine Erhebung im Sumpf wird zu Wiese. | **Kartenprobe** |
+| In **Senken** sammelt sich Wasser. Dort entsteht Sumpf oder üppiger Bewuchs (Wald, Wiese mit vielen Sträuchern). | **Kartenprobe** |
+
 ---
 
 ## Geplante Regeln (Hauptwelt, `MapGenerator.cs`)
@@ -76,6 +183,7 @@ Von unten nach oben, nie in anderer Reihenfolge:
 ### 6. Übergänge zwischen Biomen
 - **Nachbarschaft:** Zwei Biome dürfen nur angrenzen, wenn sie klimatisch nah beieinander liegen. Sonst muss das passende Übergangsbiom dazwischen (`SemiDesert`, `Highland`, `WetMeadow`, `ColdSteppe` …). Die Übergänge werden damit zur Pflicht.
 - **Verbote:** Wüste direkt an Eis; Sumpf direkt an Wüste; Vulkan direkt an Sumpf ohne Ascheebene.
+- **Inseln** richten sich nach ihrer Umgebung: Im Eisgebiet und direkt daneben gibt es keine grünen Inseln mit Palmen, auch nicht in gefrorenem Wasser. *(noch offen, siehe [TODO.md](TODO.md))*
 - **Breite:** In flachem Gelände sind Übergänge breit, am steilen Hang schmal.
 - **Vulkan:** Asche liegt in Windrichtung (Ascheebene), Lavafelder liegen in Gefällerichtung (Vernarbte Hänge).
 
@@ -84,8 +192,8 @@ Von unten nach oben, nie in anderer Reihenfolge:
 - **Schwemmkegel**, wo ein Tal oder Pass in die Ebene mündet: Kies, flache Bäche.
 
 ### 8. Orte
-- **Dörfer:** Sie stehen auf flachem Boden, nahe am Wasser, aber nicht im Sumpf. Bevorzugt liegen sie an Kreuzungen, Furten oder Pass-Ausgängen.
-- **Sonderorte** haben Lageregeln: Schmieden liegen an hohen Felsmassiven, Gräber am Wasser (schon so umgesetzt).
+- **Dörfer:** Zwischen zwei Dörfern liegen mindestens **80 Kacheln**, auch bei Fährdörfern (Entschluss vom 30.12.2026, *geplant*). Sie stehen auf flachem Boden, nahe am Wasser, aber nicht im Sumpf. Bevorzugt liegen sie an Kreuzungen, Furten oder Pass-Ausgängen.
+- **Sonderorte** haben Lageregeln: Schmieden liegen an hohen Felsmassiven (in der neuen Welt nur in großen Gebirgszügen), Gräber am Wasser (schon so umgesetzt).
 
 ---
 
@@ -97,3 +205,11 @@ Godot_console.exe --headless --path . Scenes/Probe/MountainProbe.tscn -- --check
 
 Plant die Seeds ohne Bilder, läuft jeden Weg ab und meldet Länge, höchsten Punkt, Steigung und Reisezeit je Weg.
 Einzelheiten: [Gebirge_Technik.md](Gebirge_Technik.md).
+
+```
+Godot_console.exe --headless --path . Scenes/Probe/MapProbe.tscn -- --check=7,21,99
+Godot_console.exe --headless --path . Scenes/Probe/MapProbe.tscn -- --maps=Ordner --seeds=7,21
+```
+
+Prüft die neue Weltgenerierung (gleiches Ergebnis bei Neuberechnung, Wasser nie bergauf, jeder Lauf erreicht das Meer, saubere
+Gebietsgrenzen, verbotene Nachbarn) und misst Rechenzeit und Speicher. Der zweite Befehl speichert Karten als Bilder.

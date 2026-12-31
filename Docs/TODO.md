@@ -6,16 +6,59 @@ Nur offene Entwicklungspunkte. Keine Test Todos. Erledigtes wird gelöscht – w
 
 Hier einfach formlos reinschreiben, was auffällt – ohne Sortierung, gern in Stichworten.
 Claude sortiert die Punkte bei der nächsten Arbeit in die Abschnitte unten ein (und fragt bei Unklarem nach).
+- Ich habe eine Quest im Wirtshaus angenommen, den Gegner auf der Karte gefunden und dann das Spiel gespeichert und verlassen. Beim neu ins Spiel gehen, war der Gegner nicht mehr vorhanden. Er und die Quest sollten persistent sein.
+- Bei Morvaine soll die Leiste, die die Anzahl der Seelen anzeigt etwas dicker sein, sodass man sowohl die maximale und die aktuelle Anzahl auch als Zahl sichtbar sind.
+- Das update Fläche soll auch Projektile größer machen.
+- Wege sollen auf der Karte und Minimap sichtbar sein.
 
-## Großprojekt: Levelup und Upgrades neu
+## Bugs
 
-Code: `Scripts/Combat/ExperienceSystem.cs`, `Scripts/UI/LevelUpUI.cs`, `Scripts/Characters/CharacterData.cs`
+- [ ] **Fliegende Gegner: Protokoll wieder entfernen**, wenn beim Spielen keine mehr auftauchen
+      (`Scripts/Combat/EnemyMotionLog.cs`, Aufruf in `GameWorld._Ready`, `EnemyBase.DescribePush`; schreibt nach
+      `user://enemy_motion.log`). Behobene Ursache: genau aufeinander stehende Gegner (`EnemyBase.SeparateFromTwin`)
+- [ ] **Einzelner Ruckler von etwa 0,4 s** beim Erkunden, meist einmal je Lauf. Nur mit Grafik, nicht mit `--headless`; Gelände und
+      Bewuchs sind es nicht. Nachstellen: `--terrain-check --seed=7 --ride` (`Docs/Gelaende.md`), meist nahe (10100, 8000)
+- [ ] **Palmeninsel im Eis**: Im Eisbiom nahe am Wasser gab es einen kleinen grünen Fleck mit Palme. Grüne Inseln darf es
+      im Eisgebiet und in dessen direkter Umgebung nicht geben. Wahrscheinliche Ursache: `MapGenerator.NaturalBiome` macht auch aus
+      gefrorenem Wasser das Biom `Island` (Palmen, Büsche), und Inseln sind von den Übergangsregeln ausgenommen
+      (`IsExemptFromMinSize`). Grabinseln (`TryForcedBiome`) mitprüfen. Die Regel steht schon in
+      `Docs/Generierungsregeln.md` (Abschnitt 6), dort danach den Status anpassen
+- [ ] **Verwerten beim Schmied: Liste rutscht weg**: Bei vielen Gegenständen wandert die Scrollleiste mit jedem Verwerten
+      weiter nach unten, bis der nächste Gegenstand oben aus dem Bild ist. Der markierte Eintrag muss sichtbar bleiben
+      (Code: `Scripts/UI/VillageUI.cs`, `Refresh`/`RestoreScroll`)
+- [ ] **Neu würfeln beim Levelup**: Die Markierung soll auf „Neu würfeln“ bleiben, statt auf die erste Karte zu springen
+      (Code: `Scripts/UI/LevelUpUI.cs`, Ende von `OnOptionsReady`)
 
-- [ ] **Upgrades statt Attribute wählen**: Beim Levelup werden nicht mehr Attribute gewählt, sondern direkt Upgrades
-      (Fläche, Projektile, Schaden, Abklingzeit, Geschwindigkeit). Attribute steigen stattdessen fest mit jedem Levelup,
-      je Charakter unterschiedlich gewichtet. **Offen**: Verhältnis zu den Fähigkeits-Upgrades im selben Menü, Wertebereiche
-- [ ] **Seltenheitsgrade für Upgrades**: normal, magisch, selten, heilig – je höher, desto stärker die Wertesteigerung.
-      **Offen**: Wahrscheinlichkeiten (Glück? Spielzeit?), Farben passend zu den Item-Seltenheiten
+## Ausrüstung und Dorf-Menüs
+
+Code: `Scripts/Equipment/` · `Scripts/UI/VillageUI.cs` · `Scripts/World/Village/VillageServices.cs`
+
+- [ ] **Set-Gegenstände so gut wie seltene**: Anzahl und Höhe der Attribute angleichen. Heute haben Set-Teile feste 1–2
+      Attribute mit 3–4 Wertpunkten (`ItemCatalog.AddSet`), seltene 3 Attribute mit 7, Brust 8 (`ItemGenerator.Budget`)
+- [ ] **Gesammelt verwerten**: Beim Schmied alle Gegenstände bis zu einem gewählten Seltenheitsgrad auf einmal verwerten.
+      Set-Teile und Uniques sind immer ausgenommen, vorher kommt eine Rückfrage
+- [ ] **Glücksspieler**: Gewonnene Gegenstände mit Icon und in der Farbe ihrer Seltenheit anzeigen (`BuildGamble`,
+      heute nur Text in der Statuszeile)
+- [ ] **Attributtexte aktualisieren**: Sie beruhen noch auf alten Versionen (Code: `AttributeExtensions.Effect` in
+      `Scripts/Characters/CharacterData.cs`, `InventoryPanel.ShowAttributeInfo`). Bekannt: Das Inventar rechnet
+      Levelup-Upgrades in die Werte ein, erklärt sie aber nur mit Punkten (z. B. Geschosse „höchstens +2“).
+      **Offen**: welche Texte sind noch aufgefallen?
+
+## Teleport zwischen Dörfern
+
+Code: `Scripts/World/Village/VillageManager.cs` · Karte: `Scripts/UI/WorldMapScreen.cs`, `Scripts/UI/Menus/SpawnSelect.cs`
+
+- [ ] **Mindestabstand von 80 Kacheln zwischen Dörfern**, auch bei Fährdörfern: Heute ergibt er sich nur aus dem Raster (90 Kacheln je Zelle, mindestens
+      36 Kacheln Abstand). Fährdörfer liegen außerhalb des Rasters und können näher an anderen stehen.
+      Mit der neuen Weltgenerierung umsetzen, damit in bestehenden Welten keine Dörfer verschwinden
+- [ ] **Wegpunkt in jedem Dorf**: antik wirkende Steinplatte mit Verzierungen und Runen. Die Runen leuchten erst, wenn alle
+      Spieler:innen auf der Platte stehen
+- [ ] **Teleport**: Leuchten die Runen, öffnet die Aktionstaste die Karte wie bei der Auswahl des Spawnpunkts. Zur Wahl stehen
+      die Wegpunkte der anderen entdeckten Dörfer
+- [ ] **Animation**: Nach der Wahl schließt sich die Karte. Die Charaktere steigen ein wenig in die Luft, leuchten in ihrer Farbe
+      und verpuffen in einem farblich passenden Lichtblitz. Das Bild wird dabei hell, als würde man geblendet. Am Ziel
+      normalisiert sich die Sicht, die Charaktere stehen auf der Zielplatte
+- [ ] **Laden während der Animation**: Der Zielbereich lädt ab der Wahl im Hintergrund. Das Bild bleibt hell, bis er fertig ist
 
 ## Großprojekt: Mehr zu tun in der Welt
 
@@ -48,6 +91,9 @@ nächste Grab mit totem Helden im Umkreis von 170 Kacheln.
 Ablauf: Fähre zur Insel → Friedhof mit Krypta, vier Bannstelen (40 Lebensenergien je Kreis) → Tür fällt → Kryptalord →
 Krypta öffnen.
 
+- [ ] **Randleuchten nach dem Betreten aus**: Sobald man einen Friedhof betritt, verschwindet das Leuchten und kommt für
+      diesen Friedhof nicht wieder, auch wenn man ihn verlässt, ohne den Helden zu befreien (auch nach dem Laden)
+      (Code: `TombManager.NearestHeroTomb`, `TombGlowHint`)
 - [ ] Grabfortschritt geht verloren, wenn die Gruppe weit weggeht (Stelen/Ladung nicht gespeichert) – speichern!
 - [ ] Sounds für Bannkreis-Explosion, umfallende Kryptatür und Kryptalord-Ansturm (nutzen vorerst vorhandene)
 - [ ] Grabarten variieren (andere Prüfungen als die Bannstelen) – **erst gemeinsam diskutieren**
@@ -92,6 +138,7 @@ Neue Weltgrafik (Option „Neue Weltgrafik (Probe)“): Boden-Shader aus der Bio
 
 - [ ] **Geländeprobe entfernen?** `Scenes/Probe/MountainProbe.tscn` samt `Scripts/World/Mountains/` und `Shaders/Mountain*`:
       Das Gelände ist im Hauptspiel (`Docs/Gelaende.md`). **Offen**: Probe behalten oder löschen
+- [ ] **Nebel auf Gebäuden**: Dörfer, Türme und andere Orte bleiben im Nebel klar (nur Boden und Bewuchs verblassen)
 - [ ] Danach: alte Kachelgrafik entfernen, neue Welt als Standard
 
 ## Gegner-Synergien
