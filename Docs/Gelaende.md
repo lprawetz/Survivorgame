@@ -100,6 +100,54 @@ Zahlen undefiniert).
 **Beim Ändern gemeinsam anpassen:** Höhenstufen (`TreeLine`, `ShrubLine`), Wandgrenzen (`Steep` ↔ `wallKind`) und
 `RoadFree` stehen in C# und im Shader.
 
+## Höhenwirkung: Was die Geländeprobe besser konnte
+
+Stand 31.12.2026. Die gelöschte Geländeprobe vermittelte Höhe deutlich stärker als das Hauptspiel. Dieser Abschnitt hält
+fest, woran das lag. Er beruht auf einem Vergleich des Codes, nicht auf Bildern aus beiden Versionen.
+
+**Probe wiederherstellen:**
+- `git checkout probe/gebirge-begehbar`: letzter Stand mit begehbaren Bergen und Dorfwegen (`f6ebfdb`).
+- `git checkout probe/gebirge-massiv`: frühere Version mit Massiven und eingeschnittenen Pässen (`3b92f9c`).
+- Gestartet wird die Szene `Scenes/Probe/MountainProbe.tscn`. Technik und Entscheidungen stehen in [Gebirge_Technik.md](Gebirge_Technik.md).
+
+Die Unterschiede, nach vermuteter Wirkung geordnet:
+
+1. **Projektion (Hauptgrund).**
+   - **Probe:** Die Höhenkarte liegt am Boden. Der Shader zeichnet jeden Punkt um seine Höhe nach oben versetzt (Raymarch, `s = p + h·(0, −1)`).
+     - Hänge, die nach Süden zur Kamera zeigen, werden im Bild gestreckt und hell.
+     - Hänge, die nach Norden abfallen, werden zu schmalen, dunklen Streifen gestaucht.
+     - Ein Berg wirkt so wie ein Körper, der aufragt.
+   - **Hauptspiel:** Die Höhe steht direkt im Bildpunkt. Vorder- und Rückseite eines Bergs sind im Bild gleich breit, Höhe erkennt man nur an Licht und Schatten. Das wirkt wie eine schattierte Reliefkarte. Echte Bildhöhe haben nur die Felswände, durch den Durchlauf von Nord nach Süd mit `Fall`.
+   - **Möglicher Weg:** Die Projektion beim Bau eines Chunks auf der CPU nachholen.
+     - Pro Spalte die Grundhöhe von Nord nach Süd ablaufen und die Bildzeilen gestreckt oder gestaucht schreiben: `s.y = p.y − h(p)`; wo `s.y` zurückläuft, ist der Boden verdeckt.
+     - Figuren, Geschosse und Beute bleiben auf der flachen Ebene, für sie ändert sich nichts.
+     - Der vorhandene Durchlauf von Nord nach Süd ist schon der Sonderfall für Wände.
+     - Ein größerer Vorlauf nach Norden (`North`) ist nötig, weil hohe Punkte weiter ins Bild ragen.
+     - Wege und Orte sollten an der Grundform hängen bleiben, damit bestehende Welten stimmen.
+2. **Höhenmaßstab und Form.**
+   - **Probe:** Gipfel bis etwa 1100 px, Bereiche auf 200–600 px, dazu ein Rauschen mit Gratlinien (`FastNoiseLite`, Ridged-Fractal, 4–5 Oktaven) für scharfe Grate und Rinnen.
+   - **Hauptspiel:** Gipfel um 480 px, die Grundform ist weich gemittelt. Das ergibt breite, runde Kuppen mit flachen Hängen und wenig Kontrast im Licht.
+3. **Felsbänder als Höhenlinien.**
+   - **Probe:** Auf jeder Felsfläche alle 46 px Welthöhe ein dunkles Band (`fract(t / 46)`, leicht verbogen). Man kann die Höhe ablesen.
+   - **Hauptspiel:** Bänder gibt es nur in Wänden.
+4. **Dunst nach Entfernung, immer.**
+   - **Probe:** Ab etwa 1100 px Abstand verblasst das Gelände (voll bei 3400 px). Was tiefer liegt als die Figur, verblasst schon ab 20 px Höhenunterschied (`mt_fog`). Auch vom Tal aus wirken Berge dadurch fern und groß.
+   - **Hauptspiel:** Nebel erst, wenn die Gruppe höher als 250 steht.
+5. **Verdeckung hinter Graten.**
+   - **Probe:** Bäume, Gegner und Orte hinter einem Kamm verschwinden. Die eigene Figur erscheint als Silhouette, dazu der Sichtbereich mit Schnitt auf Figurenhöhe.
+   - **Hauptspiel:** Verdeckt wird nur durch Wände. Das folgt aus Punkt 1.
+6. **Kleineres:**
+   - Nordhänge kälter: Baum- und Schneegrenze lagen dort bis zu 140 bzw. 210 px tiefer (Massiv-Version).
+   - Oben kühle Felsfarben (Kühlgrau).
+   - Aussichtspunkte, an denen die Kamera einen tief liegenden, erreichbaren Ort ins Bild nimmt.
+
+Schlagschatten, Mulden-Abdunkelung, Wolkenschatten und Zoom nach Höhe hat das Hauptspiel ebenfalls.
+
+**Empfohlene Reihenfolge:**
+1. Punkt 1 an einer festen Stelle mit Vorher-Nachher-Bild erproben.
+2. Reicht das nicht, Punkt 4 (wenig Aufwand) und Punkt 3 dazunehmen.
+3. Ändert sich die Lage von Gelände oder Orten, braucht es eine neue Generation (siehe oben).
+
 ## Prüfen
 
 Der Start einer Runde löscht einen offenen Spielstand. Deshalb **immer** mit umgebogenem Benutzerordner (PowerShell):
