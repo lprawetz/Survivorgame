@@ -9,7 +9,7 @@ namespace SurvivorGame.Terrain
     public sealed class TerrainChunk
     {
         public Vector2I Chunk;
-        public bool  Empty;       // weder Berg noch Weg: überall flach und frei
+        public bool  Empty;       // weder Berg noch Hügel noch Weg: überall flach und frei
         public bool  HasWalls;
         public float[] Height;    // sichtbare Höhe je Texel (Side × Side, mit 1 Texel Rand)
         public float[] Road;      // Abstand zum nächsten Weg (px, höchstens TerrainMap.RoadReach)
@@ -30,6 +30,9 @@ namespace SurvivorGame.Terrain
     ///                  Hang, so kommt man fast überall irgendwo hinauf.
     ///   3. Wände     – nach Süden fällt die sichtbare Höhe höchstens 1 px je px (senkrechte Wand). Ein Durchlauf von
     ///                  Nord nach Süd macht aus jeder Stufe eine Felswand, die genau so hoch gezeichnet wird, wie sie ist.
+    ///
+    ///   4. Hügel     – in Wiese und Wald sanfte Kuppen, in der Wüste Dünen (<see cref="Rolling"/>). Nur Form für Licht und
+    ///                  Schatten, nie Wand. BaseHeight kennt sie nicht: Wege und Orte bestehender Welten bleiben, wo sie sind.
     ///
     /// Um Dörfer, Wege, Verstecke, Horte und Schmieden gibt es keine Felskuppen (Calm). Alles folgt aus dem
     /// Seed und hängt nicht davon ab, in welcher Reihenfolge Chunks entstehen.
@@ -56,7 +59,8 @@ namespace SurvivorGame.Terrain
         private readonly MapGenerator _map;
         private readonly float _chunkPx, _latticePx;
         private readonly int _seed;
-        private readonly Dictionary<Vector2I, bool>  _high = new();
+        private readonly Dictionary<Vector2I, BiomeType> _biome = new();
+        private readonly Dictionary<Vector2I, Vector2> _soft = new();
         private readonly Dictionary<Vector2I, float> _mass = new();
         private readonly Dictionary<Vector2I, TerrainChunk> _chunks = new();
 
@@ -83,11 +87,49 @@ namespace SurvivorGame.Terrain
             return w;
         }
 
-        private bool High(int x, int y)
+        private BiomeType BiomeOf(int x, int y)
         {
             var key = new Vector2I(x, y);
-            if (_high.TryGetValue(key, out bool v)) return v;
-            return _high[key] = _map.NaturalBiome(x * Lattice, y * Lattice) is BiomeType.Mountains or BiomeType.IceMountain;
+            return _biome.TryGetValue(key, out var v) ? v : _biome[key] = _map.NaturalBiome(x * Lattice, y * Lattice);
+        }
+
+        private bool High(int x, int y) => BiomeOf(x, y) is BiomeType.Mountains or BiomeType.IceMountain;
+
+        private static readonly float[] SoftBell = MakeBell(2, 1f);
+
+        /// <summary>Anteil von Hügelland (x: Wiese und Wald) und Dünen (y: Wüste) um einen Gitterpunkt.</summary>
+        private Vector2 Soft(int x, int y)
+        {
+            var key = new Vector2I(x, y);
+            if (_soft.TryGetValue(key, out var v)) return v;
+            for (int j = -2; j <= 2; j++)
+                for (int i = -2; i <= 2; i++)
+                {
+                    float w = SoftBell[i + 2] * SoftBell[j + 2];
+                    var b = BiomeOf(x + i, y + j);
+                    if (b is BiomeType.Meadow or BiomeType.Forest) v.X += w;
+                    else if (b is BiomeType.Desert) v.Y += w;
+                }
+            return _soft[key] = v;
+        }
+
+        /// <summary>
+        /// Sanfte Hügel (bis etwa 75 px hoch) und Dünen (bis etwa 55 px, flache Seite nach Westen). land = Anteile aus Soft;
+        /// zum Rand des Bioms hin laufen sie aus, damit Ufer und Sümpfe flach bleiben.
+        /// </summary>
+        private float Rolling(Vector2 p, Vector2 land)
+        {
+            float h = 0f, grass = Smooth(0.5f, 1f, land.X), sand = Smooth(0.5f, 1f, land.Y);
+            if (grass > 0f)
+                h += grass * 75f * Smooth(-0.45f, 0.65f, 0.8f * Noise(p.X / 900f, p.Y / 760f, 51) + 0.22f * Noise(p.X / 380f, p.Y / 340f, 52));
+            if (sand > 0f)
+            {
+                float u = (p.X * 0.9f + p.Y * 0.35f) / 620f + 0.5f * Noise(p.X / 1400f, p.Y / 1400f, 53);
+                u -= MathF.Floor(u);
+                float ridge = u < 0.66f ? Smooth(0f, 0.66f, u) : 1f - Smooth(0.66f, 1f, u);
+                h += sand * 55f * ridge * Mathf.Clamp(0.65f + 0.5f * Noise(p.X / 1100f, p.Y / 800f, 54), 0.2f, 1f);
+            }
+            return h;
         }
 
         /// <summary>Gebirgsanteil rund um einen Gitterpunkt (0 … 1).</summary>
@@ -134,6 +176,7 @@ namespace SurvivorGame.Terrain
         // ─── Chunks ───────────────────────────────────────────────────────
 
         private const float CalmFade = 200f;      // so weit laufen Felskuppen neben einer Ruhezone aus
+        private const float FlatFade = 420f;      // … und Hügel
 
         /// <summary>Kreise ohne Felskuppen (x, y, Radius): Dörfer, Horte, Verstecke, Türme, Schmieden.</summary>
         private void Calm(Rect2 area, List<Vector2> forges, List<Vector3> into)
@@ -201,22 +244,28 @@ namespace SurvivorGame.Terrain
             int lx0 = Mathf.FloorToInt(area.Position.X / _latticePx) - 1, ly0 = Mathf.FloorToInt(area.Position.Y / _latticePx) - 1;
             int lw = Mathf.FloorToInt(area.End.X / _latticePx) + 3 - lx0, lh = Mathf.FloorToInt(area.End.Y / _latticePx) + 3 - ly0;
             var mass = new float[lw * lh];
-            float top = 0f;
+            var soft = new Vector2[lw * lh];
+            float top = 0f, gentle = 0f;
             for (int y = 0; y < lh; y++)
-                for (int x = 0; x < lw; x++) top = Mathf.Max(top, mass[y * lw + x] = Mass(lx0 + x, ly0 + y));
+                for (int x = 0; x < lw; x++)
+                {
+                    top = Mathf.Max(top, mass[y * lw + x] = Mass(lx0 + x, ly0 + y));
+                    var land = soft[y * lw + x] = Soft(lx0 + x, ly0 + y);
+                    gentle = Mathf.Max(gentle, Mathf.Max(land.X, land.Y));
+                }
 
             var crags = new List<Vector2>();
             GameWorld.Instance.Forges?.CollectSites(area.Grow(CragReach + CragTop), crags);
-            bool hills = top > 0.36f;
+            bool hills = top > 0.36f, rolling = gentle > 0.5f;   // Gebirge / Hügel und Dünen
             var segs = Roads.SegmentsNear(area.Grow(RoadReach));
-            if (!hills && segs.Count == 0) { result.Empty = true; return result; }
+            if (!hills && !rolling && segs.Count == 0) { result.Empty = true; return result; }
 
             int rows = Side + North;
             var h = new float[Side * rows];
             var road = new float[Side * Side];
             var rock = new float[Side * Side];
             var calm = new List<Vector3>();
-            if (hills) Calm(area.Grow(1100f), crags, calm);
+            if (hills || rolling) Calm(area.Grow(1100f), crags, calm);
             if (!HasCrags) crags.Clear();
 
             Parallel.For(0, rows, row =>
@@ -238,14 +287,30 @@ namespace SurvivorGame.Terrain
                     rd = Mathf.Sqrt(rd);
                     int inner = (row - North) * Side + col;
                     if (inner >= 0) road[inner] = rd;
-                    if (!hills) continue;
+                    if (!hills && !rolling) continue;
 
                     float gx = px / _latticePx; int ix = Mathf.FloorToInt(gx);
                     Spline(gx - ix, wx);
                     float m = 0f;
+                    Vector2 land = Vector2.Zero;
                     for (int j = 0; j < 4; j++)
-                        for (int i = 0; i < 4; i++) m += wx[i] * wy[j] * mass[(iy + j - 1 - ly0) * lw + ix + i - 1 - lx0];
+                        for (int i = 0; i < 4; i++)
+                        {
+                            float w = wx[i] * wy[j];
+                            int at = (iy + j - 1 - ly0) * lw + ix + i - 1 - lx0;
+                            m += w * mass[at]; land += w * soft[at];
+                        }
                     float b = BaseOf(m, px, py), up = b / PeakHeight;
+
+                    // Hügel: um Dörfer und andere Orte eben, am Fuß der Berge gehen sie in deren Hang über
+                    float roll = rolling ? Rolling(p, land) * (1f - Smooth(10f, 120f, b)) : 0f;
+                    if (roll > 0f)
+                        foreach (var c in calm)
+                        {
+                            float d = new Vector2(c.X - px, c.Y - py).Length();
+                            if (d < c.Z + FlatFade) roll *= Smooth(c.Z, c.Z + FlatFade, d);
+                        }
+                    if (!hills) { h[row * Side + col] = roll; continue; }
 
                     float quiet = Smooth(70f, 210f, rd);
                     foreach (var c in calm)
@@ -254,7 +319,7 @@ namespace SurvivorGame.Terrain
                         if (d < c.Z + CalmFade) quiet = Mathf.Min(quiet, Smooth(c.Z, c.Z + CalmFade, d));
                     }
                     float outcrop = Outcrop(p, b) * quiet;
-                    float t = b + Mathf.Min(1f, up * 4f) * (Noise(px / 1300f, py / 1300f, 11) * 55f + Noise(px / 230f, py / 230f, 12) * 6f * quiet) + outcrop;
+                    float t = b + Mathf.Min(1f, up * 4f) * (Noise(px / 1300f, py / 1300f, 11) * 55f + Noise(px / 230f, py / 230f, 12) * 6f * quiet) + outcrop + roll;
                     foreach (var c in crags) t = Mathf.Max(t, b + CragAt(p, c));
                     h[row * Side + col] = Mathf.Max(0f, t);
                     if (inner >= 0) rock[inner] = Mathf.Clamp(outcrop / 60f, 0f, 1f);

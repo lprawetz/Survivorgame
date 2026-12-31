@@ -99,10 +99,10 @@ namespace SurvivorGame.Terrain
 
             // Messorte: Gebirge, Wald und Wiese, möglichst mitten im Biom
             var spots = new List<(string Name, Vector2 Pos)>();
-            foreach (var (name, want) in new[] { ("Gebirge", BiomeType.Mountains), ("Wald", BiomeType.Forest), ("Wiese", BiomeType.Meadow) })
+            foreach (var (name, want) in new[] { ("Gebirge", BiomeType.Mountains), ("Wald", BiomeType.Forest), ("Wiese", BiomeType.Meadow), ("Wueste", BiomeType.Desert) })
             {
                 var found = new List<Vector2>();
-                for (int ring = 0; ring < 90 && found.Count < 3; ring++)
+                for (int ring = 0; ring < (want == BiomeType.Desert ? 400 : 90) && found.Count < 3; ring++)
                     for (int k = 0; k < 8 + ring * 2 && found.Count < 3; k++)
                     {
                         var p = Vector2.FromAngle(Mathf.Tau * k / (8 + ring * 2)) * (ring * 640f);
@@ -118,6 +118,12 @@ namespace SurvivorGame.Terrain
                     }
                 for (int i = 0; i < found.Count; i++) spots.Add(($"{name}{i}", found[i]));
             }
+            // höchster Punkt der Umgebung (Zoom und Nebel)
+            var peak = Vector2.Zero;
+            for (float y = -16000f; y <= 16000f; y += 320f)
+                for (float x = -16000f; x <= 16000f; x += 320f)
+                    if (_terrain.BaseHeight(new Vector2(x, y)) > _terrain.BaseHeight(peak)) peak = new Vector2(x, y);
+            spots.Add(("Gipfel", peak));
             foreach (var f in forges.Take(2)) spots.Add(($"Schmiede{forges.IndexOf(f)}", f));
             // je Weg der höchste Punkt
             int ri = 0;
@@ -330,7 +336,8 @@ namespace SurvivorGame.Terrain
             foreach (var layer in GetTree().Root.FindChildren("*", "CanvasLayer", true, false)) ((CanvasLayer)layer).Visible = false;
             var cam = GetViewport().GetCamera2D();
             cam.ProcessMode = ProcessModeEnum.Disabled;
-            foreach (float zoom in new[] { 1f, 0.42f })
+            float play = (cam as CoopCamera)?.HeightZoom ?? 1f;   // so weit zoomt das Spiel hier
+            foreach (float zoom in new[] { play, 0.42f })
             {
                 cam.Zoom = new Vector2(zoom, zoom);
                 cam.GlobalPosition = ((Node2D)GetTree().GetFirstNodeInGroup("player")).GlobalPosition;
@@ -338,7 +345,7 @@ namespace SurvivorGame.Terrain
                 await Frames(40);
                 double fps = Engine.GetFramesPerSecond();
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
-                GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}_{(zoom == 1f ? "nah" : "weit")}.png");
+                GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}_{(zoom == play ? "nah" : "weit")}.png");
                 GD.Print($"BILD {name} zoom={zoom} fps={fps:0}");
             }
             cam.ProcessMode = ProcessModeEnum.Inherit;

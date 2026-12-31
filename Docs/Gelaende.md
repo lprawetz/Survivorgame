@@ -8,6 +8,8 @@ Seit Dezember 2026 fest in der Spielwelt (Option „Neue Weltgrafik“). Entstan
 - **Berge** steigen vom Rand her an: Bergwald (bis Höhe 150) → Sträucher (bis 250) → Geröll und Fels, ab etwa 455 Schnee.
   Im Inneren wechseln Gipfel und Täler. Felskuppen mit Wänden stehen dazwischen; ihr Rand ist abschnittsweise Hang, so
   kommt man auf die meisten hinauf.
+- **Hügel und Dünen:** Wiese und Wald haben sanfte Kuppen (bis etwa 75), die Wüste Dünen (bis etwa 55). Sie sind überall
+  begehbar und nur an Licht und Schatten zu erkennen. Ufer, Sümpfe, Dörfer und andere Orte bleiben flach.
 - **Begehbar** (Fläche, auf der eine Figur mit Radius 14 stehen kann): Gebirge und Wald rund 70 %, Wiese rund 90 %.
   Büsche haben Kollision, Schilf nicht.
 - **Wiese, Hochweide, Nasswiese:** überwiegend Büsche in lockeren Gruppen, sehr wenige Bäume, hin und wieder ein Fels.
@@ -26,6 +28,8 @@ Seit Dezember 2026 fest in der Spielwelt (Option „Neue Weltgrafik“). Entstan
 | `Scripts/World/Terrain/TerrainCheck.cs` | Prüfmodus (Kommandozeile) |
 | `Scripts/World/WorldArt/WorldArtLayer.cs` | Bewuchs und Dichten (`BiomeObjects`, `MountainObjects`, `BuildChunk`), Daten an den Shader |
 | `Shaders/WorldGround.gdshader` | Höhenstufen, Licht und Schatten, Felswände, Wege |
+| `Shaders/HeightFog.gdshaderinc` | Gelände lesen, Nebel in der Tiefe (Boden, Bewuchs, Schatten) |
+| `Scripts/CoopCamera.cs` | Höhe der Gruppe (`Altitude`), Zoom nach Höhe (`HeightZoom`) |
 
 ## Wie es funktioniert
 
@@ -36,6 +40,15 @@ Gefälle darauf und macht so aus jeder Stufe eine richtig hohe Wand.
 
 **Grundform.** Anteil der Gebirgskacheln in der Umgebung, weich gemittelt (Gitter von 4 Kacheln). Nur das Rohbiom wird
 gebraucht, also hängt nichts davon ab, was schon geladen ist.
+
+**Hügel** (`Rolling`) kommen erst im Chunk dazu. `BaseHeight` kennt sie absichtlich nicht: Wege, Schmieden, Zoom und Nebel
+hängen nur von der Grundform ab, Orte in bestehenden Welten verschieben sich also nicht. Chunks ohne Gebirge haben nie Wände.
+
+**Kanten.** Alles, was sperrt, sieht gleich aus: heller Grat oben, dunkle Wand mit Schichten, schwarze Linie und Schattensaum
+am Fuß. Risse im Boden sind deshalb nur schwach gezeichnet.
+
+**Zoom und Nebel.** Zoom ab Höhe 150, bei 420 auf 75 %. Nebel erst ab Höhe 250 der Gruppe, voll ab 400; dann verschwindet, was
+etwa 70 bis 220 tiefer liegt, dazu ziehende Bänke. Gegner, Geschosse, Beute und Gebäude bleiben klar.
 
 **Ruhezonen.** Um Dörfer, Wege, Verstecke, Türme, Horte und Schmieden laufen Felskuppen aus (`Calm`).
 

@@ -28,6 +28,8 @@ namespace SurvivorGame.WorldArt
         private const string GroundPath  = "res://Shaders/WorldGround.gdshader";
         private const string ShadowPath  = "res://Shaders/PaletteShadow.gdshader";
         private const string WindPath    = "res://Shaders/WindSway.gdshader";
+        private const string ObjectPath  = "res://Shaders/WorldObject.gdshader";
+        private const float  FogFrom = 250f, FogFull = 400f;   // Nebel in der Tiefe erst ab dieser Höhe der Gruppe
         private const int    BiomeSize   = 128;  // Kacheln je Seite der Biomtextur (128 × 64 px = 8192 px)
         private const int    Recenter    = 16;   // ab so vielen Kacheln Abstand wird die Textur neu ausgerichtet
         private const float  SortLift    = 40f;  // Spieler-Ursprung liegt mittig im Sprite, die Füße ~40 px tiefer
@@ -68,7 +70,7 @@ namespace SurvivorGame.WorldArt
         /// <summary>Ufer der aktuellen Welt (null ohne neue Weltgrafik: dann ist Wasser begehbar wie früher).</summary>
         public static WaterMap Water { get; private set; }
         private Node2D       _entities, _objRoot, _shadowRoot, _ground;
-        private ShaderMaterial _groundMat, _shadowMat, _windTree, _windBush;
+        private ShaderMaterial _groundMat, _shadowMat, _windTree, _windBush, _stillMat;
         private ImageTexture _biomeTex;
         private byte[]       _biomeBuf;
         private Vector2I     _biomeOrigin = new(int.MinValue, int.MinValue);
@@ -157,9 +159,6 @@ namespace SurvivorGame.WorldArt
             for (int i = 0; i < TerrainSlots * TerrainSlots; i++) layers.Add(_flatLayer);
             _terrainTex = new Texture2DArray();
             _terrainTex.CreateFromImages(layers);
-            _groundMat.SetShaderParameter("terrain_tex", _terrainTex);
-            _groundMat.SetShaderParameter("terrain_slots", TerrainSlots);
-            _groundMat.SetShaderParameter("chunk_px", (float)(_map.ChunkSize * _map.TileSizePx));
 
             // 3. Schatten (über dem Boden, unter Dörfern und Figuren)
             _shadowMat = new ShaderMaterial { Shader = GD.Load<Shader>(ShadowPath) };
@@ -177,6 +176,15 @@ namespace SurvivorGame.WorldArt
             _windBush.SetShaderParameter("amplitude", 1.0f);
             _windBush.SetShaderParameter("stiff", 0.15f);
             _windBush.SetShaderParameter("speed", 1.7f);
+            _stillMat = new ShaderMaterial { Shader = GD.Load<Shader>(ObjectPath) };
+
+            // Alle lesen das Gelände (Licht, Nebel in der Tiefe): Shaders/HeightFog.gdshaderinc
+            foreach (var mat in TerrainMaterials)
+            {
+                mat.SetShaderParameter("terrain_tex", _terrainTex);
+                mat.SetShaderParameter("terrain_slots", TerrainSlots);
+                mat.SetShaderParameter("chunk_px", (float)(_map.ChunkSize * _map.TileSizePx));
+            }
             AddChild(_shadowRoot);
 
             // 2. Objekte: in den y-sortierten Entities, damit Figuren davor und dahinter laufen
@@ -281,6 +289,27 @@ namespace SurvivorGame.WorldArt
             _ground.QueueRedraw();
             _terrain.Prepare(VisibleWorldRect().GetCenter());
             UpdateCanopies((float)delta);
+            UpdateFog();
+        }
+
+        private ShaderMaterial[] TerrainMaterials => new[] { _groundMat, _shadowMat, _windTree, _windBush, _stillMat };
+        private float _fogEye = -1f;
+
+        /// <summary>
+        /// Hoch oben im Gebirge verschwindet im Dunst, was deutlich tiefer liegt. Betrifft nur Boden und Bewuchs:
+        /// Gegner, Geschosse und Beute bleiben klar.
+        /// </summary>
+        private void UpdateFog()
+        {
+            float eye = GetViewport().GetCamera2D() is CoopCamera cam ? cam.Altitude : 0f;
+            if (Mathf.Abs(eye - _fogEye) < 0.5f) return;
+            _fogEye = eye;
+            float strength = Terrain.TerrainMap.Smooth(FogFrom, FogFull, eye);
+            foreach (var mat in TerrainMaterials)
+            {
+                mat.SetShaderParameter("fog_eye", eye);
+                mat.SetShaderParameter("fog_strength", strength);
+            }
         }
 
         // ─── 1. Boden ─────────────────────────────────────────────────────
@@ -582,7 +611,7 @@ namespace SurvivorGame.WorldArt
                         Position      = pos - new Vector2(0f, SortLift),
                         Offset        = new Vector2(-def.Base.X, -def.Base.Y + SortLift), // nicht spiegeln: Licht kommt immer von oben links
                         TextureFilter = TextureFilterEnum.Nearest,
-                        Material      = def.Kind == "tree" ? _windTree : def.Kind == "bush" ? _windBush : null,
+                        Material      = def.Kind == "tree" ? _windTree : def.Kind == "bush" ? _windBush : _stillMat,
                     };
                     art.Objects.AddChild(sprite);
                     if (def.Kind is "tree" or "post") art.Trees.Add(new PlacedObj { Def = def, Sprite = sprite, Base = pos });

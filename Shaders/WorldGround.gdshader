@@ -10,11 +10,7 @@ uniform sampler2D biome_soft : filter_linear, repeat_disable;
 uniform vec2 biome_origin;      // erste Kachel der Textur
 uniform float biome_size = 96.0; // Kacheln je Seite
 uniform float tile_px = 64.0;
-// Gelände (Terrain.TerrainMap), je Chunk eine Lage zu 130 × 130 Texeln (8 px, 1 Texel Rand):
-// R = Höhe / 1024 px, G = Nähe zum Weg (1 = Wegmitte), B = Felskuppe, A = 1, wenn es hier Gelände gibt
-uniform sampler2DArray terrain_tex : filter_linear, repeat_disable;
-uniform int terrain_slots = 10;
-uniform float chunk_px = 1024.0;
+#include "res://Shaders/HeightFog.gdshaderinc"
 
 varying vec2 world_pos;
 
@@ -212,13 +208,6 @@ const float SHRUB_LINE = 250.0;
 const float SNOW_LINE = 455.0;
 const float ROAD_FREE = 76.0;     // so nah am Weg gilt kein Hang als Wand (TerrainMap.RoadFree)
 
-vec4 terrain(vec2 q)
-{
-	vec2 c = floor(q / chunk_px);
-	vec2 k = mod(c, float(terrain_slots));   // nicht %: bei negativen Zahlen undefiniert
-	vec2 t = (q - c * chunk_px) / 8.0 + 1.0;
-	return textureLod(terrain_tex, vec3(t / (chunk_px / 8.0 + 2.0), round(k.y * float(terrain_slots) + k.x)), 0.0) * vec4(1024.0, 1.0, 1.0, 1.0);
-}
 float heightAt(vec2 q) { return terrain(q).r; }
 vec2 slopeAt(vec2 q)
 {
@@ -226,6 +215,17 @@ vec2 slopeAt(vec2 q)
 }
 // Felswand (Grenzen wie TerrainMap.Steep): 1 = nach Süden abfallend, 2 = Seite, 3 = Nordkante, 0 = begehbar
 int wallKind(vec2 g) { return g.y < -0.62 ? 1 : g.y > 1.0 ? 3 : abs(g.x) > 0.8 ? 2 : 0; }
+
+int wallAt(vec2 q) { return wallKind(slopeAt(q)); }
+
+// Grobe Abdunkelung auf die nächste Palettenfarbe (nur für schmale Säume)
+vec3 darker(vec3 c)
+{
+	vec3 want = c * 0.62;
+	float best = 1e9; vec3 res = c;
+	for (int i = 0; i < 65; i++) { vec3 d = want - PAL[i]; float dd = dot(d, d); if (dd < best) { best = dd; res = PAL[i]; } }
+	return res;
+}
 
 void vertex()
 {
@@ -260,10 +260,12 @@ void fragment()
 	// Gelände: Licht von links oben auf Hänge und Kuppen, dazu Schlagschatten nach rechts. Alles verschiebt nur
 	// die Rampenstufe, es bleiben also Palettenfarben
 	vec4 ter = terrain(p);
+	if (ter.a > 0.5) s -= (big - 0.5) * 0.20;              // wo das Gelände Licht und Schatten macht, weniger aufgemalte Flächen
 	vec2 grad = vec2(0.0);
 	int wall = 0;
 	float relief = 0.0;
 	bool shaded = false;
+	float lit = 0.0;          // Licht und Schatten des Geländes in Rampenanteilen
 	if (ter.a > 0.5)
 	{
 		vec2 gp = p + (vec2(vnoise(p * 0.11), vnoise(p * 0.11 + 40.0)) - 0.5) * 7.0;   // Kanten leicht ausgefranst
@@ -272,14 +274,21 @@ void fragment()
 		float fy = max(grad.y, -0.75);
 		vec3 n = normalize(vec3(-grad.x, -fy, 1.0) * vec3(1.0 / (1.0 + fy), 1.0 / (1.0 + fy), 1.0));
 		relief = dot(n, vec3(-0.620, -0.08, 0.780)) - 0.78;
-		for (int i = 1; i <= 9; i++)
+		// Schlagschatten: Schritte werden mit der Entfernung größer (bis gut 500 px, damit Felsen und Gipfel lange Schatten werfen)
+		for (int i = 1; i <= 14; i++)
 		{
-			float d = float(i) * 20.0;
-			if (heightAt(p + vec2(-d, -d * 0.12)) > ter.r + d * 0.85 + 7.0) { shaded = true; break; }
+			float d = float(i) * (14.0 + 1.7 * float(i));
+			if (heightAt(p + vec2(-d, -d * 0.12)) > ter.r + d * 0.62 + 7.0) { shaded = true; break; }
 		}
-		relief += (vnoise(p * 0.03) - 0.5) * 0.06;
-		s += clamp(relief * 0.75, -0.30, 0.22) - (shaded ? 0.24 : 0.0);
+		// Mulden und Wandfüße dunkler, Kuppen heller
+		float around = 0.25 * (heightAt(p + vec2(80.0, 0.0)) + heightAt(p - vec2(80.0, 0.0)) + heightAt(p + vec2(0.0, 80.0)) + heightAt(p - vec2(0.0, 80.0)));
+		float hollow = clamp((around - ter.r) / 90.0, -0.10, 0.22);
+		relief += (vnoise(p * 0.03) - 0.5) * 0.04;
+		lit = clamp(relief * 2.1, -0.42, 0.32) - hollow - (shaded ? 0.26 : 0.0);
 	}
+	// Wolkenschatten ziehen langsam über alles
+	if (fbm(p * 0.0013 + vec2(TIME * 0.012, TIME * 0.005), 4) + (strokes - 0.5) * 0.10 > 0.64) lit -= 0.12;
+	s += lit;
 	vec3 col;
 	int blades = -1;          // Rampe der Grashalme (−1 = keine)
 	float bladeChance = 0.85;
@@ -323,9 +332,9 @@ void fragment()
 	}
 	else if (id == B_DESERT)
 	{
-		// Dünen: geschwungene Bänder, Lichtseite oben links, dazu feine Windrippel
+		// Dünen: Form aus dem Gelände (TerrainMap.Rolling), dazu schwache Bänder und feine Windrippel
 		float dune = fract((p.y * 0.85 + p.x * 0.35 + (fbm(p * 0.003, 3) - 0.5) * 260.0) / 150.0);
-		float ds = 0.55 + (dune < 0.55 ? 0.12 : -0.14) + (big - 0.5) * 0.25;
+		float ds = 0.55 + (dune < 0.55 ? 0.03 : -0.03) + (big - 0.5) * 0.20 + lit * 1.15;
 		float rip = fract((p.y + p.x * 0.4 + fbm(p * 0.02, 2) * 18.0) / 7.0);
 		if (rip < 0.16) ds -= 0.18;
 		col = rp(R_DESERT, ds + (strokes - 0.5) * 0.08);
@@ -396,7 +405,7 @@ void fragment()
 		float gaps = fbm(uv * vec2(0.022, 0.06) + 3.0, 3);
 		float bare = smoothstep(TREE_LINE - 30.0, SHRUB_LINE + 40.0, t);        // Anteil offener Boden
 		bool grass = gaps > 0.26 + bare * 0.48;
-		if (t > SNOW_LINE || (ice && t > SHRUB_LINE - 60.0 && gaps > 0.42)) col = rp(R_SNOW, 0.62 + (s - 0.5) * 1.1);
+		if (t > SNOW_LINE || (ice && t > SHRUB_LINE - 60.0 && gaps > 0.42)) col = rp(R_SNOW, min(0.62 + (s - 0.5) * 1.1, 0.80));
 		else if (grass)
 		{
 			if (ice) { col = rp(R_SNOW, 0.6 + (s - 0.5) * 1.0); if (gaps < 0.34 + bare * 0.48) col = rp(R_COLD, s); }
@@ -412,7 +421,7 @@ void fragment()
 			// Geröll: unten warm, oben kühl; einzelne helle Steine mit Schattenkante
 			int off = ice ? R_TOMB : t > SHRUB_LINE + 110.0 ? R_PEAK : R_SCREE;
 			col = rp(off, s + 0.02 + (strokes - 0.5) * 0.2 + (fine - 0.5) * 0.15);
-			if (crack(p, 0.007, 1.0, 0.007)) col = rp(off, s - 0.32);
+			if (crack(p, 0.007, 1.0, 0.005)) col = rp(off, s - 0.12);              // dezent: dunkle Linien bedeuten Felskanten
 			vec2 gc = floor(p / 10.0);
 			vec2 gpx = gc * 10.0 + floor(vec2(hash(gc + 0.5), hash(gc + 1.5)) * 7.0) + 0.5;
 			if (hash(gc + 2.5) < 0.26)
@@ -513,11 +522,15 @@ void fragment()
 	{
 		bool ice = frozen;
 		int off = ice ? R_TOMB : ter.r > SHRUB_LINE + 110.0 ? R_PEAK : R_ROCK;
+		// Eine Bildsprache für alles, was sperrt: heller Grat oben, dunkle Wandfläche, schwarze Linie am Fuß
+		vec2 up = normalize(grad + vec2(0.0001));                                  // bergauf
+		bool crest = wallAt(p + up * 9.0) == 0;
+		bool foot  = !crest && wallAt(p - up * 5.0) == 0;
 		if (wall == 1)
 		{
-			// Blick auf die Wand: Schichten quer, Risse senkrecht, nach unten dunkler, oben helle Kante
+			// Blick auf die Wand: Schichten quer, Risse senkrecht, nach unten dunkler
 			float band = fract((ter.r + 9.0 * fbm(vec2(p.x * 0.03, ter.r * 0.01), 2)) / 13.0);
-			float face = 0.50 + (fbm(vec2(p.x * 0.07, p.y * 0.05), 2) - 0.5) * 0.55 + clamp(-grad.x, -0.5, 0.5) * 0.35 - (shaded ? 0.22 : 0.0);
+			float face = 0.44 + (fbm(vec2(p.x * 0.07, p.y * 0.05), 2) - 0.5) * 0.50 + clamp(-grad.x, -0.5, 0.5) * 0.45 - (shaded ? 0.18 : 0.0);
 			float below = heightAt(p + vec2(0.0, 26.0));
 			if (ter.r - below < 14.0) face -= 0.18;                                // Fuß der Wand
 			col = rp(off, face);
@@ -526,19 +539,25 @@ void fragment()
 			float above = ter.r - heightAt(p - vec2(0.0, 7.0));                    // oben angekommen: Lichtkante
 			if (above > -3.5) col = ice ? PAL[6] : rp(off, 0.95);
 			else if (ice && above > -5.5 && hash(vec2(floor(p.x / 3.0), 1.0)) > 0.4) col = rp(R_SNOW, 0.8);
-		}
-		else if (wall == 2)
-		{
-			// Seite: links im Licht, rechts im Schatten
-			col = rp(off, (grad.x > 0.0 ? 0.78 : 0.22) + (fine - 0.5) * 0.5 + (vnoise(p * vec2(0.18, 0.07)) - 0.5) * 0.3);
+			else if (foot) col = off == R_ROCK ? PAL[14] : rp(off, 0.0);
 		}
 		else
 		{
-			// Nordkante: Blöcke mit dunkler Linie dahinter
-			bool joint = mod(p.x + 5.0 * hash(vec2(floor(p.x / 17.0), 2.0)), 17.0) < 1.5;
-			col = joint || heightAt(p + vec2(0.0, 5.0)) - ter.r > 6.0 && grad.y > 1.9 ? rp(off, 0.08) : rp(ice ? R_SNOW : off, 0.72 + (fine - 0.5) * 0.3);
+			// Seite und Rückseite: dieselben Schichten (Bänder folgen der Höhe), links mehr Licht als rechts
+			float band = fract((ter.r + 7.0 * fbm(p * 0.03, 2)) / 15.0);
+			float face = (wall == 3 ? 0.20 : grad.x > 0.0 ? 0.42 : 0.16) + (fbm(p * 0.07, 2) - 0.5) * 0.40;
+			col = rp(off, face - (band < 0.2 ? 0.22 : 0.0));
+			if (crest) col = ice ? PAL[6] : rp(off, 0.95);
+			else if (foot) col = off == R_ROCK ? PAL[14] : rp(off, 0.0);
 		}
 		blades = -1; flowers = false;
+	}
+
+	// Schattensaum rund um Wände: hebt sie vom Boden davor ab
+	else if (ter.a > 0.5 && !wet && ter.r > 20.0 && (1.0 - ter.g) * 256.0 > ROAD_FREE)
+	{
+		float rise = max(max(heightAt(p - vec2(0.0, 13.0)), heightAt(p + vec2(0.0, 13.0))), max(heightAt(p - vec2(13.0, 0.0)), heightAt(p + vec2(13.0, 0.0)))) - ter.r;
+		if (rise > 10.5) { col = darker(col); blades = -1; flowers = false; }
 	}
 
 	// Wege zwischen den Dörfern: ausgetretene Erde mit unregelmäßigem Rand, Kieseln und Fahrspuren
@@ -592,5 +611,5 @@ void fragment()
 			}
 		}
 	}
-	COLOR = vec4(col, 1.0);
+	COLOR = vec4(mix(col, fog_color, heightFog(p, ter.r, TIME)), 1.0);
 }
