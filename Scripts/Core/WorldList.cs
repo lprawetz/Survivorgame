@@ -8,8 +8,7 @@ namespace SurvivorGame.Core
     ///
     /// Eine Welt kommt hinein, sobald sie erzeugt oder gespielt wird (<see cref="Touch"/>), dazu
     /// alle Welten, für die schon eine Karte (user://world_&lt;seed&gt;.dat, siehe WorldAtlas) existiert.
-    /// Gespeichert in user://worlds.cfg: Anzeigename (z. B. der eingegebene Seed-Text) und
-    /// wann zuletzt gespielt.
+    /// Gespeichert in user://worlds.cfg: Name, Entstehungsregeln und wann zuletzt gespielt.
     /// </summary>
     public static class WorldList
     {
@@ -18,7 +17,7 @@ namespace SurvivorGame.Core
         public sealed class Entry
         {
             public int    Seed;
-            public string Label;      // eingegebener Text oder die Zahl
+            public string Label;      // Name der Welt; bei älteren der eingegebene Seed-Text oder die Zahl
             public long   LastPlayed; // Unix-Zeit (Sekunden), 0 = unbekannt
             public bool   HasMap;     // es gibt schon eine aufgedeckte Karte
         }
@@ -98,6 +97,47 @@ namespace SurvivorGame.Core
             else if (!cfg.HasSectionKey(s, "label")) cfg.SetValue(s, "label", seed.ToString());
             cfg.SetValue(s, "last", (long)Time.GetUnixTimeFromSystem());
             cfg.Save(FilePath);
+        }
+
+        /// <summary>Name ändern, ohne die Reihenfolge „zuletzt gespielt“ anzutasten.</summary>
+        public static void Rename(int seed, string label)
+        {
+            if (seed == 0 || string.IsNullOrWhiteSpace(label)) return;
+            var cfg = new ConfigFile();
+            cfg.Load(FilePath);
+            string s = Section(seed);
+            cfg.SetValue(s, "gen", Generation(cfg, seed)); // Welt kann noch ohne Eintrag sein (nur Karte vorhanden)
+            cfg.SetValue(s, "seed", seed);
+            cfg.SetValue(s, "label", label.Trim());
+            cfg.Save(FilePath);
+        }
+
+        /// <summary>
+        /// Welt endgültig löschen: Karte, Dorftruhen, eine darin gespeicherte Runde und den Eintrag. Der Eintrag geht zuletzt,
+        /// damit bei einem Fehler die Entstehungsregeln erhalten bleiben. false = Karte ließ sich nicht entfernen, nichts geändert.
+        /// </summary>
+        public static bool Delete(int seed, SaveSystem save)
+        {
+            if (!WorldAtlas.Delete(seed)) return false;
+            if (SessionSave.IsIn(seed)) SessionSave.Delete();
+            save?.ForgetChest(seed);
+            var cfg = new ConfigFile();
+            if (cfg.Load(FilePath) == Error.Ok && cfg.HasSection(Section(seed)))
+            {
+                cfg.EraseSection(Section(seed));
+                cfg.Save(FilePath);
+            }
+            return true;
+        }
+
+        /// <summary>Vorschlag für eine neue Welt: „Welt 1“, „Welt 2“ … (kleinste freie Zahl).</summary>
+        public static string SuggestName()
+        {
+            var taken = new HashSet<string>();
+            foreach (var w in All()) taken.Add(w.Label);
+            int n = 1;
+            while (taken.Contains($"Welt {n}")) n++;
+            return $"Welt {n}";
         }
 
         /// <summary>
