@@ -157,7 +157,7 @@ namespace SurvivorGame.Combat
         /// </summary>
         private static bool IsDry(MapGenerator map, Vector2 pos)
         {
-            static bool Bad(BiomeType b) => b == BiomeType.Water || b == BiomeType.FrozenWater || b == BiomeType.HeroTomb;
+            static bool Bad(BiomeType b) => b == BiomeType.Water || b == BiomeType.FrozenWater || b == BiomeType.HeroTomb || b is BiomeType.Shallows or BiomeType.Lava;
             if (Bad(map.GetBiomeAt(pos))) return false;
             if (!MerchantCamp.Available) return true;
             var b = MerchantCamp.Bounds;

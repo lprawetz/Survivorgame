@@ -32,6 +32,11 @@ namespace SurvivorGame
         Island,
         DragonGraveyard,
         HeroTomb,
+
+        // Läufe in Welten aus Flussgebieten (ab Generation 4)
+        Shallows,       // Wasserlauf, Furt: seicht und begehbar
+        Lava,           // glühend, sperrt
+        CooledLava,     // erstarrt, begehbar
     }
 
     /// <summary>
@@ -116,6 +121,10 @@ namespace SurvivorGame
             { BiomeType.Island,          (BiomeType.Meadow,      new Color(1.00f, 1.00f, 0.80f)) },
             { BiomeType.DragonGraveyard, (BiomeType.Mountains,   new Color(0.92f, 0.90f, 0.82f)) },
             { BiomeType.HeroTomb,        (BiomeType.Mountains,   new Color(0.55f, 0.90f, 0.95f)) }, // Obelisk-Cyan
+
+            { BiomeType.Shallows,        (BiomeType.Water,       new Color(1.15f, 1.12f, 1.05f)) },
+            { BiomeType.Lava,            (BiomeType.Volcano,     new Color(1.60f, 0.70f, 0.30f)) },
+            { BiomeType.CooledLava,      (BiomeType.Volcano,     new Color(0.80f, 0.76f, 0.76f)) },
         };
 
         public static readonly Dictionary<BiomeType, string> DisplayNames = new()
@@ -142,6 +151,9 @@ namespace SurvivorGame
             { BiomeType.Island,          "Insel" },
             { BiomeType.DragonGraveyard, "Drachenfriedhof" },
             { BiomeType.HeroTomb,        "Grab der Helden" },
+            { BiomeType.Shallows,        "Seichtes Wasser" },
+            { BiomeType.Lava,            "Lava" },
+            { BiomeType.CooledLava,      "Erstarrte Lava" },
         };
 
         public static string GetDisplayName(BiomeType biome) =>

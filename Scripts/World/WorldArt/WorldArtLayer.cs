@@ -99,6 +99,7 @@ namespace SurvivorGame.WorldArt
             { BiomeType.AshSnowSlope,    new[] { ("ashrock", 0.03f, 28f), ("snowrock", 0.03f, 30f), ("chartree", 0.02f, 50f) } },
             { BiomeType.ScarredSlope,    new[] { ("chartree", 0.05f, 50f), ("basalt", 0.03f, 30f), ("drybush", 0.03f, 30f), ("ashrock", 0.02f, 28f) } },
             { BiomeType.DragonGraveyard, new[] { ("ribs", 0.015f, 95f), ("tusk", 0.02f, 40f), ("bonerock", 0.04f, 28f), ("drybush", 0.02f, 30f) } },
+            { BiomeType.CooledLava,      new[] { ("basalt", 0.03f, 30f), ("ashrock", 0.02f, 28f) } },
             { BiomeType.HeroTomb,        new[] { ("monolith", 0.025f, 30f), ("rock", 0.01f, 26f) } },
         };
 
@@ -153,6 +154,8 @@ namespace SurvivorGame.WorldArt
             _groundMat.SetShaderParameter("biome_soft", _biomeTex);
             _groundMat.SetShaderParameter("biome_size", (float)BiomeSize);
             _groundMat.SetShaderParameter("tile_px", (float)_map.TileSizePx);
+            _groundMat.SetShaderParameter("basins", _map.Basins != null);
+            _groundMat.SetShaderParameter("snow_line", _map.Basins != null ? 680f : 455f);
 
             _flatLayer = Image.CreateEmpty(Terrain.TerrainMap.Side, Terrain.TerrainMap.Side, false, Image.Format.Rgbaf);
             var layers = new Godot.Collections.Array<Image>();
@@ -183,6 +186,7 @@ namespace SurvivorGame.WorldArt
             {
                 mat.SetShaderParameter("terrain_tex", _terrainTex);
                 mat.SetShaderParameter("terrain_slots", TerrainSlots);
+                mat.SetShaderParameter("fog_reach", _map.Basins != null ? 1.7f : 1f);   // dort sind die Höhenunterschiede größer
                 mat.SetShaderParameter("chunk_px", (float)(_map.ChunkSize * _map.TileSizePx));
             }
             AddChild(_shadowRoot);
@@ -363,7 +367,8 @@ namespace SurvivorGame.WorldArt
                             _biomeBuf[i] = (byte)((int)b + 1);                         // Biom (0 = nicht geladen)
                             if (b == BiomeType.Forest) _biomeBuf[i + 1] = 255;         // Waldanteil (weich)
                             if (b is BiomeType.Water or BiomeType.FrozenWater) _biomeBuf[i + 2] = 255; // Ufer
-                            _biomeBuf[i + 3] = 255;
+                            else if (b == BiomeType.Shallows) _biomeBuf[i + 2] = 60;
+                            _biomeBuf[i + 3] = (byte)(b == BiomeType.Lava ? 255 : 0);  // Glut
                         }
                     }
                 }
@@ -579,6 +584,8 @@ namespace SurvivorGame.WorldArt
                     }
                     else continue;
                     if (pool == null || pool.Count == 0) continue;
+                    // Nichts ins Wasser oder in die Lava stellen (die gezeichnete Uferlinie weicht von den Kacheln ab)
+                    if (_map.Basins != null && _water.Drawn(pos) is BiomeType.Water or BiomeType.Shallows or BiomeType.Lava) continue;
                     ObjDef def = pool[(int)(pick % (uint)pool.Count)];
                     float solid = SolidRadius(def);
 

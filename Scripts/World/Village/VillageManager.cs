@@ -43,7 +43,7 @@ namespace SurvivorGame.Villages
         private static readonly BiomeType[] Blocked =
         {
             BiomeType.Water, BiomeType.FrozenWater, BiomeType.Mountains, BiomeType.IceMountain,
-            BiomeType.Volcano, BiomeType.HeroTomb, BiomeType.Island, BiomeType.DragonGraveyard,
+            BiomeType.Volcano, BiomeType.HeroTomb, BiomeType.Island, BiomeType.DragonGraveyard, BiomeType.Shallows, BiomeType.Lava,
         };
         private static readonly string[] Cultures = { "Berg/Erde", "Wasser", "Wind", "Tod", "Feuer", "Überregional" };
 
@@ -55,7 +55,8 @@ namespace SurvivorGame.Villages
         internal static float BiomeVillageWeight(BiomeType b) => b switch
         {
             _ when System.Array.IndexOf(CalmBiomes, b) >= 0 => 1f,
-            BiomeType.Water or BiomeType.FrozenWater or BiomeType.HeroTomb or BiomeType.DragonGraveyard => 0f,
+            BiomeType.Water or BiomeType.FrozenWater or BiomeType.HeroTomb or BiomeType.DragonGraveyard
+                or BiomeType.Shallows or BiomeType.Lava or BiomeType.CooledLava => 0f,
             BiomeType.Mountains or BiomeType.IceMountain or BiomeType.Volcano => 0.15f,
             _ => 0.3f, // Sumpf, Wüste, Eiswüste, Küsten, Asche, Lavahänge, Inseln
         };

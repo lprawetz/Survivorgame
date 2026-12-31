@@ -19,6 +19,19 @@ Seit Dezember 2026 fest in der Spielwelt (Option „Neue Weltgrafik“). Entstan
 - **Legendäre Schmieden** liegen in neuen Welten (Generation 3) in einem nach Süden offenen Felskessel hoch im Gebirge.
   Ältere Welten behalten ihre Schmieden am Fuß der Berge, damit entdeckte Orte stimmen. Dorthin führt absichtlich kein Weg.
 
+## Neue Weltgenerierung (Generation 4, Vorschau)
+
+Welten mit dem Häkchen „Neue Weltgenerierung“ (`WorldList.PreviewGeneration`) entstehen aus berechneten Flussgebieten. Regeln:
+[Generierungsregeln.md](Generierungsregeln.md). Fertig ist Schritt 1 (Gelände); Orte und Wege laufen noch nach den alten Regeln.
+
+- `Generation.Basin` berechnet ein Flussgebiet in Zellen zu 4 Kacheln (rund 0,3 s). `BasinStore` hält bis zu 30 davon und rechnet
+  im Hintergrund voraus, was im Umkreis von etwa 1.000 Kacheln fehlt (`MapGenerator._Process` → `BasinMap.Prepare`).
+- `Generation.BasinMap` übersetzt Zellen in Kacheln: weiche Biomgrenzen, Flüsse, Wasserläufe und Lava als geschwungene Linien.
+  Neue Biome dafür: `Shallows` (begehbar), `Lava` (sperrt, Kollision wie Wasser: `WaterMap.Blocks`), `CooledLava`.
+- `TerrainMap`: Die Grundform ist direkt `Basin.Height`, das Biom folgt der Höhe statt umgekehrt.
+- Bodenbild: Weit vom Ursprung reicht die Genauigkeit der Grafikkarte nicht für das Rauschen (Streifen). In neuen Welten
+  wiederholt es sich deshalb alle 289 Zellen, gleich in `WorldGround.gdshader` (`hash`) und `WaterMap.Hash`.
+
 ## Dateien
 
 | Datei | Inhalt |
@@ -77,7 +90,9 @@ Godot_console.exe --headless --path . res://Scenes/World/GameWorld.tscn -- --ter
 |---|---|
 | (keine) | begehbarer und erreichbarer Anteil je Biom, Wege, Schmieden samt Zugang, Rechenzeiten |
 | `--walk` | läuft alle Wege der Umgebung ab und meldet Hindernisse |
-| `--ride` | rennt 8000 px geradeaus und misst Ruckler |
+| `--gen=4` | neue Weltgenerierung; prüft dann Läufe in Startnähe und den nächsten vulkanischen und vereisten Gebirgszug |
+| `--only=Fluss,Lava` | nur Messorte, deren Name so beginnt |
+| `--ride[=30]` | rennt 900 Bilder geradeaus (px je Bild, sonst 9), misst Ruckler und nennt, was dabei entstand |
 | `--fight` | prüft, ob Gegner durch das Gelände zur Figur finden |
 | `--forge=<Ordner>` | Bildreihe der nächsten Legendären Schmiede: Ruhe, schlafend, Schmiede-Effekt |
 | `--shots=Ordner` | Bilder (ohne `--headless`) |

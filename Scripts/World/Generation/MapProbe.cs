@@ -23,28 +23,7 @@ namespace SurvivorGame.Generation
         private const int KeepBasins = 30, KeepTiles = 700;
 
         /// <summary>Hält die nahen Flussgebiete; jedes wird genau einmal berechnet, auch wenn mehrere Threads fragen.</summary>
-        private sealed class Store
-        {
-            public readonly BasinWorld World;
-            private readonly Dictionary<Vector2I, (Lazy<Basin> Basin, long Used)> _all = new();
-            private long _clock;
-            public Store(int seed) => World = new BasinWorld(seed);
-            public int Loaded { get { lock (_all) return _all.Count; } }
-
-            public Basin Get(Vector2I id)
-            {
-                Lazy<Basin> lazy;
-                lock (_all)
-                {
-                    lazy = _all.TryGetValue(id, out var e) ? e.Basin : new Lazy<Basin>(() => new Basin(World, id));
-                    _all[id] = (lazy, ++_clock);
-                    if (_all.Count > KeepBasins) _all.Remove(_all.MinBy(p => p.Value.Used).Key);
-                }
-                return lazy.Value;
-            }
-        }
-
-        private Store _store;
+        private BasinStore _store;
         private MapGenerator _old;
         private Layer _layer;
         private int _run;
@@ -87,7 +66,7 @@ namespace SurvivorGame.Generation
         private void Start(int seed)
         {
             _run++;
-            _store = new Store(seed);
+            _store = new BasinStore(seed);
             _old?.QueueFree();
             _old = Today(seed);
             _tiles.Clear(); _busy.Clear();
@@ -204,7 +183,7 @@ namespace SurvivorGame.Generation
         }
 
         /// <summary>Malt ein quadratisches Stück der Karte (from und size in Zellen, scale Bildpunkte je Zelle).</summary>
-        private static Image Paint(Store store, MapGenerator old, Layer layer, Vector2I from, int size, int scale)
+        private static Image Paint(BasinStore store, MapGenerator old, Layer layer, Vector2I from, int size, int scale)
         {
             int side = size * scale;
             var data = new byte[side * side * 3];
@@ -305,7 +284,7 @@ namespace SurvivorGame.Generation
 
         private void SaveMaps(int seed, string dir)
         {
-            var store = new Store(seed);
+            var store = new BasinStore(seed);
             var old = Today(seed);
             DirAccess.MakeDirRecursiveAbsolute(dir);
             foreach (var layer in Enum.GetValues<Layer>())
@@ -355,10 +334,10 @@ namespace SurvivorGame.Generation
             int holes = 0, jumps = 0, cut = 0, uphill = 0, lost = 0, orphans = 0, edgeWater = 0, highSwamp = 0, clash = 0;
             float jumpEdge = 0f; long borders = 0;
             var land = new Dictionary<BiomeType, long>(); var kinds = new long[5]; long cells = 0, high = 0;
-            int wild = 0, vents = 0, oases = 0, steam = 0; long molten = 0, solid = 0; long range = 0, flat = 0, dryCells = 0, dryRuns = 0; float top = 0f, first = float.MaxValue; var longest = 0;
+            int enclosed = 0, wild = 0, vents = 0, oases = 0, steam = 0; long molten = 0, solid = 0; long range = 0, flat = 0, dryCells = 0, dryRuns = 0; float top = 0f, first = float.MaxValue; var longest = 0;
             foreach (var b in basins.Values)
             {
-                orphans += b.Orphans; vents += b.Vents.Count; oases += b.Oases.Count;
+                orphans += b.Orphans; enclosed += b.Enclosed; vents += b.Vents.Count; oases += b.Oases.Count;
                 for (int i = 0; i < b.Mine.Length; i++)
                 {
                     if (!b.Mine[i]) continue;
@@ -425,10 +404,10 @@ namespace SurvivorGame.Generation
             GD.Print($"  Sumpf im Gebirge: {highSwamp} · verbotene Nachbarn (Wüste–Eis, Wüste–Sumpf, Vulkan–Sumpf): {clash}");
             GD.Print($"  Große Gebirgszüge {P(range):0.0} %, davon Hochebene {100f * flat / Math.Max(1, range):0} % · höchster Punkt {top:0} · nächster vom Start {first:0} Kacheln");
             GD.Print($"  Eis oder Vulkan außerhalb davon: {wild} · Wasserläufe in der Wüste {100f * dryRuns / Math.Max(1, dryCells):0.00} % der Fläche");
-            GD.Print($"  Lava: {vents} Krater, glühend {molten} und erstarrt {solid} Zellen, davon im Wasser {steam} · Oasen {oases}");
+            GD.Print($"  Lava: {vents} Krater, glühend {molten} und erstarrt {solid} Zellen, davon im Wasser {steam} · Oasen {oases} · eingeschlossenes Land {enclosed}");
             var (oldPatches, newPatches) = Patches(seed, basins, world);
             GD.Print($"  Ruhe – Biomflecken je 1000×1000 Kacheln: heute {oldPatches:0}, neu {newPatches:0}");
-            return differ == 0 && uphill == 0 && lost == 0 && highSwamp == 0 && wild == 0 && steam == 0 && clash == 0 && cut == 0 && jumpEdge < 25f && holes == 0;
+            return enclosed == 0 && differ == 0 && uphill == 0 && lost == 0 && highSwamp == 0 && wild == 0 && steam == 0 && clash == 0 && cut == 0 && jumpEdge < 25f && holes == 0;
         }
 
         private static bool Clash(BiomeType a, BiomeType b)

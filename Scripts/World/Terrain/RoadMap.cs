@@ -175,15 +175,15 @@ namespace SurvivorGame.Terrain
             int tx = Mathf.FloorToInt(p.X / _map.TileSizePx), ty = Mathf.FloorToInt(p.Y / _map.TileSizePx);
             v = _map.NaturalBiome(tx, ty) switch
             {
-                BiomeType.Water or BiomeType.HeroTomb or BiomeType.DragonGraveyard or BiomeType.Island => 0f,
+                BiomeType.Water or BiomeType.HeroTomb or BiomeType.DragonGraveyard or BiomeType.Island or BiomeType.Lava => 0f,
                 BiomeType.FrozenWater => 2.5f,
                 BiomeType.Volcano     => 3f,
                 BiomeType.Swamp       => 1.6f,
                 _                     => 1f,
             };
-            if (v > 0f && _map.MaybeWater(tx, ty))   // Abstand zum Ufer halten (die Uferlinie ist bis zu 42 px verschoben)
+            if (v > 0f && (_map.Basins != null || _map.MaybeWater(tx, ty)))   // Abstand zum Ufer halten (die Uferlinie ist bis zu 42 px verschoben)
                 foreach (var (dx, dy) in new[] { (2, 0), (-2, 0), (0, 2), (0, -2) })
-                    if (_map.NaturalBiome(tx + dx, ty + dy) == BiomeType.Water) { v = 0f; break; }
+                    if (_map.NaturalBiome(tx + dx, ty + dy) is BiomeType.Water or BiomeType.Lava) { v = 0f; break; }
             if (v > 0f) v *= 1f + 0.7f * Mathf.Max(0f, _terrain.Noise(p.X / 800f, p.Y / 800f, 51));   // leichte Bögen
             return _ground[n] = v;
         }

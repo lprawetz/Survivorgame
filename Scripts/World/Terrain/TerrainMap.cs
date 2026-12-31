@@ -1,6 +1,7 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace SurvivorGame.Terrain
@@ -23,6 +24,8 @@ namespace SurvivorGame.Terrain
     /// Alles liegt in Bildkoordinaten: height(s) ist die Höhe des Bodens, den man am Punkt s sieht. Weil begehbare
     /// Hänge nichts verdecken, laufen Figuren, Geschosse und Beute weiter auf derselben Ebene wie bisher; nur
     /// Bodenbild, Bewuchs und Felswände richten sich nach der Höhe.
+    ///
+    /// In Welten aus Flussgebieten (Generation 4) kommt die Grundform direkt aus Generation.Basin.Height.
     ///
     ///   1. Grundform – Anteil von Gebirgskacheln in der Umgebung, weich gemittelt (Gitter von 4 Kacheln):
     ///                  außen 0, tief im Gebirge <see cref="PeakHeight"/>. Hänge bleiben dadurch überall begehbar.
@@ -60,7 +63,7 @@ namespace SurvivorGame.Terrain
         private readonly float _chunkPx, _latticePx;
         private readonly int _seed;
         private readonly Dictionary<Vector2I, BiomeType> _biome = new();
-        private readonly Dictionary<Vector2I, Vector2> _soft = new();
+        private readonly Dictionary<Vector2I, Vector3> _soft = new();
         private readonly Dictionary<Vector2I, float> _mass = new();
         private readonly Dictionary<Vector2I, TerrainChunk> _chunks = new();
 
@@ -70,6 +73,7 @@ namespace SurvivorGame.Terrain
         {
             _map = map;
             _seed = map.Seed;
+            _basins = map.Basins;
             _chunkPx = map.ChunkSize * map.TileSizePx;
             _latticePx = Lattice * map.TileSizePx;
             Roads = new RoadMap(map, this);
@@ -89,16 +93,20 @@ namespace SurvivorGame.Terrain
 
         private BiomeType BiomeOf(int x, int y)
         {
+            if (_basins != null) return _basins.CellBiome(x, y);
             var key = new Vector2I(x, y);
             return _biome.TryGetValue(key, out var v) ? v : _biome[key] = _map.NaturalBiome(x * Lattice, y * Lattice);
         }
+
+        /// <summary>Welt aus Flussgebieten (ab Generation 4): Dort steht die Höhe fest und das Biom folgt ihr, nicht umgekehrt.</summary>
+        private readonly Generation.BasinMap _basins;
 
         private bool High(int x, int y) => BiomeOf(x, y) is BiomeType.Mountains or BiomeType.IceMountain;
 
         private static readonly float[] SoftBell = MakeBell(2, 1f);
 
-        /// <summary>Anteil von Hügelland (x: Wiese und Wald) und Dünen (y: Wüste) um einen Gitterpunkt.</summary>
-        private Vector2 Soft(int x, int y)
+        /// <summary>Anteil von Hügelland (x: Wiese und Wald) Dünen (y: Wüste) und Hochebene (z) um einen Gitterpunkt.</summary>
+        private Vector3 Soft(int x, int y)
         {
             var key = new Vector2I(x, y);
             if (_soft.TryGetValue(key, out var v)) return v;
@@ -109,7 +117,9 @@ namespace SurvivorGame.Terrain
                     var b = BiomeOf(x + i, y + j);
                     if (b is BiomeType.Meadow or BiomeType.Forest) v.X += w;
                     else if (b is BiomeType.Desert) v.Y += w;
+                    else if (_basins != null && b is BiomeType.Highland or BiomeType.IceWaste or BiomeType.AshPlain) v.Z += w;
                 }
+            if (_soft.Count > 200_000) _soft.Clear();
             return _soft[key] = v;
         }
 
@@ -117,7 +127,7 @@ namespace SurvivorGame.Terrain
         /// Sanfte Hügel (bis etwa 75 px hoch) und Dünen (bis etwa 55 px, flache Seite nach Westen). land = Anteile aus Soft;
         /// zum Rand des Bioms hin laufen sie aus, damit Ufer und Sümpfe flach bleiben.
         /// </summary>
-        private float Rolling(Vector2 p, Vector2 land)
+        private float Rolling(Vector2 p, Vector3 land)
         {
             float h = 0f, grass = Smooth(0.5f, 1f, land.X), sand = Smooth(0.5f, 1f, land.Y);
             if (grass > 0f)
@@ -135,6 +145,7 @@ namespace SurvivorGame.Terrain
         /// <summary>Gebirgsanteil rund um einen Gitterpunkt (0 … 1).</summary>
         private float Mass(int x, int y)
         {
+            if (_basins != null) return _basins.Height(x, y);   // schon die Höhe selbst
             var key = new Vector2I(x, y);
             if (_mass.TryGetValue(key, out float v)) return v;
             int r = Bell.Length / 2;
@@ -147,6 +158,7 @@ namespace SurvivorGame.Terrain
         /// <summary>Höhe aus dem Gebirgsanteil: steigt vom Rand her an, im Inneren wechseln Gipfel und Täler.</summary>
         private float BaseOf(float mass, float x, float y)
         {
+            if (_basins != null) return mass;
             float k = Smooth(0.36f, 1f, mass);
             return k <= 0f ? 0f : PeakHeight * k * Mathf.Clamp(0.74f + 0.62f * Noise(x / 2700f, y / 2700f, 10), 0.34f, 1.15f);
         }
@@ -199,7 +211,8 @@ namespace SurvivorGame.Terrain
         public TerrainChunk Get(Vector2I chunk)
         {
             if (_chunks.TryGetValue(chunk, out var c)) return c;
-            if (_chunks.Count > 400) _chunks.Clear();
+            if (_chunks.Count > 400)   // die am weitesten entfernten vergessen
+                foreach (var old in _chunks.Keys.OrderByDescending(k => (k - chunk).LengthSquared()).Take(150).ToList()) _chunks.Remove(old);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             c = _chunks[chunk] = Compute(chunk);
             double ms = watch.Elapsed.TotalMilliseconds;
@@ -244,7 +257,7 @@ namespace SurvivorGame.Terrain
             int lx0 = Mathf.FloorToInt(area.Position.X / _latticePx) - 1, ly0 = Mathf.FloorToInt(area.Position.Y / _latticePx) - 1;
             int lw = Mathf.FloorToInt(area.End.X / _latticePx) + 3 - lx0, lh = Mathf.FloorToInt(area.End.Y / _latticePx) + 3 - ly0;
             var mass = new float[lw * lh];
-            var soft = new Vector2[lw * lh];
+            var soft = new Vector3[lw * lh];
             float top = 0f, gentle = 0f;
             for (int y = 0; y < lh; y++)
                 for (int x = 0; x < lw; x++)
@@ -256,7 +269,7 @@ namespace SurvivorGame.Terrain
 
             var crags = new List<Vector2>();
             GameWorld.Instance.Forges?.CollectSites(area.Grow(CragReach + CragTop), crags);
-            bool hills = top > 0.36f, rolling = gentle > 0.5f;   // Gebirge / Hügel und Dünen
+            bool hills = top > (_basins != null ? 0.5f : 0.36f), rolling = gentle > 0.5f;   // Gebirge / Hügel und Dünen
             var segs = Roads.SegmentsNear(area.Grow(RoadReach));
             if (!hills && !rolling && segs.Count == 0) { result.Empty = true; return result; }
 
@@ -292,7 +305,7 @@ namespace SurvivorGame.Terrain
                     float gx = px / _latticePx; int ix = Mathf.FloorToInt(gx);
                     Spline(gx - ix, wx);
                     float m = 0f;
-                    Vector2 land = Vector2.Zero;
+                    Vector3 land = Vector3.Zero;
                     for (int j = 0; j < 4; j++)
                         for (int i = 0; i < 4; i++)
                         {
@@ -303,7 +316,7 @@ namespace SurvivorGame.Terrain
                     float b = BaseOf(m, px, py), up = b / PeakHeight;
 
                     // Hügel: um Dörfer und andere Orte eben, am Fuß der Berge gehen sie in deren Hang über
-                    float roll = rolling ? Rolling(p, land) * (1f - Smooth(10f, 120f, b)) : 0f;
+                    float roll = rolling ? Rolling(p, land) * (1f - (_basins != null ? Smooth(90f, 190f, b) : Smooth(10f, 120f, b))) : 0f;
                     if (roll > 0f)
                         foreach (var c in calm)
                         {
@@ -318,8 +331,11 @@ namespace SurvivorGame.Terrain
                         float d = new Vector2(c.X - px, c.Y - py).Length();
                         if (d < c.Z + CalmFade) quiet = Mathf.Min(quiet, Smooth(c.Z, c.Z + CalmFade, d));
                     }
-                    float outcrop = Outcrop(p, b) * quiet;
-                    float t = b + Mathf.Min(1f, up * 4f) * (Noise(px / 1300f, py / 1300f, 11) * 55f + Noise(px / 230f, py / 230f, 12) * 6f * quiet) + outcrop + roll;
+                    // In der Welt aus Flussgebieten ist auch das Tiefland nicht mehr auf Höhe 0: Fels beginnt erst darüber,
+                    // und Hochebenen bleiben überwiegend frei
+                    float outcrop = _basins != null ? Outcrop(p, b - 70f) * quiet * (1f - 0.85f * Smooth(0.35f, 0.8f, land.Z)) : Outcrop(p, b) * quiet;
+                    float rough = _basins != null ? Smooth(90f, 210f, b) : Mathf.Min(1f, up * 4f);
+                    float t = b + rough * (Noise(px / 1300f, py / 1300f, 11) * 55f + Noise(px / 230f, py / 230f, 12) * 6f * quiet) + outcrop + roll;
                     foreach (var c in crags) t = Mathf.Max(t, b + CragAt(p, c));
                     h[row * Side + col] = Mathf.Max(0f, t);
                     if (inner >= 0) rock[inner] = Mathf.Clamp(outcrop / 60f, 0f, 1f);

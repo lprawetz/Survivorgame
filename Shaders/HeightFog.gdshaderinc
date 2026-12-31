@@ -8,6 +8,7 @@ uniform int terrain_slots = 10;
 uniform float chunk_px = 1024.0;
 
 uniform float fog_eye = 0.0;        // Höhe der Gruppe
+uniform float fog_reach = 1.0;      // so viel tiefer als üblich muss etwas liegen, um im Nebel zu verschwinden
 uniform float fog_strength = 0.0;   // 0 = unten (kein Nebel), 1 = hoch oben im Gebirge
 uniform vec3  fog_color = vec3(0.71, 0.83, 0.86);
 
@@ -19,7 +20,7 @@ vec4 terrain(vec2 q)
 	return textureLod(terrain_tex, vec3(t / (chunk_px / 8.0 + 2.0), round(k.y * float(terrain_slots) + k.x)), 0.0) * vec4(1024.0, 1.0, 1.0, 1.0);
 }
 
-float fogHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float fogHash(vec2 p) { p = mod(p, 289.0); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float fogNoise(vec2 p)
 {
 	vec2 i = floor(p), f = fract(p);
@@ -32,7 +33,7 @@ float fogNoise(vec2 p)
 float heightFog(vec2 p, float h, float time)
 {
 	if (fog_strength <= 0.0) return 0.0;
-	float below = fog_eye - h;
+	float below = (fog_eye - h) / fog_reach;
 	float base = smoothstep(70.0, 220.0, below) * 0.66;
 	float n = fogNoise(p * 0.0021 + vec2(time * 0.020, time * 0.008)) * 0.65 + fogNoise(p * 0.0052 - vec2(time * 0.013, 0.0)) * 0.35;
 	float bank = smoothstep(0.48, 0.70, n) * smoothstep(50.0, 160.0, below) * 0.50;

@@ -34,6 +34,7 @@ namespace SurvivorGame.Terrain
         public static void Prepare(Node world)
         {
             if (int.TryParse(Arg("seed"), out int seed)) world.GetNodeOrNull<Core.SaveSystem>("/root/SaveSystem")?.SetWorldSeed(seed);
+            if (int.TryParse(Arg("gen"), out int gen)) world.GetNode<MapGenerator>("Map").Generation = gen;   // Regeln erproben, bevor sie für neue Welten gelten
         }
 
         public override void _Ready() => Run();
@@ -99,7 +100,8 @@ namespace SurvivorGame.Terrain
 
             // Messorte: Gebirge, Wald und Wiese, möglichst mitten im Biom
             var spots = new List<(string Name, Vector2 Pos)>();
-            foreach (var (name, want) in new[] { ("Gebirge", BiomeType.Mountains), ("Wald", BiomeType.Forest), ("Wiese", BiomeType.Meadow), ("Wueste", BiomeType.Desert) })
+            if (_map.Basins != null) BasinSpots(spots);
+            else foreach (var (name, want) in new[] { ("Gebirge", BiomeType.Mountains), ("Wald", BiomeType.Forest), ("Wiese", BiomeType.Meadow), ("Wueste", BiomeType.Desert) })
             {
                 var found = new List<Vector2>();
                 for (int ring = 0; ring < (want == BiomeType.Desert ? 400 : 90) && found.Count < 3; ring++)
@@ -120,10 +122,11 @@ namespace SurvivorGame.Terrain
             }
             // höchster Punkt der Umgebung (Zoom und Nebel)
             var peak = Vector2.Zero;
+            if (_map.Basins == null)
             for (float y = -16000f; y <= 16000f; y += 320f)
                 for (float x = -16000f; x <= 16000f; x += 320f)
                     if (_terrain.BaseHeight(new Vector2(x, y)) > _terrain.BaseHeight(peak)) peak = new Vector2(x, y);
-            spots.Add(("Gipfel", peak));
+            if (_map.Basins == null) spots.Add(("Gipfel", peak));
             foreach (var f in forges.Take(2)) spots.Add(($"Schmiede{forges.IndexOf(f)}", f));
             // je Weg der höchste Punkt
             int ri = 0;
@@ -139,6 +142,13 @@ namespace SurvivorGame.Terrain
                 if (name.StartsWith("Schmiede")) GD.Print($"ZUGANG {name}: {(ReachesEdge(pos) ? "ja" : "NEIN")}");
                 if (shots != null) GD.Print("LAGEN " + WorldArt.WorldArtLayer.CheckLayers());
                 if (shots != null) await Shot(shots, $"{_map.Seed}_{name}");
+            }
+            // nächstes Heldengrab, soweit bei den Besuchen gefunden
+            if (shots != null && world.HeroTombs.Places.OrderBy(g => g.Position.Length()).FirstOrDefault() is { } grave)
+            {
+                await Visit(player, grave.Position + new Vector2(0f, 120f));
+                await ToSignal(GetTree().CreateTimer(1.0), SceneTreeTimer.SignalName.Timeout);
+                await Shot(shots, $"{_map.Seed}_Grab");
             }
             foreach (var (k, v) in share)
                 if (v.All > 4000) GD.Print($"BEGEHBAR {k,-28} frei={100f * v.Free / v.All:0.0}% erreichbar={100f * v.Reach / v.All:0.0}% n={v.All}");
@@ -178,14 +188,21 @@ namespace SurvivorGame.Terrain
                 await Visit(player, spots[0].Pos);
                 await Frames(120);
                 var times = new List<double>();
+                var born = new List<string>();      // was im Bild des Aussetzers entstanden ist
+                GetTree().NodeAdded += n => { if (n.GetScript().VariantType != Variant.Type.Nil) born.Add(n.GetType().Name); };
+                float pace = float.TryParse(Arg("ride"), out float v) ? v : 9f;      // px je Bild, 9 = gut doppelte Laufgeschwindigkeit
+                int late = _map.Basins?.Store.Late ?? 0;
                 for (int i = 0; i < 900; i++)
                 {
-                    player.GlobalPosition += Vector2.FromAngle(0.6f) * 9f;      // gut doppelte Laufgeschwindigkeit
+                    player.GlobalPosition += Vector2.FromAngle(0.6f) * pace;
                     double terrain = _terrain.ComputeMs, build = WorldArt.WorldArtLayer.BuildMs, prep = _terrain.PrepareMs;
+                    born.Clear();
+                    var gc = GC.GetTotalPauseDuration(); int gen2 = GC.CollectionCount(2);
                     watch.Restart(); await Frames(1); times.Add(watch.Elapsed.TotalMilliseconds);
-                    if (times[^1] > 40) GD.Print($"RUCKLER {times[^1]:0} ms bei {player.GlobalPosition}: Gelände {_terrain.ComputeMs - terrain:0}, Bewuchs samt Gelände {WorldArt.WorldArtLayer.BuildMs - build:0}, Vorausrechnen {_terrain.PrepareMs - prep:0}");
+                    if (times[^1] > 40) GD.Print($"RUCKLER {times[^1]:0} ms bei {player.GlobalPosition}: Gelände {_terrain.ComputeMs - terrain:0}, Bewuchs samt Gelände {WorldArt.WorldArtLayer.BuildMs - build:0}, Vorausrechnen {_terrain.PrepareMs - prep:0}, Speicherbereinigung {(GC.GetTotalPauseDuration() - gc).TotalMilliseconds:0} (Stufe 2: {GC.CollectionCount(2) - gen2}), Skripte je Bild {Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000:0}, Physik {Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000:0}, neu: {string.Join(" ", born.GroupBy(x => x).Select(g => $"{g.Count()}x{g.Key}"))}");
                 }
                 times.Sort();
+                if (_map.Basins != null) GD.Print($"FAHRT Strecke {900 * pace / 64f:0} Kacheln, Flussgebiete zu spät fertig: {_map.Basins.Store.Late - late}, geladen {_map.Basins.Store.Loaded}");
                 GD.Print($"FAHRT Bildzeit ms: Mitte {times[450]:0.0}, 95% {times[855]:0.0}, 99% {times[891]:0.0}, längste {string.Join(" ", times.TakeLast(6).Select(t => t.ToString("0")))}");
             }
 
@@ -237,6 +254,58 @@ namespace SurvivorGame.Terrain
             if (steps > 0) GD.Print($"ABGELAUFEN punkte={steps} blockiert={bad}");
             GD.Print($"ZEIT je Chunk: Gelände Ø {_terrain.ComputeMs / Math.Max(1, _terrain.ComputeCount):0.0} ms, längster {_terrain.ComputeMax:0} ms, n={_terrain.ComputeCount}; Bewuchs Ø {WorldArt.WorldArtLayer.BuildMs / Math.Max(1, WorldArt.WorldArtLayer.BuildCount):0.0} ms");
             GetTree().Quit();
+        }
+
+        /// <summary>Messorte in Welten aus Flussgebieten: Läufe in der Nähe des Starts, dazu der nächste vulkanische und der nächste vereiste Gebirgszug.</summary>
+        private void BasinSpots(List<(string Name, Vector2 Pos)> spots)
+        {
+            var b = _map.Basins; var world = b.Store.World;
+            void Near(string name, Vector2 mid, int reach, Func<int, int, bool> hit, int count = 1)
+            {
+                var found = new List<Vector2>();
+                for (int r = 0; r < reach && found.Count < count; r += 2)
+                    for (int k = 0; k < 8 + r * 2 && found.Count < count; k++)
+                    {
+                        var c = mid + Vector2.FromAngle(Mathf.Tau * k / (8 + r * 2)) * r;
+                        int x = Mathf.RoundToInt(c.X), y = Mathf.RoundToInt(c.Y);
+                        if (!hit(x, y)) continue;
+                        var p = new Vector2(x, y) * 256f;
+                        if (found.All(f => f.DistanceTo(p) > 6000f)) found.Add(p);
+                    }
+                for (int i = 0; i < found.Count; i++) spots.Add(($"{name}{i}", found[i]));
+            }
+            bool All(int x, int y, int r, BiomeType want) => b.CellBiome(x, y) == want && b.CellBiome(x + r, y) == want && b.CellBiome(x - r, y) == want && b.CellBiome(x, y + r) == want && b.CellBiome(x, y - r) == want;
+            BiomeType T(int x, int y) => b.Tile(x * 4, y * 4);
+            Generation.WaterKind Water(int x, int y) => b.Store.Get(world.OwnerAt(x, y, out _, out _)) is { } o && o.Has(x, y, out int i) ? o.Water[i] : default;
+            Near("Wiese", Vector2.Zero, 200, (x, y) => All(x, y, 4, BiomeType.Meadow));
+            Near("Wald", Vector2.Zero, 200, (x, y) => All(x, y, 4, BiomeType.Forest));
+            Near("Bach", Vector2.Zero, 200, (x, y) => Water(x, y) == Generation.WaterKind.Stream, 2);
+            Near("Fluss", Vector2.Zero, 200, (x, y) => Water(x, y) == Generation.WaterKind.River && T(x, y) == BiomeType.Water, 2);
+            Near("Furt", Vector2.Zero, 200, (x, y) => Water(x, y) == Generation.WaterKind.River && T(x, y) == BiomeType.Shallows, 2);
+            Near("Sumpf", Vector2.Zero, 200, (x, y) => All(x, y, 3, BiomeType.Swamp));
+            Near("Gebirge", Vector2.Zero, 200, (x, y) => All(x, y, 3, BiomeType.Mountains), 2);
+            var ranges = new List<Generation.BasinWorld.Range>();
+            for (int y = -4; y <= 4; y++) for (int x = -4; x <= 4; x++) if (world.RangeOf(new Vector2I(x, y)) is { Exists: true } r) ranges.Add(r);
+            foreach (bool fire in new[] { true, false })
+            {
+                var mids = ranges.Where(r => r.Fire == fire).Select(r => (r.A + r.B) * 0.5f).Where(m => m.Length() * 4f > 2000f).OrderBy(m => m.Length()).Take(1).ToList();
+                if (mids.Count == 0) continue;
+                if (fire)
+                {
+                    Near("Lava", mids[0], 160, (x, y) => T(x, y) == BiomeType.Lava, 3);
+                    Near("Kruste", mids[0], 160, (x, y) => T(x, y) == BiomeType.CooledLava);
+                    Near("Vulkan", mids[0], 160, (x, y) => b.CellBiome(x, y) == BiomeType.Volcano && b.Height(x, y) > 600f);
+                }
+                else
+                {
+                    Near("Eisberg", mids[0], 160, (x, y) => All(x, y, 2, BiomeType.IceMountain));
+                    Near("Hochebene", mids[0], 160, (x, y) => All(x, y, 4, BiomeType.IceWaste));
+                    Near("Gipfel", mids[0], 160, (x, y) => b.Height(x, y) > 650f);
+                }
+                if (fire) Near("Weide", mids[0], 160, (x, y) => All(x, y, 3, BiomeType.Highland));
+            }
+            // --only=Name,Name: nur diese Orte
+            if (Arg("only") is { } only) spots.RemoveAll(s => !only.Split(',').Any(s.Name.StartsWith));
         }
 
         private async Task Visit(Player player, Vector2 foot)

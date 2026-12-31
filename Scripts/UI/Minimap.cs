@@ -276,6 +276,9 @@ namespace SurvivorGame.UI
                 case BiomeType.HeroTomb:        return TombSite.ObeliskCyan;
                 case BiomeType.DragonGraveyard: return new Color("#D8D2C0");
                 case BiomeType.Island:          return new Color("#BFC27A");
+                case BiomeType.Shallows:        return new Color("#6FBFD2");
+                case BiomeType.Lava:            return new Color("#F0641E");
+                case BiomeType.CooledLava:      return new Color("#57474A");
             }
             var (group, tint) = BiomeCatalog.Visuals[biome];
             Color baseColor = BiomeCatalog.FallbackColors.TryGetValue(group, out var c) ? c : Colors.Gray;

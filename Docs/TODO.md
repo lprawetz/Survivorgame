@@ -6,18 +6,17 @@ Nur offene Entwicklungspunkte. Keine Test Todos. Erledigtes wird gelöscht – w
 
 Hier einfach formlos reinschreiben, was auffällt – ohne Sortierung, gern in Stichworten.
 Claude sortiert die Punkte bei der nächsten Arbeit in die Abschnitte unten ein (und fragt bei Unklarem nach).
-- Ich habe eine Quest im Wirtshaus angenommen, den Gegner auf der Karte gefunden und dann das Spiel gespeichert und verlassen. Beim neu ins Spiel gehen, war der Gegner nicht mehr vorhanden. Er und die Quest sollten persistent sein.
-- Bei Morvaine soll die Leiste, die die Anzahl der Seelen anzeigt etwas dicker sein, sodass man sowohl die maximale und die aktuelle Anzahl auch als Zahl sichtbar sind.
-- Das update Fläche soll auch Projektile größer machen.
-- Wege sollen auf der Karte und Minimap sichtbar sein.
 
 ## Bugs
 
+- [ ] **Quest verschwindet nach dem Laden**: Quest im Wirtshaus angenommen, Gegner auf der Karte gefunden, gespeichert und
+      verlassen. Nach dem Fortsetzen war der Gegner weg. Quest und Gegner müssen erhalten bleiben (`GameWorld.CaptureSession`/`ApplySession`)
+- [ ] **Upgrade „Fläche“ soll auch Projektile größer machen**
 - [ ] **Fliegende Gegner: Protokoll wieder entfernen**, wenn beim Spielen keine mehr auftauchen
       (`Scripts/Combat/EnemyMotionLog.cs`, Aufruf in `GameWorld._Ready`, `EnemyBase.DescribePush`; schreibt nach
       `user://enemy_motion.log`). Behobene Ursache: genau aufeinander stehende Gegner (`EnemyBase.SeparateFromTwin`)
-- [ ] **Einzelner Ruckler von etwa 0,4 s** beim Erkunden, meist einmal je Lauf. Nur mit Grafik, nicht mit `--headless`; Gelände und
-      Bewuchs sind es nicht. Nachstellen: `--terrain-check --seed=7 --ride` (`Docs/Gelaende.md`), meist nahe (10100, 8000)
+- [ ] **Kurze Ruckler von etwa 0,1 s**, wenn ein Dorf oder Heldengrab in der Ferne entsteht. Der große (0,4 s, Friedhofsboden) ist behoben.
+      Messen: `--terrain-check --seed=21 --ride=30` (`Docs/Gelaende.md`), nennt, was im jeweiligen Bild entstanden ist
 - [ ] **Palmeninsel im Eis**: Im Eisbiom nahe am Wasser gab es einen kleinen grünen Fleck mit Palme. Grüne Inseln darf es
       im Eisgebiet und in dessen direkter Umgebung nicht geben. Wahrscheinliche Ursache: `MapGenerator.NaturalBiome` macht auch aus
       gefrorenem Wasser das Biom `Island` (Palmen, Büsche), und Inseln sind von den Übergangsregeln ausgenommen
@@ -43,6 +42,17 @@ Code: `Scripts/Equipment/` · `Scripts/UI/VillageUI.cs` · `Scripts/World/Villag
       `Scripts/Characters/CharacterData.cs`, `InventoryPanel.ShowAttributeInfo`). Bekannt: Das Inventar rechnet
       Levelup-Upgrades in die Werte ein, erklärt sie aber nur mit Punkten (z. B. Geschosse „höchstens +2“).
       **Offen**: welche Texte sind noch aufgefallen?
+
+## Neue Weltgenerierung (Vorschau)
+
+Code: `Scripts/World/Generation/` · Regeln: `Docs/Generierungsregeln.md` · Technik: `Docs/Gelaende.md`. Schritt 1 (Gelände, Flüsse,
+Lava) ist im Spiel, wählbar über das Häkchen in der Weltwahl.
+
+- [ ] **Schritt 2, Orte**: Dörfer mit mindestens 80 Kacheln Abstand, Legendäre Schmieden nur in großen Gebirgszügen, Gräber und
+      Fähren an den neuen Gewässern prüfen
+- [ ] **Schritt 3, Wege**: Brücken über Flüsse, behelfsmäßige Steinbrücken über große Lavaströme, Trittsteine über kleine
+      (ersetzen die feste Kruste). Wege wirken derzeit im Gebirge zu gerade
+- [ ] **Danach**: für alle neuen Welten einschalten (`WorldList.CurrentGeneration`), Häkchen entfernen
 
 ## Teleport zwischen Dörfern
 
@@ -72,6 +82,8 @@ Code: `Scripts/World/Village/VillageManager.cs` · Karte: `Scripts/UI/WorldMapSc
 
 ## Grafik und Animationen
 
+- [ ] **Morvaines Seelenleiste** etwas dicker, mit aktueller und maximaler Anzahl als Zahl
+- [ ] **Wege auf Karte und Minimap** anzeigen (`Scripts/UI/Minimap.cs`, `WorldMapScreen.cs`, Wege aus `RoadMap`)
 - [ ] **Bestandsaufnahme Fähigkeiten-Animationen**: Welche Fähigkeiten haben noch keine Animation, welche nur eine frühe
       mit wenig Details? Liste erstellen, dann nach Wichtigkeit nacharbeiten (Code: `Scripts/Abilities/`)
 - [ ] **Charaktersprites mit Seiten- und Rückenansicht und sichtbaren Bewegungen** (Laufen, Angreifen) – **erst Weg

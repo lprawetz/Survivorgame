@@ -38,6 +38,8 @@ namespace SurvivorGame
             { BiomeType.Island,          "sea" },
             { BiomeType.DragonGraveyard, "dragon_graveyard" },
             { BiomeType.HeroTomb,        "hero_tomb" },
+            { BiomeType.Lava,            "volcano" },
+            { BiomeType.CooledLava,      "volcano" },
         };
 
         /// <summary>So lange muss die Gruppe im neuen Biom sein, bevor die Musik wechselt.</summary>

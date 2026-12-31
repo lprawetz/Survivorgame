@@ -17,6 +17,7 @@ namespace SurvivorGame.Generation
     ///   4. Täler  – das Wasser gräbt sich ein, sein Bett steigt flussabwärts nie an.
     ///   5. Biome  – aus Höhe, Wasser und Klima; zu kleine Flecken gehen im Nachbarn auf.
     ///   6. Lava   – läuft aus Vulkangipfeln bergab, kühlt dabei ab und erstarrt.
+    ///   7. Übergänge – seichte Stellen im Fluss und tragende Kruste auf der Lava, sodass kein Stück Land eingeschlossen ist.
     /// </summary>
     public sealed class Basin
     {
@@ -32,8 +33,11 @@ namespace SurvivorGame.Generation
         public WaterKind[] Water;
         public LavaKind[]  Lava;
         public byte[]      Down;                  // Nachbar 0 … 7, 255 = Ziel
+        public byte[]      Wide;                  // Wassermenge der Läufe: 32 · log2(Menge / StreamFlow)
+        public bool[]      Open;                  // Fluss: seichte Stelle, glühende Lava: tragende Kruste – hier kommt man hinüber
+        public byte[]      Links;                 // Lava: Bit k = Strom führt weiter zu Nachbar k
 
-        public long Bytes => (long)Mine.Length * (1 + 4 + 1 + 1 + 1 + 1);
+        public long Bytes => (long)Mine.Length * (1 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
         public readonly List<Vector2I> Oases = new(), Vents = new();   // Zellen, für Prüfung und spätere Orte
         public int Orphans;                       // Zellen ohne Verbindung zum Hauptmeer (eigener kleiner Abfluss)
 
@@ -45,21 +49,23 @@ namespace SurvivorGame.Generation
             return x >= 0 && y >= 0 && x < W && y < H && Mine[i];
         }
 
-        public Basin(BasinWorld world, Vector2I id)
+        /// <summary>threads ändert nur die Rechenzeit, nie das Ergebnis.</summary>
+        public Basin(BasinWorld world, Vector2I id, int threads = 4)
         {
             Id = id;
-            var samples = Collect(world);
+            var samples = Collect(world, threads);
             Flood(world, samples, out var order, out var parent, out var level, out var rough);
             var pool = Hollows(world, samples, order, parent, level, rough, out var floor);
             Streams(samples, order, parent, level, floor, pool);
             Classify(world, samples, pool);
             Clean();
             Erupt(world, samples);
+            Crossings(world);
         }
 
         // ─── Zellen des Gebiets ───────────────────────────────────────────
 
-        private BasinWorld.Sample[] Collect(BasinWorld world)
+        private BasinWorld.Sample[] Collect(BasinWorld world, int threads)
         {
             // Grobe Suche nach dem Umriss, dann alles genau
             const int reach = (int)(BasinWorld.Spacing * 1.65f), step = 4, margin = 14;
@@ -75,8 +81,9 @@ namespace SurvivorGame.Generation
             var s = new BasinWorld.Sample[W * H];
             Mine = new bool[W * H]; Height = new float[W * H];
             Biome = new byte[W * H]; Water = new WaterKind[W * H]; Down = new byte[W * H]; Lava = new LavaKind[W * H];
+            Wide = new byte[W * H]; Links = new byte[W * H]; Open = new bool[W * H];
             int count = 0;
-            Parallel.For(1, H - 1, new ParallelOptions { MaxDegreeOfParallelism = 4 }, y =>
+            Parallel.For(1, H - 1, new ParallelOptions { MaxDegreeOfParallelism = threads }, y =>
             {
                 int row = 0;
                 for (int x = 1; x < W - 1; x++)
@@ -267,6 +274,7 @@ namespace SurvivorGame.Generation
                     if (rank[i] == 0) rank[i] = 1; else if (twin[i]) rank[i]++;
                     Water[i] = rank[i] >= 2 ? WaterKind.River : WaterKind.Stream;
                     Height[i] = MathF.Max(Height[i], floor[i]);
+                    Wide[i] = (byte)Math.Clamp(32f * MathF.Log2(flow[i] / StreamFlow), 0f, 255f);
                 }
                 if (p < 0) continue;
                 flow[p] += flow[i];
@@ -451,6 +459,8 @@ namespace SurvivorGame.Generation
                     if (!Mine[at]) continue;
                     float heat = 0.7f + 0.5f * ((h >> (16 + f * 3) & 7) / 7f);
                     if (Water[at] == WaterKind.None) Lava[vent + Math.Sign(y - vent / W) * W + Math.Sign(x - vent % W)] = LavaKind.Molten;
+                    int last = vent + Math.Sign(y - vent / W) * W + Math.Sign(x - vent % W);
+                    if (Lava[last] != LavaKind.None) Link(vent, last);
                     trail.Clear();
                     bool quenched = false;
                     while (heat > 0f)
@@ -459,6 +469,8 @@ namespace SurvivorGame.Generation
                         trail.Add(at);
                         var kind = heat > 0.45f ? LavaKind.Molten : LavaKind.Solid;
                         if (kind > Lava[at]) Lava[at] = kind;
+                        if (Lava[last] != LavaKind.None) Link(last, at);
+                        last = at;
                         int n = Next(at);
                         if (n < 0 || Water[n] != WaterKind.None) { quenched = true; break; }
                         float drop = Height[at] - Height[n];
@@ -489,6 +501,99 @@ namespace SurvivorGame.Generation
                     }
         }
 
+        /// <summary>Zwei benachbarte Lavazellen gehören zum selben Strom.</summary>
+        private void Link(int a, int b)
+        {
+            for (int k = 0; k < 8; k++)
+            {
+                if (Neighbour(a, k) == b) Links[a] |= (byte)(1 << k);
+                if (Neighbour(b, k) == a) Links[b] |= (byte)(1 << k);
+            }
+        }
+
+        public int Neighbour(int i, int k) => i + DY[k] * W + DX[k];
+
+        // ─── 7. Übergänge ─────────────────────────────────────────────────
+
+        private const int FordEvery = 16, CrustEvery = 9;             // im Mittel jede wievielte Zelle eines Laufs
+        public int Enclosed;                                          // Landstücke ohne Ausgang, obwohl nur ein Lauf dazwischenliegt (soll 0 sein)
+
+        private void Crossings(BasinWorld world)
+        {
+            bool Pick(int i, int salt, int every) => world.Mix(Origin.X + i % W, Origin.Y + i / W, salt) % (uint)every == 0;
+            var vent = new HashSet<int>();
+            foreach (var v in Vents) vent.Add((v.Y - Origin.Y) * W + v.X - Origin.X);
+            for (int i = 0; i < W * H; i++)
+                if (Water[i] == WaterKind.River) Open[i] = Pick(i, 91, FordEvery) || (Next(i) is >= 0 and var n && Pick(n, 91, FordEvery));
+                else if (Lava[i] == LavaKind.Molten && !vent.Contains(i)) Open[i] = !IsPool(i) && Pick(i, 92, CrustEvery);
+
+            for (int round = 0; round < 6; round++)
+            {
+                Enclosed = OpenPockets(vent);
+                if (Enclosed == 0) break;
+            }
+        }
+
+        /// <summary>Fläche aus glühender Lava statt eines Stroms.</summary>
+        public bool IsPool(int i)
+        {
+            int around = 0;
+            for (int k = 0; k < 8; k++) if (Lava[Neighbour(i, k)] == LavaKind.Molten) around++;
+            return around >= 5;
+        }
+
+        /// <summary>Kein Durchkommen: tiefes Wasser oder glühende Lava ohne Übergang.</summary>
+        private bool Shut(int i) => Water[i] is WaterKind.Sea or WaterKind.Lake || ((Water[i] == WaterKind.River || Lava[i] == LavaKind.Molten) && !Open[i]);
+
+        /// <summary>
+        /// Sucht Landstücke, die ringsum von Läufen eingeschlossen sind, und öffnet jeweils den kürzesten Weg hinaus.
+        /// Gibt zurück, wie viele es waren. Inseln in Meer und Seen zählen nicht (Fähren und Stege).
+        /// </summary>
+        private int OpenPockets(HashSet<int> vent)
+        {
+            var part = new int[W * H];                                    // 0 = noch nicht besucht, 1 = nach außen offen, sonst eigenes Stück
+            var cells = new List<int>();
+            var closed = new List<List<int>>();
+            int next = 2;
+            for (int start = 0; start < W * H; start++)
+            {
+                if (!Mine[start] || part[start] != 0 || Shut(start)) continue;
+                bool outside = false;
+                cells.Clear(); cells.Add(start); part[start] = next;
+                for (int q = 0; q < cells.Count; q++)
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int n = Neighbour(cells[q], k);
+                        if (!Mine[n]) { outside = true; continue; }
+                        if (part[n] == 0 && !Shut(n)) { part[n] = next; cells.Add(n); }
+                    }
+                if (outside) foreach (int i in cells) part[i] = 1;
+                else { if (cells.Count >= 3) closed.Add(new List<int>(cells)); next++; }
+            }
+            int opened = 0;
+            var from = new Dictionary<int, int>();
+            foreach (var pocket in closed)
+            {
+                from.Clear();
+                var queue = new Queue<int>(pocket);
+                foreach (int i in pocket) from[i] = -1;
+                int own = part[pocket[0]], hit = -1;
+                while (hit < 0 && queue.TryDequeue(out int i))
+                    for (int k = 0; k < 4; k++)
+                    {
+                        int n = Neighbour(i, k);
+                        if (!Mine[n] || from.ContainsKey(n)) continue;
+                        if (!Shut(n)) { if (part[n] == own) continue; from[n] = i; hit = n; break; }
+                        if (Water[n] is WaterKind.Sea or WaterKind.Lake || vent.Contains(n)) continue;
+                        from[n] = i; queue.Enqueue(n);
+                    }
+                if (hit < 0) continue;
+                opened++;
+                for (int i = from[hit]; i >= 0; i = from[i]) if (Shut(i)) Open[i] = true;
+            }
+            return opened;
+        }
+
         /// <summary>Prüfsumme für den Vergleich zweier Berechnungen.</summary>
         public ulong Hash()
         {
@@ -496,7 +601,7 @@ namespace SurvivorGame.Generation
             unchecked
             {
                 for (int i = 0; i < Mine.Length; i++)
-                    if (Mine[i]) h = (((h ^ (uint)BitConverter.SingleToInt32Bits(Height[i])) * 1099511628211) ^ Biome[i] ^ ((ulong)Water[i] << 8) ^ ((ulong)Down[i] << 16) ^ ((ulong)Lava[i] << 24)) * 1099511628211;
+                    if (Mine[i]) h = (((h ^ (uint)BitConverter.SingleToInt32Bits(Height[i])) * 1099511628211) ^ Biome[i] ^ ((ulong)Water[i] << 8) ^ ((ulong)Down[i] << 16) ^ ((ulong)Lava[i] << 24) ^ (Open[i] ? 1ul << 32 : 0)) * 1099511628211;
             }
             return h;
         }

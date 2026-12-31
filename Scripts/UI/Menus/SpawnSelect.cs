@@ -140,6 +140,7 @@ namespace SurvivorGame.UI.Menus
         private Label         _seedLabel;
         private VBoxContainer _worldBox;
         private LineEdit      _seedEdit;
+        private CheckBox      _previewBox;
         private readonly List<WorldList.Entry> _worlds = new();
         private readonly List<Button>          _worldButtons = new(); // Welten + „Neue Zufallswelt“
         private bool _worldMode;
@@ -194,6 +195,13 @@ namespace SurvivorGame.UI.Menus
             create.AddThemeFontSizeOverride("font_size", 13);
             create.Pressed += () => CreateWorld(_seedEdit.Text);
             seedRow.AddChild(create);
+            _previewBox = new CheckBox
+            {
+                Text = "Neue Weltgenerierung", FocusMode = FocusModeEnum.None,
+                TooltipText = "Vorschau: berechnete Flüsse, große Gebirgszüge, Lava.\nGilt nur für neu erzeugte Welten. Orte und Wege können sich\nin solchen Welten bis zur Fertigstellung noch verschieben.",
+            };
+            _previewBox.AddThemeFontSizeOverride("font_size", 12);
+            col.AddChild(_previewBox);
 
             RebuildWorldList();
         }
@@ -211,7 +219,7 @@ namespace SurvivorGame.UI.Menus
             foreach (var w in _worlds)
             {
                 var entry = w;
-                string sub = entry.HasMap ? "Karte vorhanden" : "noch unerkundet";
+                string sub = (entry.Preview ? "Vorschau  ·  " : "") + (entry.HasMap ? "Karte vorhanden" : "noch unerkundet");
                 string ago = WorldList.Ago(entry.LastPlayed);
                 var b = new Button
                 {
@@ -238,7 +246,7 @@ namespace SurvivorGame.UI.Menus
         {
             int seed = WorldList.ParseSeed(text);
             if (seed == 0) seed = SaveSystem.CreateRandomSeed();
-            WorldList.Touch(seed, string.IsNullOrWhiteSpace(text) ? null : text);
+            WorldList.Touch(seed, string.IsNullOrWhiteSpace(text) ? null : text, _previewBox.ButtonPressed);
             _seedEdit.Text = "";
             _seedEdit.ReleaseFocus();
             SelectWorld(seed, null);

@@ -1,6 +1,6 @@
 // Weltboden im Stil der Stilprobe – alle Biome.
 // biome_tex (1 Pixel je Kachel, nächster Nachbar): R = Biom-Index + 1 (0 = nicht geladen), G = Wald, B = Wasser.
-// biome_soft ist dieselbe Textur weich gefiltert: G = Waldanteil, B = Wasseranteil (für Ufer und Waldrand).
+// biome_soft ist dieselbe Textur weich gefiltert: G = Waldanteil, B = Wasseranteil, A = Glut (für Ufer und Waldrand).
 // Biomgrenzen werden mit Pinselstrich-Rauschen verschoben. Alle Farben sind exakt Palettenfarben
 // (Rampenstufen, kein Dithering). Wasser und Lava bewegen sich in ganzen Schritten (Pixel-Look).
 shader_type canvas_item;
@@ -10,6 +10,8 @@ uniform sampler2D biome_soft : filter_linear, repeat_disable;
 uniform vec2 biome_origin;      // erste Kachel der Textur
 uniform float biome_size = 96.0; // Kacheln je Seite
 uniform float tile_px = 64.0;
+uniform bool  basins = false;       // Welt aus Flussgebieten (ab Generation 4): echte Lava, genaues Rauschen auch weit draußen
+uniform float snow_line = 455.0;   // Höhe, ab der im Gebirge Schnee liegt
 #include "res://Shaders/HeightFog.gdshaderinc"
 
 varying vec2 world_pos;
@@ -164,10 +166,15 @@ const int B_COLDSTEPPE = 18;
 const int B_ISLAND = 19;
 const int B_DRAGON = 20;
 const int B_TOMB = 21;
+const int B_SHALLOWS = 22;
+const int B_LAVA = 23;
+const int B_COOLED = 24;
 
 const int FLOWERS[4] = int[4](6, 29, 42, 62); // Neutral_7, Bernstein_5, Haut_4, Tod_5
 
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// Weit vom Ursprung reicht die Genauigkeit nicht (Streifen im Boden): dort wiederholt sich das Rauschen alle 289 Zellen.
+// Dasselbe in WaterMap.Hash.
+float hash(vec2 p) { if (basins) p = mod(p, 289.0); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p)
 {
 	vec2 i = floor(p), f = fract(p);
@@ -205,7 +212,6 @@ bool crack(vec2 p, float freq, float seed, float w) { return ridge(p, freq, seed
 
 const float TREE_LINE = 150.0;    // Höhenstufen wie im Bewuchs (TerrainMap.TreeLine, ShrubLine)
 const float SHRUB_LINE = 250.0;
-const float SNOW_LINE = 455.0;
 const float ROAD_FREE = 76.0;     // so nah am Weg gilt kein Hang als Wand (TerrainMap.RoadFree)
 
 float heightAt(vec2 q) { return terrain(q).r; }
@@ -251,6 +257,7 @@ void fragment()
 	vec4 soft = texture(biome_soft, (bp / tile_px - biome_origin) / biome_size);
 	float forest_w = texture(biome_soft, (p / tile_px - biome_origin) / biome_size).g; // weicher Waldanteil
 	float water_w = soft.b;                                // weicher Wasseranteil an der Grenze
+	float glow_w = soft.a;                                 // weicher Anteil glühender Lava
 
 	float big = fbm(p * 0.004, 3);                          // große helle/dunkle Flächen
 	float strokes = fbm(uv * vec2(0.035, 0.16), 3);         // lange Pinselstriche
@@ -294,7 +301,7 @@ void fragment()
 	float bladeChance = 0.85;
 	bool flowers = false;
 	bool frozen = id == B_FROZEN || id == B_ICEWASTE || id == B_ICEMOUNT || id == B_FROSTCOAST || id == B_GLACIER || id == B_ASHSNOW;
-	bool wet = id == B_WATER || id == B_FROZEN;
+	bool wet = id == B_WATER || id == B_FROZEN || id == B_SHALLOWS || id == B_LAVA;
 
 	if (id == B_MEADOW || id == B_ISLAND || id == B_WETMEADOW)
 	{
@@ -379,6 +386,43 @@ void fragment()
 		float foam = 0.56 + 0.025 * sin(TIME * 1.4 + (p.x + p.y) * 0.02);
 		if (water_w < foam && fbm(p * 0.15 + vec2(t6 * 0.7, 0.0), 2) > 0.38) col = water_w < foam - 0.03 ? PAL[6] : PAL[48];
 	}
+	else if (id == B_SHALLOWS)
+	{
+		// Seichtes Wasser: Kiesgrund scheint durch, helle Wellenlinien wandern darüber
+		float bed = fbm(p * vec2(0.045, 0.06) + 3.0, 2);
+		col = rp(R_SHALLOW, 0.62 + (fine - 0.5) * 0.7 + (big - 0.5) * 0.3);
+		if (bed > 0.68) col = PAL[bed > 0.74 ? 50 : 46];
+		vec2 gc = floor(p / 13.0);
+		vec2 gp = gc * 13.0 + floor(vec2(hash(gc + 0.7), hash(gc + 1.7)) * 9.0) + 0.5;
+		if (hash(gc + 4.2) < 0.20) { if (at(p, gp) || at(p, gp + vec2(1.0, 0.0))) col = PAL[55]; else if (at(p, gp + vec2(0.0, 1.0)) || at(p, gp + vec2(1.0, 1.0))) col = PAL[19]; }
+		vec2 wv = vec2(p.x + t6 * 7.0, p.y);
+		vec2 wc = floor(wv / vec2(22.0, 8.0));
+		vec2 wo = wv - wc * vec2(22.0, 8.0);
+		if (hash(wc + 5.3 + floor(t6 * 0.7)) < 0.30 && abs(wo.y - 3.5) < 0.5 && wo.x > 4.0 && wo.x < 9.0 + floor(hash(wc + 1.1) * 8.0)) col = PAL[48];
+		if (wall == 1)
+		{
+			// Wasserfall: senkrechte, fallende Streifen
+			float run = fbm(vec2(p.x * 0.16, p.y * 0.018 - t6 * 1.3), 2);
+			col = run > 0.60 ? PAL[6] : run > 0.48 ? PAL[48] : run > 0.36 ? PAL[47] : PAL[46];
+		}
+	}
+	else if (id == B_LAVA)
+	{
+		// Glühende Lava: zähe helle Bahnen, dunkle Schollen treiben darauf, zum Rand hin dunkler
+		vec2 lp = p * 0.018 + (vec2(fbm(p * 0.012 + 5.0, 2), fbm(p * 0.012 + 25.0, 2)) - 0.5) * 2.2 - vec2(t6 * 0.05, t6 * 0.08);
+		float hot = fbm(lp, 3);
+		col = rp(R_LAVA, 0.10 + (hot - 0.30) * 1.9 + (glow_w - 0.6) * 0.5);
+		float skin = fbm(p * 0.030 - vec2(t6 * 0.03, t6 * 0.05), 3);
+		if (skin > 0.63) col = skin > 0.655 ? rp(R_BASALT, 0.75) : PAL[34];
+		if (glow_w < 0.56) col = glow_w < 0.52 ? PAL[34] : PAL[30];
+	}
+	else if (id == B_COOLED)
+	{
+		// Erstarrt: dunkle Wülste, in wenigen Ritzen glimmt es noch
+		float rope = fract(fbm(p * 0.012 + 8.0, 3) * 9.0 + p.y * 0.012);
+		col = rp(R_BASALT, 0.42 + (rope < 0.18 ? -0.30 : rope > 0.75 ? 0.22 : 0.0) + (s - 0.5) * 0.7 + (fine - 0.5) * 0.3);
+		if (crack(p, 0.011, 6.0, 0.006)) col = hash(floor(p / 9.0) + floor(TIME * 1.5)) < 0.5 ? PAL[30] : PAL[34];
+	}
 	else if (id == B_FROZEN)
 	{
 		col = rp(R_ICE, 0.55 + (big - 0.5) * 0.5 + (strokes - 0.5) * 0.25);
@@ -405,7 +449,7 @@ void fragment()
 		float gaps = fbm(uv * vec2(0.022, 0.06) + 3.0, 3);
 		float bare = smoothstep(TREE_LINE - 30.0, SHRUB_LINE + 40.0, t);        // Anteil offener Boden
 		bool grass = gaps > 0.26 + bare * 0.48;
-		if (t > SNOW_LINE || (ice && t > SHRUB_LINE - 60.0 && gaps > 0.42)) col = rp(R_SNOW, min(0.62 + (s - 0.5) * 1.1, 0.80));
+		if (t > snow_line || (ice && t > SHRUB_LINE - 60.0 && gaps > 0.42)) col = rp(R_SNOW, min(0.62 + (s - 0.5) * 1.1, 0.80));
 		else if (grass)
 		{
 			if (ice) { col = rp(R_SNOW, 0.6 + (s - 0.5) * 1.0); if (gaps < 0.34 + bare * 0.48) col = rp(R_COLD, s); }
@@ -439,7 +483,8 @@ void fragment()
 		float vein = ridge(p, scar ? 0.008 : 0.005, 7.0);
 		float width = scar ? 0.010 : 0.022 + 0.01 * fbm(p * 0.01, 2);
 		float flow = fbm(vec2(p.x * 0.03 - t6 * 0.6, p.y * 0.03), 2);
-		if (vein < width * 0.55) col = rp(R_LAVA, 0.55 + (flow - 0.5) * 1.4 + (width * 0.55 - vein) / width * 0.8);
+		if (basins) { if (vein < width * 0.30) col = PAL[64]; else if (vein < width * 0.5) col = rp(scar ? R_SCAR : R_BASALT, s - 0.25); }   // nur Risse: was glüht, sperrt auch
+		else if (vein < width * 0.55) col = rp(R_LAVA, 0.55 + (flow - 0.5) * 1.4 + (width * 0.55 - vein) / width * 0.8);
 		else if (vein < width) col = rp(R_LAVA, 0.05 + (flow - 0.5) * 0.4);
 		else if (vein < width * 1.6 && !scar) col = PAL[20];                                                     // Glutsaum
 		vec2 ec = floor(p / 30.0);                                                                          // Funken
@@ -513,7 +558,15 @@ void fragment()
 	// Ufer: Land neben Wasser bekommt einen Sandsaum, nasser Sand direkt an der Kante
 	if (!wet && !frozen && water_w > 0.20)
 	{
-		col = rp(R_BEACH, 0.35 + (fine - 0.5) * 0.5 + (big - 0.5) * 0.3 - (water_w > 0.38 ? 0.35 : 0.0));
+		bool rocky = id == B_MOUNTAIN || id == B_HIGHLAND || id == B_VOLCANO || id == B_SCARRED || id == B_ASHPLAIN || id == B_COOLED;
+		col = rp(rocky ? R_GRAVEL : R_BEACH, 0.35 + (fine - 0.5) * 0.5 + (big - 0.5) * 0.3 - (water_w > 0.38 ? 0.35 : 0.0));
+		blades = -1; flowers = false;
+	}
+
+	// Neben glühender Lava: verbrannter, rötlich angestrahlter Saum
+	if (!wet && glow_w > 0.14)
+	{
+		col = glow_w > 0.40 ? PAL[20] : rp(R_SCAR, 0.45 + (fine - 0.5) * 0.7);
 		blades = -1; flowers = false;
 	}
 
@@ -562,7 +615,7 @@ void fragment()
 
 	// Wege zwischen den Dörfern: ausgetretene Erde mit unregelmäßigem Rand, Kieseln und Fahrspuren
 	float path = (1.0 - ter.g) * 256.0 + (fbm(p * 0.035, 3) - 0.5) * 34.0;
-	if (ter.a > 0.5 && path < 42.0 && id != B_WATER && wall == 0)
+	if (ter.a > 0.5 && path < 42.0 && id != B_WATER && id != B_SHALLOWS && id != B_LAVA && wall == 0)
 	{
 		int off = frozen ? R_GRAVEL : R_ROAD;
 		float rs = s + 0.08 + (fine - 0.5) * 0.25;

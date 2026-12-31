@@ -40,7 +40,7 @@ namespace SurvivorGame.Poi
         private static readonly BiomeType[] Blocked =
         {
             BiomeType.Water, BiomeType.FrozenWater, BiomeType.Mountains, BiomeType.IceMountain,
-            BiomeType.Volcano, BiomeType.HeroTomb,
+            BiomeType.Volcano, BiomeType.HeroTomb, BiomeType.Shallows, BiomeType.Lava,
         };
         private static readonly BiomeType[] TreeBiomes = { BiomeType.Forest, BiomeType.Meadow, BiomeType.WetMeadow, BiomeType.Highland, BiomeType.Swamp };
         private static readonly BiomeType[] WaterBiomes = { BiomeType.Water, BiomeType.FrozenWater };

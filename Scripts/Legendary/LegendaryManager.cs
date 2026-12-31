@@ -324,7 +324,7 @@ namespace SurvivorGame.Legendary
         }
 
         private static bool Walkable(BiomeType b) =>
-            b is not (BiomeType.Water or BiomeType.FrozenWater or BiomeType.Mountains or BiomeType.IceMountain or BiomeType.Volcano);
+            b is not (BiomeType.Water or BiomeType.FrozenWater or BiomeType.Mountains or BiomeType.IceMountain or BiomeType.Volcano or BiomeType.Shallows or BiomeType.Lava);
 
         private static bool TryShore(MapGenerator map, ref Vector2 p, RandomNumberGenerator rng)
         {

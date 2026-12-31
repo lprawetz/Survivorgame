@@ -20,6 +20,9 @@ namespace SurvivorGame
     ///   4. Sumpfgrenze – Sumpfgebiete werden durch ein leicht gewelltes Raster aus
     ///                  Nasswiese getrennt, sodass kein Sumpf größer als 800 Tiles wird.
     ///
+    /// Ab Generation 4 gilt das alles nicht mehr: Dort kommen Höhe, Wasser und Biome aus berechneten Flussgebieten
+    /// (Generation.BasinMap, Regeln in Docs/Generierungsregeln.md).
+    ///
     /// Das TileSet wird zur Laufzeit aus den Biom-Texturen gebaut (BiomeCatalog), falls im
     /// Editor keines zugewiesen ist.
     /// </summary>
@@ -117,8 +120,14 @@ namespace SurvivorGame
                 _temperatureNoise.FractalOctaves = 1;
             }
 
+            if (Generation >= 4) Basins = new Generation.BasinMap(_seed);
+
             BuildTileSet();
         }
+
+        /// <summary>Welt aus Flussgebieten (ab Generation 4), sonst null.</summary>
+        public Generation.BasinMap Basins { get; private set; }
+        private float _aheadTimer;
 
         private void SetupNoise(FastNoiseLite noise, int seedOffset, float frequency)
         {
@@ -131,6 +140,11 @@ namespace SurvivorGame
         {
             var anchors = GetPlayerChunks();
             if (anchors.Count == 0) return;
+            if (Basins != null && (_aheadTimer -= (float)delta) <= 0f)
+            {
+                _aheadTimer = 0.5f;
+                foreach (var a in anchors) Basins.Prepare(a * ChunkSize);
+            }
 
             // Fehlende Chunks sammeln und nach Nähe sortiert mit Zeitbudget erzeugen
             var missing = new List<(Vector2I Chunk, int Dist)>();
@@ -254,7 +268,7 @@ namespace SurvivorGame
         /// <summary>Sucht spiralförmig vom Weltzentrum aus einen guten Startplatz (Wiese/Wald).</summary>
         public Vector2 FindSpawnPoint()
         {
-            for (int r = 0; r < 300; r += 2)
+            for (int r = 0; r < (Basins != null ? 1200 : 300); r += 2)
                 for (int i = -r; i <= r; i += 2)
                     foreach (var t in new[] { new Vector2I(i, -r), new Vector2I(i, r), new Vector2I(-r, i), new Vector2I(r, i) })
                     {
@@ -287,6 +301,7 @@ namespace SurvivorGame
         /// </summary>
         public bool IsNaturalHeroTomb(int x, int y)
         {
+            if (Basins != null) return false;   // Gräber bekommen dort immer eine eigene Insel (AddForcedTomb)
             if (_altitudeNoise.GetNoise2D(x, y) >= -0.5f) return false;
             if (_islandNoise.GetNoise2D(x, y)   <= 0.45f) return false;
             if (_specialNoise.GetNoise2D(x, y)  <= 0.45f) return false;
@@ -295,7 +310,7 @@ namespace SurvivorGame
         }
 
         /// <summary>Natürliche Insel an diesem Tile (ohne Cache, wie in RawBiome; Gräber und Drachenfriedhöfe zählen mit).</summary>
-        public bool IsNaturalIsland(int x, int y) =>
+        public bool IsNaturalIsland(int x, int y) => Basins != null ? Basins.Tile(x, y) == BiomeType.Island :
             _altitudeNoise.GetNoise2D(x, y) < -0.5f && _islandNoise.GetNoise2D(x, y) > 0.45f;
 
         /// <summary>
@@ -303,7 +318,7 @@ namespace SurvivorGame
         /// winzige Flecken im See werden beim Bereinigen noch zu Wasser). Spart die teure Biomabfrage in
         /// unerforschtem Gelände.
         /// </summary>
-        public bool MaybeWater(int x, int y) => _altitudeNoise.GetNoise2D(x, y) < -0.2f;
+        public bool MaybeWater(int x, int y) => Basins != null ? Basins.MaybeWater(x, y) : _altitudeNoise.GetNoise2D(x, y) < -0.2f;
 
         /// <summary>
         /// Legt eine Grabinsel (Grab der Helden mit Inselrand) an einem Tile an; das Wasser drumherum bleibt,
@@ -370,6 +385,7 @@ namespace SurvivorGame
         /// <summary>Rohbiom ohne Zwischenspeicher und ohne Bereinigung (für Gelände und Wegsuche über große Flächen).</summary>
         public BiomeType NaturalBiome(int x, int y)
         {
+            if (Basins != null) return Basins.Tile(x, y);
             float dist     = Mathf.Sqrt((float)x * x + (float)y * y);
             float altitude = _altitudeNoise.GetNoise2D(x, y);
             float moisture = _moistureNoise.GetNoise2D(x, y);
@@ -587,6 +603,7 @@ namespace SurvivorGame
         private BiomeType DetermineBiome(int x, int y)
         {
             if (_forcedTombs.Count > 0 && TryForcedBiome(x, y, out var forced)) return forced;
+            if (Basins != null) return Basins.Tile(x, y);
 
             BiomeType self = CleanedBiome(x, y);
             if (IsExemptFromMinSize(self)) return self;
