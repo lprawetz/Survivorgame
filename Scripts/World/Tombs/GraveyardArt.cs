@@ -1,5 +1,6 @@
 using Godot;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using SurvivorGame.Villages;
 
 namespace SurvivorGame.Tombs
@@ -25,6 +26,7 @@ namespace SurvivorGame.Tombs
         private static readonly Color MoundDk = new("1B051C");   // Neutral_1
         private static readonly Color MoundLt = new("5F3029");   // Erde_1
 
+        /// <summary>Das Bild wird im Hintergrund gemalt (sonst stockt das Spiel rund 0,4 s) und erscheint kurz darauf.</summary>
         /// <param name="half">Halbe Ausdehnung der Grabfläche (px).</param>
         /// <param name="crypt">Fußpunkt der Krypta (relativ zur Mitte).</param>
         /// <param name="graves">Fußpunkte der Grabsteine (relativ zur Mitte).</param>
@@ -32,7 +34,35 @@ namespace SurvivorGame.Tombs
         {
             Vector2 R = half + new Vector2(40f, 40f);
             int nx = Mathf.CeilToInt(R.X * 2f / Texel), ny = Mathf.CeilToInt(R.Y * 2f / Texel);
-            var img = Image.CreateEmpty(nx, ny, false, Image.Format.Rgba8);
+            var sprite = new Sprite2D
+            {
+                Centered      = false,
+                Position      = -R,
+                Scale         = new Vector2(Texel, Texel),
+                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
+                ZIndex        = -8,
+                ZAsRelative   = false,
+            };
+            Task.Run(() =>
+            {
+                byte[] pixels = Paint(half, crypt, graves, seed, R, nx, ny);
+                Callable.From(() =>
+                {
+                    if (GodotObject.IsInstanceValid(sprite))
+                        sprite.Texture = ImageTexture.CreateFromImage(Image.CreateFromData(nx, ny, false, Image.Format.Rgba8, pixels));
+                }).CallDeferred();
+            });
+            return sprite;
+        }
+
+        private static byte[] Paint(Vector2 half, Vector2 crypt, IReadOnlyList<Vector2> graves, uint seed, Vector2 R, int nx, int ny)
+        {
+            var pixels = new byte[nx * ny * 4];
+            void Put(int x, int y, Color c)
+            {
+                int i = (y * nx + x) * 4;
+                pixels[i] = (byte)c.R8; pixels[i + 1] = (byte)c.G8; pixels[i + 2] = (byte)c.B8; pixels[i + 3] = (byte)c.A8;
+            }
 
             Rect2 plaza = new(crypt.X - 190f, crypt.Y - 100f, 380f, 160f);
             float pathTop = crypt.Y + 40f, pathHalf = 34f;
@@ -75,7 +105,7 @@ namespace SurvivorGame.Tombs
                         bool joint = jx < 2f || jy < 2f;
                         // abgetretene Kanten: einzelne Platten fehlen am Wegrand
                         float edgeDist = onPath && !onPlaza ? pathHalf - Mathf.Abs(w.X) : 99f;
-                        if (edgeDist < 6f && Noise(w.X * 0.1f, w.Y * 0.1f, seed + 11) < 0.45f) { img.SetPixel(x, y, c); continue; }
+                        if (edgeDist < 6f && Noise(w.X * 0.1f, w.Y * 0.1f, seed + 11) < 0.45f) { Put(x, y, c); continue; }
                         float slabTone = VillageArt.Hash(Mathf.FloorToInt(w.X / 34f), Mathf.FloorToInt(w.Y / 26f), seed + 13);
                         c = joint ? Joint : slabTone > 0.65f ? Slab : SlabDk;
                         if (!joint && h > 0.97f) c = Joint;
@@ -90,19 +120,9 @@ namespace SurvivorGame.Tombs
                         c = e > 0.78f ? MoundDk : (m.Y < -10f && e < 0.3f ? MoundLt : Mound);
                         break;
                     }
-                    img.SetPixel(x, y, c);
+                    Put(x, y, c);
                 }
-
-            return new Sprite2D
-            {
-                Texture       = ImageTexture.CreateFromImage(img),
-                Centered      = false,
-                Position      = -R,
-                Scale         = new Vector2(Texel, Texel),
-                TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
-                ZIndex        = -8,
-                ZAsRelative   = false,
-            };
+            return pixels;
         }
 
         private static float Noise(float x, float y, uint s)

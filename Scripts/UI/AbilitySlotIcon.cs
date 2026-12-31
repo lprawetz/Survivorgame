@@ -45,7 +45,8 @@ namespace SurvivorGame.UI
 
             // Abklingzeit: grauer Sektor, der im Uhrzeigersinn kleiner wird
             float ratio = Ability.CooldownRatio;
-            if (ratio > 0.001f)
+            if (ratio > 0.995f) DrawRect(rect, Clock);   // voller Kreis: Anfang und Ende fielen zusammen, kein gültiges Vieleck
+            else if (ratio > 0.001f)
             {
                 Vector2 c = Size / 2f;
                 int steps = Mathf.Max(3, (int)(64 * ratio));

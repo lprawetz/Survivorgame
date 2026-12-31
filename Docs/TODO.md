@@ -7,18 +7,66 @@ Nur offene Entwicklungspunkte. Keine Test Todos. Erledigtes wird gelöscht – w
 Hier einfach formlos reinschreiben, was auffällt – ohne Sortierung, gern in Stichworten.
 Claude sortiert die Punkte bei der nächsten Arbeit in die Abschnitte unten ein (und fragt bei Unklarem nach).
 
-## Großprojekt: Levelup und Upgrades neu
+## Bugs
 
-Code: `Scripts/Combat/ExperienceSystem.cs`, `Scripts/UI/LevelUpUI.cs`, `Scripts/Characters/CharacterData.cs`
+- [ ] **Quest verschwindet nach dem Laden**: Quest im Wirtshaus angenommen, Gegner auf der Karte gefunden, gespeichert und
+      verlassen. Nach dem Fortsetzen war der Gegner weg. Quest und Gegner müssen erhalten bleiben (`GameWorld.CaptureSession`/`ApplySession`)
+- [ ] **Upgrade „Fläche“ soll auch Projektile größer machen**
+- [ ] **Fliegende Gegner: Protokoll wieder entfernen**, wenn beim Spielen keine mehr auftauchen
+      (`Scripts/Combat/EnemyMotionLog.cs`, Aufruf in `GameWorld._Ready`, `EnemyBase.DescribePush`; schreibt nach
+      `user://enemy_motion.log`). Behobene Ursache: genau aufeinander stehende Gegner (`EnemyBase.SeparateFromTwin`).
+      Am 31.12.2026 wieder 16 Einträge, 15 davon außerhalb des Bildes. Verdacht: Wellen entstehen im Wasser und werden ans
+      Ufer geschoben
+- [ ] **Kurze Ruckler von etwa 0,1 s**, wenn ein Dorf, ein Heldengrab oder eine Fähre in der Ferne entsteht. Der große (0,4 s,
+      Friedhofsboden) ist behoben.
+      Messen: `--terrain-check --seed=21 --ride=30` (`Docs/Gelaende.md`), nennt, was im jeweiligen Bild entstanden ist
+- [ ] **Verwerten beim Schmied: Liste rutscht weg**: Bei vielen Gegenständen wandert die Scrollleiste mit jedem Verwerten
+      weiter nach unten, bis der nächste Gegenstand oben aus dem Bild ist. Der markierte Eintrag muss sichtbar bleiben
+      (Code: `Scripts/UI/VillageUI.cs`, `Refresh`/`RestoreScroll`)
+- [ ] **Neu würfeln beim Levelup**: Die Markierung soll auf „Neu würfeln“ bleiben, statt auf die erste Karte zu springen
+      (Code: `Scripts/UI/LevelUpUI.cs`, Ende von `OnOptionsReady`)
 
-- [ ] **Upgrades statt Attribute wählen**: Beim Levelup werden nicht mehr Attribute gewählt, sondern direkt Upgrades
-      (Fläche, Projektile, Schaden, Abklingzeit, Geschwindigkeit). Attribute steigen stattdessen fest mit jedem Levelup,
-      je Charakter unterschiedlich gewichtet. **Offen**: Verhältnis zu den Fähigkeits-Upgrades im selben Menü, Wertebereiche
-- [ ] **Seltenheitsgrade für Upgrades**: normal, magisch, selten, heilig – je höher, desto stärker die Wertesteigerung.
-      **Offen**: Wahrscheinlichkeiten (Glück? Spielzeit?), Farben passend zu den Item-Seltenheiten
+## Ausrüstung und Dorf-Menüs
+
+Code: `Scripts/Equipment/` · `Scripts/UI/VillageUI.cs` · `Scripts/World/Village/VillageServices.cs`
+
+- [ ] **Set-Gegenstände so gut wie seltene**: Anzahl und Höhe der Attribute angleichen. Heute haben Set-Teile feste 1–2
+      Attribute mit 3–4 Wertpunkten (`ItemCatalog.AddSet`), seltene 3 Attribute mit 7, Brust 8 (`ItemGenerator.Budget`)
+- [ ] **Gesammelt verwerten**: Beim Schmied alle Gegenstände bis zu einem gewählten Seltenheitsgrad auf einmal verwerten.
+      Set-Teile und Uniques sind immer ausgenommen, vorher kommt eine Rückfrage
+- [ ] **Glücksspieler**: Gewonnene Gegenstände mit Icon und in der Farbe ihrer Seltenheit anzeigen (`BuildGamble`,
+      heute nur Text in der Statuszeile)
+- [ ] **Attributtexte aktualisieren**: Sie beruhen noch auf alten Versionen (Code: `AttributeExtensions.Effect` in
+      `Scripts/Characters/CharacterData.cs`, `InventoryPanel.ShowAttributeInfo`). Bekannt: Das Inventar rechnet
+      Levelup-Upgrades in die Werte ein, erklärt sie aber nur mit Punkten (z. B. Geschosse „höchstens +2“).
+      **Offen**: welche Texte sind noch aufgefallen?
+
+## Neue Weltgenerierung
+
+Code: `Scripts/World/Generation/` · Regeln: `Docs/Generierungsregeln.md` · Technik: `Docs/Gelaende.md`. Gilt für alle neu
+erzeugten Welten.
+
+- [ ] **Gegner an Uferecken**: Einzelne Gegner bleiben an Ecken von Ufern und Lavarändern hängen, obwohl das Wegfeld einen Weg kennt
+      (Code: `Scripts/Combat/NavField.cs`, Prüfung: `--crossings --fight`)
+
+## Teleport zwischen Dörfern
+
+Code: `Scripts/World/Village/VillageManager.cs` · Karte: `Scripts/UI/WorldMapScreen.cs`, `Scripts/UI/Menus/SpawnSelect.cs`
+
+- [ ] **Wegpunkt in jedem Dorf**: antik wirkende Steinplatte mit Verzierungen und Runen. Die Runen leuchten erst, wenn alle
+      Spieler:innen auf der Platte stehen
+- [ ] **Teleport**: Leuchten die Runen, öffnet die Aktionstaste die Karte wie bei der Auswahl des Spawnpunkts. Zur Wahl stehen
+      die Wegpunkte der anderen entdeckten Dörfer
+- [ ] **Animation**: Nach der Wahl schließt sich die Karte. Die Charaktere steigen ein wenig in die Luft, leuchten in ihrer Farbe
+      und verpuffen in einem farblich passenden Lichtblitz. Das Bild wird dabei hell, als würde man geblendet. Am Ziel
+      normalisiert sich die Sicht, die Charaktere stehen auf der Zielplatte
+- [ ] **Laden während der Animation**: Der Zielbereich lädt ab der Wahl im Hintergrund. Das Bild bleibt hell, bis er fertig ist
 
 ## Großprojekt: Mehr zu tun in der Welt
 
+- [ ] **Später: Drachenfriedhof** – in neuen Welten gibt es ihn nicht mehr (früher ein Inselbiom, `BiomeType.DragonGraveyard`).
+      **Offen**: welche Rolle er im Spiel bekommt und wo er liegt. Danach anpassen: Der Knochenfürst haust so lange nur im Wald,
+      und das Bruchstück „Mondsichel“ (`letzteernte_1`) nennt den Drachenfriedhof als Fundort (`LegendaryCatalog.cs`)
 - [ ] **Mehr Aktivitäten in der Welt** – es ist noch zu wenig zu tun. **Erst gemeinsam diskutieren**
 - [ ] **Obelisken** (wie im Hauptmenübild) stehen in der Welt und verlängern aktiviert die Rundenzeit; eine Runde endet
       fest mit dem Tod des Bosses. **Offen**: wie viel Zeit je Obelisk, was das Aktivieren kostet (Prüfung wie bei den
@@ -29,6 +77,8 @@ Code: `Scripts/Combat/ExperienceSystem.cs`, `Scripts/UI/LevelUpUI.cs`, `Scripts/
 
 ## Grafik und Animationen
 
+- [ ] **Morvaines Seelenleiste** etwas dicker, mit aktueller und maximaler Anzahl als Zahl
+- [ ] **Wege auf Karte und Minimap** anzeigen, mit Brücken und Furten (`Scripts/UI/Minimap.cs`, `WorldMapScreen.cs`, Wege aus `RoadMap`)
 - [ ] **Bestandsaufnahme Fähigkeiten-Animationen**: Welche Fähigkeiten haben noch keine Animation, welche nur eine frühe
       mit wenig Details? Liste erstellen, dann nach Wichtigkeit nacharbeiten (Code: `Scripts/Abilities/`)
 - [ ] **Charaktersprites mit Seiten- und Rückenansicht und sichtbaren Bewegungen** (Laufen, Angreifen) – **erst Weg
@@ -39,15 +89,19 @@ Code: `Scripts/Combat/ExperienceSystem.cs`, `Scripts/UI/LevelUpUI.cs`, `Scripts/
 
 Code: `Scripts/World/Tombs/` · Hinweis: `Scripts/UI/TombGlowHint.cs`
 
-Stand heute: Feste Grabplätze – die Welt ist in Zellen von 220 Kacheln geteilt, jede hat höchstens ein Grab (natürlicher
-Platz, sonst mit 80 % eine Grabinsel mitten in einem See). Gräber liegen nur in offenem Wasser auf einer Insel in
-Friedhofsgröße; zu jedem gehört ein Fährdorf am Ufer mit Fähre (`FerryRoute`, `Ferry`), sonst gibt es dort kein Grab.
+Stand heute: Feste Grabplätze – die Welt ist in Zellen von 220 Kacheln geteilt, jede hat höchstens ein Grab. Es liegt auf
+einer Insel in Friedhofsgröße vor dem Steg eines gewöhnlichen Seedorfs, das dadurch zum Fährdorf wird
+(`TombManager.ComputeAtVillage`, `FerryRoute`, `Ferry`). Ohne passendes Seedorf gibt es in der Zelle kein Grab. (Ältere
+Welten: Grabinsel mitten im See, dazu ein eigenes Fährdorf.)
 Gräber gibt es ab Rundenbeginn, mehrere pro Runde, jedes mit eigenem Helden bzw. Bruchstück. Das Randleuchten zeigt das
 nächste Grab mit totem Helden im Umkreis von 170 Kacheln.
 
 Ablauf: Fähre zur Insel → Friedhof mit Krypta, vier Bannstelen (40 Lebensenergien je Kreis) → Tür fällt → Kryptalord →
 Krypta öffnen.
 
+- [ ] **Randleuchten nach dem Betreten aus**: Sobald man einen Friedhof betritt, verschwindet das Leuchten und kommt für
+      diesen Friedhof nicht wieder, auch wenn man ihn verlässt, ohne den Helden zu befreien (auch nach dem Laden)
+      (Code: `TombManager.NearestHeroTomb`, `TombGlowHint`)
 - [ ] Grabfortschritt geht verloren, wenn die Gruppe weit weggeht (Stelen/Ladung nicht gespeichert) – speichern!
 - [ ] Sounds für Bannkreis-Explosion, umfallende Kryptatür und Kryptalord-Ansturm (nutzen vorerst vorhandene)
 - [ ] Grabarten variieren (andere Prüfungen als die Bannstelen) – **erst gemeinsam diskutieren**
@@ -57,9 +111,9 @@ Krypta öffnen.
 Code: `Scripts/World/WaterMap.cs` · Stege: `WaterMap.AddPassage` · Inseln: `Scripts/World/Tombs/IslandManager.cs` ·
 Rettung: `Scripts/World/WaterGuard.cs` · Fährmann: `Tools/WorldArt/CampGen.cs` (Ferryman)
 
-Offenes Wasser sperrt überall (Spieler und laufende Gegner, nur mit neuer Weltgrafik), nur Stege und Fähren führen
-hinein. Eis bleibt begehbar, fliegende Gegner (`EnemyBase.Flying`, z. B. die Gewitterschwinge) dürfen drüber. Natürliche
-Inseln (auch Drachenfriedhöfe) bekommen bei schmaler Wasserstraße einen langen Steg, sonst eine Fähre mit bloßem Ufersteg.
+Offenes Wasser sperrt überall (Spieler und laufende Gegner), nur Stege, Brücken und Fähren führen
+hinüber. Bäche und Furten sind begehbar, Eis auch; fliegende Gegner (`EnemyBase.Flying`, z. B. die Gewitterschwinge) dürfen drüber. Natürliche
+Inseln (in neuen Welten selten) bekommen bei schmaler Wasserstraße einen langen Steg, sonst eine Fähre mit bloßem Ufersteg.
 Inseln, zu denen keins passt, bleiben unerreichbar – dort entstehen keine Verstecke, Türme oder Horte. Wer trotzdem im
 Wasser steht (Laden, Teleport, Stoß), kommt ans nächste freie Ufer.
 
@@ -88,25 +142,9 @@ Code: `Scripts/Legendary/` · Entwurf: `Docs/Legendaere_Waffen.md`
 
 ## Milestone: Welt im Stilprobe-Stil
 
-Neue Weltgrafik (Option „Neue Weltgrafik (Probe)“): Boden-Shader aus der Biomkarte, Sprites aus `Tools/WorldArt`.
+Boden-Shader aus der Biomkarte, Sprites aus `Tools/WorldArt` (Code: `Scripts/World/WorldArt/`).
 
-- [ ] **Gebirge neu: Berge als Kulisse mit Pässen** – Richtung steht: Gebirge sind weitgehend unbegehbare, hoch
-      aufragende Massive (Höhenkarte aus dem Seed, schräg von oben mit leichter Perspektive gezeichnet, Licht,
-      Schlagschatten, Schnee, Dunst). Vereinzelt führen schmale Pässe wie Schlauchlevel hindurch; dort und dahinter
-      entstehen kleine besondere Bereiche mit passender Kulisse (Arenen Legendärer Gegner, Legendäre Schmieden).
-      Aussichtspunkte auf den Pässen zeigen im Dunst einen erreichbaren Ort. Perspektive bleibt Draufsicht.
-      **Stilprobe**: `Scenes/Probe/MountainProbe.tscn` (Code: `Scripts/World/Mountains/MountainProbe.cs`,
-      `Shaders/MountainTerrain.gdshader`, `MountainSprite.gdshader`, `MountainCommon.gdshaderinc`).
-      Stand, Entscheidungen und Schwächen: `Docs/Gebirge_Technik.md`; Regeln: `Docs/Generierungsregeln.md`.
-      **Offen**: Probe weiter begutachten; dann Einbau in die echte Welt (ersetzt `CliffMap`, Gegner/Geschosse/Sortierung an
-      der Höhenkarte, Platzierung von Dörfern, Gräbern, Horten, Schmieden); weitere Geländeformen (Tafelberge,
-      Krater, Flusstäler) danach
-- [ ] **Gebirgsprobe: zu viele verworfene Seeds** – oft ist ein Bereich nicht erreichbar oder es passen keine drei
-      Bereiche ins Massiv, dann wird der nächste Seed probiert (Erzeugen bis zu 14 s). Liegt nicht an den
-      Generierungsregeln (mit und ohne Bäche gleich). Ursache suchen (zu steile Pässe? Bereiche zu groß für das
-      Massiv?) und den Plan so bauen, dass er fast immer im ersten Versuch passt. Testen mit `--check=…`
-      (siehe `Docs/Generierungsregeln.md`)
-- [ ] Danach: alte Kachelgrafik entfernen, neue Welt als Standard
+- [ ] **Nebel auf Gebäuden**: Dörfer, Türme und andere Orte bleiben im Nebel klar (nur Boden und Bewuchs verblassen)
 
 ## Gegner-Synergien
 

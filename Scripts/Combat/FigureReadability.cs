@@ -3,7 +3,7 @@ using Godot;
 namespace SurvivorGame.Combat
 {
     /// <summary>
-    /// Lesbarkeit der Figuren in der neuen Weltgrafik (Option „Neue Weltgrafik“):
+    /// Lesbarkeit der Figuren vor der Weltgrafik:
     ///   • dunkler 1-Pixel-Umriss um das Sprite (Shaders/SpriteOutline.gdshader)
     ///   • gedämpfter Boden: ein weicher dunkler Fleck unter den Füßen, der die Figur erdet
     ///     und den Boden direkt um sie herum ruhiger macht.
@@ -15,7 +15,7 @@ namespace SurvivorGame.Combat
 
         public static void Apply(Node2D figure, Sprite2D sprite, float strength = 1f)
         {
-            if (figure == null || sprite == null || !Core.GameplaySettings.NewWorldArt) return;
+            if (figure == null || sprite == null) return;
             if (figure.GetNodeOrNull("GroundShade") != null) return; // schon eingerichtet
             _outline ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/SpriteOutline.gdshader") };
             if (sprite.Material == null) sprite.Material = _outline;

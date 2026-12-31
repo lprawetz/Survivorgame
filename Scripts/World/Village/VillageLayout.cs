@@ -25,6 +25,8 @@ namespace SurvivorGame.Villages
         public int          LakeDir = -1;
         /// <summary>Abstand vom Dorfmittelpunkt bis zum ersten Wasser auf der Seeseite.</summary>
         public float        ShoreDist;
+        /// <summary>So weit reicht das offene Wasser vor dem Steg (nur Welten aus Flussgebieten).</summary>
+        public float        Fetch;
 
         /// <summary>Fährdorf am Grabsee: Der Steg führt zur Fähre (Tombs.Ferry), statt des kleinen Boots.</summary>
         public bool         Ferry;

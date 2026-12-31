@@ -1,22 +1,23 @@
 using Godot;
+using System;
 using System.Collections.Generic;
 using SurvivorGame.Core;
 
 namespace SurvivorGame.WorldArt
 {
     /// <summary>
-    /// Neue Weltgrafik im Stil der Stilprobe für alle Biome (Option „Neue Weltgrafik“ in den
-    /// Einstellungen). Läuft über der alten Kachelwelt, die nur noch in nicht geladenen Chunks durchscheint.
+    /// Weltgrafik im Stil der Stilprobe für alle Biome.
     ///
     ///   1. Boden    – ein Rechteck über dem sichtbaren Bereich mit Shader (Shaders/WorldGround.gdshader).
     ///                 Die Biome der geladenen Chunks stehen in einer kleinen Textur um die Kamera
-    ///                 (1 Pixel je Kachel: R = Biom + 1, G = Wald, B = Wasser); der Shader malt daraus
+    ///                 (1 Pixel je Kachel: R = Biom + 1, G = Wald, B = Wasser), Höhe und Wege in einem
+    ///                 Texturstapel mit einer Lage je Chunk (Terrain.TerrainMap); der Shader malt daraus
     ///                 je Biom Boden, Halme, Blumen, Ufer mit Schaum, Lavaadern, Schnee usw. in exakten
     ///                 Palettenfarben und verschiebt die Biomgrenzen weich.
     ///   2. Objekte  – Sprites aus Assets/World/Objects (Tools/WorldArt/Export-WorldSprites.ps1), nach
     ///                 Gruppen (set) je Biom verteilt (BiomeObjects), je Chunk deterministisch aus dem Seed,
-    ///                 y-sortiert mit den Figuren. Stämme, Pfosten und Felsen haben Kollision (Ebene 6),
-    ///                 Büsche nicht. Steht ein Spieler hinter einem Baum, wird er durchsichtig.
+    ///                 y-sortiert mit den Figuren. Stämme, Pfosten, Felsen und Büsche haben Kollision
+    ///                 (Ebene 6), nur Schilf nicht. Abseits der Wege steht deshalb viel im Weg. Steht ein Spieler hinter einem Baum, wird er durchsichtig.
     ///   3. Schatten – Schattenmasken auf einer Ebene über dem Boden; der Shader ersetzt jede Farbe
     ///                 darunter durch ihre nächstdunklere Palettenfarbe (Shaders/PaletteShadow.gdshader).
     /// </summary>
@@ -26,6 +27,8 @@ namespace SurvivorGame.WorldArt
         private const string GroundPath  = "res://Shaders/WorldGround.gdshader";
         private const string ShadowPath  = "res://Shaders/PaletteShadow.gdshader";
         private const string WindPath    = "res://Shaders/WindSway.gdshader";
+        private const string ObjectPath  = "res://Shaders/WorldObject.gdshader";
+        private const float  FogFrom = 250f, FogFull = 400f;   // Nebel in der Tiefe erst ab dieser Höhe der Gruppe
         private const int    BiomeSize   = 128;  // Kacheln je Seite der Biomtextur (128 × 64 px = 8192 px)
         private const int    Recenter    = 16;   // ab so vielen Kacheln Abstand wird die Textur neu ausgerichtet
         private const float  SortLift    = 40f;  // Spieler-Ursprung liegt mittig im Sprite, die Füße ~40 px tiefer
@@ -50,19 +53,32 @@ namespace SurvivorGame.WorldArt
         private sealed class ChunkArt
         {
             public Node2D Objects, Shadows;
-            public Node   Cliffs;
+            public Node   Cliffs;   // Felswände (TerrainMap)
             public Node   Shore;    // Uferkante (WaterMap)
+            public Node2D Flat;     // Brücken und Trittsteine, deren Mitte in diesem Chunk liegt
+            public readonly List<Crossing> Crossings = new();
+
+            public void DropCrossings()
+            {
+                Flat?.QueueFree();
+                foreach (var c in Crossings) Crossing.Remove(c);
+                Crossings.Clear();
+            }
             public readonly List<PlacedObj> Trees = new();
         }
 
         private MapGenerator _map;
-        private CliffMap     _cliffs;   // Gebirgskanten: Kollision und Rampen
+        private Terrain.TerrainMap _terrain;   // Höhe, Felswände, Wege
+        private Texture2DArray _terrainTex;    // je Chunk eine Lage: R Höhe, G Wegnähe, B Fels, A 1 = Gelände
+        private const int    TerrainSlots = 10;  // Lagen je Achse (mehr als gleichzeitig geladen sein können)
+        private readonly bool[] _slotUsed = new bool[TerrainSlots * TerrainSlots];
+        private Image        _flatLayer;
         private WaterMap     _water;    // Uferkante: Kollision, Stege
 
-        /// <summary>Ufer der aktuellen Welt (null ohne neue Weltgrafik: dann ist Wasser begehbar wie früher).</summary>
+        /// <summary>Ufer der aktuellen Welt (null außerhalb der Runde).</summary>
         public static WaterMap Water { get; private set; }
         private Node2D       _entities, _objRoot, _shadowRoot, _ground;
-        private ShaderMaterial _groundMat, _shadowMat, _windTree, _windBush;
+        private ShaderMaterial _groundMat, _shadowMat, _windTree, _windBush, _stillMat;
         private ImageTexture _biomeTex;
         private byte[]       _biomeBuf;
         private Vector2I     _biomeOrigin = new(int.MinValue, int.MinValue);
@@ -75,15 +91,13 @@ namespace SurvivorGame.WorldArt
         /// <summary>Objekte je Biom: Gruppe, Wahrscheinlichkeit je 72-px-Zelle, Platzbedarf (Radius).</summary>
         private static readonly Dictionary<BiomeType, (string Set, float P, float Rad)[]> BiomeObjects = new()
         {
-            { BiomeType.Highland,        new[] { ("pine", 0.05f, 62f), ("bush", 0.04f, 30f), ("rock", 0.05f, 26f), ("boulder", 0.008f, 70f) } },
-            { BiomeType.WetMeadow,       new[] { ("reeds", 0.12f, 26f), ("bush", 0.03f, 30f), ("swamptree", 0.015f, 62f) } },
+            { BiomeType.Highland,        new[] { ("pine", 0.010f, 62f), ("bush", 0.10f, 30f), ("rock", 0.018f, 26f), ("boulder", 0.002f, 70f) } },
+            { BiomeType.WetMeadow,       new[] { ("reeds", 0.12f, 26f), ("bush", 0.08f, 30f), ("swamptree", 0.006f, 62f), ("rock", 0.004f, 26f) } },
             { BiomeType.Island,          new[] { ("palm", 0.06f, 50f), ("bush", 0.03f, 30f), ("rock", 0.01f, 26f) } },
             { BiomeType.Swamp,           new[] { ("swamptree", 0.10f, 62f), ("deadtree", 0.035f, 50f), ("reeds", 0.14f, 26f) } },
-            { BiomeType.Mountains,       new[] { ("boulder", 0.05f, 70f), ("rock", 0.10f, 26f), ("pine", 0.01f, 62f) } },
             { BiomeType.Desert,          new[] { ("cactus", 0.035f, 34f), ("drybush", 0.03f, 30f), ("sandstone", 0.03f, 30f) } },
             { BiomeType.SemiDesert,      new[] { ("drybush", 0.08f, 30f), ("cactus", 0.015f, 34f), ("rock", 0.02f, 26f), ("sandstone", 0.02f, 30f) } },
             { BiomeType.IceWaste,        new[] { ("icerock", 0.03f, 30f), ("snowpine", 0.015f, 62f), ("crystal", 0.01f, 24f), ("snowbush", 0.02f, 30f) } },
-            { BiomeType.IceMountain,     new[] { ("snowrock", 0.10f, 30f), ("crystal", 0.04f, 24f), ("snowpine", 0.02f, 62f) } },
             { BiomeType.FrozenWater,     new[] { ("icerock", 0.006f, 30f) } },
             { BiomeType.FrostCoast,      new[] { ("snowrock", 0.03f, 30f), ("icerock", 0.03f, 30f), ("snowbush", 0.02f, 30f), ("dryreeds", 0.02f, 26f) } },
             { BiomeType.GlacierShore,    new[] { ("icerock", 0.05f, 30f), ("crystal", 0.03f, 24f) } },
@@ -93,7 +107,22 @@ namespace SurvivorGame.WorldArt
             { BiomeType.AshSnowSlope,    new[] { ("ashrock", 0.03f, 28f), ("snowrock", 0.03f, 30f), ("chartree", 0.02f, 50f) } },
             { BiomeType.ScarredSlope,    new[] { ("chartree", 0.05f, 50f), ("basalt", 0.03f, 30f), ("drybush", 0.03f, 30f), ("ashrock", 0.02f, 28f) } },
             { BiomeType.DragonGraveyard, new[] { ("ribs", 0.015f, 95f), ("tusk", 0.02f, 40f), ("bonerock", 0.04f, 28f), ("drybush", 0.02f, 30f) } },
+            { BiomeType.CooledLava,      new[] { ("basalt", 0.03f, 30f), ("ashrock", 0.02f, 28f) } },
             { BiomeType.HeroTomb,        new[] { ("monolith", 0.025f, 30f), ("rock", 0.01f, 26f) } },
+        };
+
+        // Gebirge nach Höhenstufe: Bergwald – Sträucher – Geröll (TerrainMap.TreeLine, ShrubLine)
+        private static readonly (string Set, float P, float Rad)[][] MountainObjects =
+        {
+            new[] { ("pine", 0.13f, 62f), ("leaf", 0.05f, 62f), ("bush", 0.13f, 30f), ("rock", 0.02f, 26f) },
+            new[] { ("pine", 0.02f, 62f), ("bush", 0.12f, 30f), ("drybush", 0.05f, 30f), ("rock", 0.05f, 26f) },
+            new[] { ("rock", 0.12f, 26f), ("boulder", 0.02f, 70f), ("drybush", 0.02f, 30f) },
+        };
+        private static readonly (string Set, float P, float Rad)[][] IceMountainObjects =
+        {
+            new[] { ("snowpine", 0.13f, 62f), ("snowbush", 0.13f, 30f), ("snowrock", 0.03f, 30f) },
+            new[] { ("snowpine", 0.03f, 62f), ("snowbush", 0.11f, 30f), ("snowrock", 0.06f, 30f), ("crystal", 0.01f, 24f) },
+            new[] { ("snowrock", 0.11f, 30f), ("crystal", 0.04f, 24f), ("icerock", 0.02f, 30f) },
         };
         private readonly Dictionary<Vector2I, ChunkArt> _chunks = new();
         private readonly Dictionary<Sprite2D, float> _faded = new();
@@ -103,26 +132,19 @@ namespace SurvivorGame.WorldArt
         public const float MerchantClearing = 240f;   // Händlerlager (MerchantCamp.Bounds)
         private readonly List<Vector3> _clearings = new(); // x, y, Radius
 
-        /// <summary>Hängt die Probe an die Spielwelt, wenn sie in den Einstellungen aktiv ist.</summary>
-        public static void AttachIfEnabled(GameWorld world)
-        {
-            if (!GameplaySettings.NewWorldArt) return;
-            world.AddChild(new WorldArtLayer { Name = "WorldArt" });
-        }
-
         public override void _Ready()
         {
             _map      = GameWorld.Instance?.Map;
             _entities = GameWorld.Instance?.Entities;
-            if (_map != null) { _cliffs = new CliffMap(_map); _water = new WaterMap(_map); Water = _water; }
+            if (_map != null) { _terrain = GameWorld.Instance.Terrain; _water = new WaterMap(_map); Water = _water; }
             if (_map == null || _entities == null || !LoadDefinitions())
             {
-                GD.PushWarning("Neue Weltgrafik: Map oder Sprites fehlen – bleibe bei der alten Grafik.");
+                GD.PushError("Weltgrafik: Karte oder Sprites (Assets/World/Objects) fehlen – die Welt bleibt ohne Boden und Ufer.");
                 QueueFree();
                 return;
             }
 
-            // 1. Boden (über der Kachelkarte, z −10)
+            // 1. Boden (unterste Ebene)
             _groundMat = new ShaderMaterial { Shader = GD.Load<Shader>(GroundPath) };
             _ground = new Node2D { Name = "Ground", ZIndex = -9, ZAsRelative = false, Material = _groundMat, TextureFilter = TextureFilterEnum.Nearest };
             _ground.Draw += DrawGround;
@@ -133,6 +155,14 @@ namespace SurvivorGame.WorldArt
             _groundMat.SetShaderParameter("biome_soft", _biomeTex);
             _groundMat.SetShaderParameter("biome_size", (float)BiomeSize);
             _groundMat.SetShaderParameter("tile_px", (float)_map.TileSizePx);
+            _groundMat.SetShaderParameter("basins", _map.Basins != null);
+            _groundMat.SetShaderParameter("snow_line", _map.Basins != null ? 680f : 455f);
+
+            _flatLayer = Image.CreateEmpty(Terrain.TerrainMap.Side, Terrain.TerrainMap.Side, false, Image.Format.Rgbaf);
+            var layers = new Godot.Collections.Array<Image>();
+            for (int i = 0; i < TerrainSlots * TerrainSlots; i++) layers.Add(_flatLayer);
+            _terrainTex = new Texture2DArray();
+            _terrainTex.CreateFromImages(layers);
 
             // 3. Schatten (über dem Boden, unter Dörfern und Figuren)
             _shadowMat = new ShaderMaterial { Shader = GD.Load<Shader>(ShadowPath) };
@@ -150,6 +180,16 @@ namespace SurvivorGame.WorldArt
             _windBush.SetShaderParameter("amplitude", 1.0f);
             _windBush.SetShaderParameter("stiff", 0.15f);
             _windBush.SetShaderParameter("speed", 1.7f);
+            _stillMat = new ShaderMaterial { Shader = GD.Load<Shader>(ObjectPath) };
+
+            // Alle lesen das Gelände (Licht, Nebel in der Tiefe): Shaders/HeightFog.gdshaderinc
+            foreach (var mat in TerrainMaterials)
+            {
+                mat.SetShaderParameter("terrain_tex", _terrainTex);
+                mat.SetShaderParameter("terrain_slots", TerrainSlots);
+                mat.SetShaderParameter("fog_reach", _map.Basins != null ? 1.7f : 1f);   // dort sind die Höhenunterschiede größer
+                mat.SetShaderParameter("chunk_px", (float)(_map.ChunkSize * _map.TileSizePx));
+            }
             AddChild(_shadowRoot);
 
             // 2. Objekte: in den y-sortierten Entities, damit Figuren davor und dahinter laufen
@@ -161,6 +201,7 @@ namespace SurvivorGame.WorldArt
             WaterMap.PassagesChanged += OnPassagesChanged;
             foreach (var c in new List<Vector2I>(_map.LoadedChunks)) BuildChunk(c);
             AddChild(new WaterGuard { Name = "WaterGuard" });   // wer doch im Wasser steht, kommt ans Ufer
+            Callable.From(FreePlayers).CallDeferred();
 
             // Spieler und Gegner stoßen an Stämme, Felsen und Ufer (fliegende Gegner nicht)
             _entities.ChildEnteredTree += EnableSolidCollision;
@@ -182,6 +223,14 @@ namespace SurvivorGame.WorldArt
         {
             if (n is Player p) p.CollisionMask |= SolidLayer | WaterMap.Layer;
             else if (n is Combat.EnemyBase e && !e.Flying) e.CollisionMask |= SolidLayer | WaterMap.Layer;
+        }
+
+        /// <summary>Spielstände aus der Zeit vor dem neuen Gelände: Wer jetzt in einer Felswand stünde, rückt daneben.</summary>
+        private void FreePlayers()
+        {
+            var foot = new Vector2(0f, SortLift);
+            foreach (Node n in GetTree().GetNodesInGroup("player"))
+                if (n is Player p) p.GlobalPosition = _terrain.NearestOpen(p.GlobalPosition + foot) - foot;
         }
 
         // ─── Lichtungen ───────────────────────────────────────────────────
@@ -229,6 +278,7 @@ namespace SurvivorGame.WorldArt
                     old.Shadows.QueueFree();
                     old.Cliffs?.QueueFree();
                     old.Shore?.QueueFree();
+                    old.DropCrossings();
                     var solid = old.Objects.GetNodeOrNull("Solid");
                     if (solid != null) solid.QueueFree();
                     BuildChunk(chunk);
@@ -243,7 +293,29 @@ namespace SurvivorGame.WorldArt
         {
             UpdateBiomeTexture((float)delta);
             _ground.QueueRedraw();
+            _terrain.Prepare(VisibleWorldRect().GetCenter());
             UpdateCanopies((float)delta);
+            UpdateFog();
+        }
+
+        private ShaderMaterial[] TerrainMaterials => new[] { _groundMat, _shadowMat, _windTree, _windBush, _stillMat };
+        private float _fogEye = -1f;
+
+        /// <summary>
+        /// Hoch oben im Gebirge verschwindet im Dunst, was deutlich tiefer liegt. Betrifft nur Boden und Bewuchs:
+        /// Gegner, Geschosse und Beute bleiben klar.
+        /// </summary>
+        private void UpdateFog()
+        {
+            float eye = GetViewport().GetCamera2D() is CoopCamera cam ? cam.Altitude : 0f;
+            if (Mathf.Abs(eye - _fogEye) < 0.5f) return;
+            _fogEye = eye;
+            float strength = Terrain.TerrainMap.Smooth(FogFrom, FogFull, eye);
+            foreach (var mat in TerrainMaterials)
+            {
+                mat.SetShaderParameter("fog_eye", eye);
+                mat.SetShaderParameter("fog_strength", strength);
+            }
         }
 
         // ─── 1. Boden ─────────────────────────────────────────────────────
@@ -288,20 +360,70 @@ namespace SurvivorGame.WorldArt
                             int tx = cx * cs + lx - _biomeOrigin.X;
                             if (tx < 0 || tx >= BiomeSize) continue;
                             var b = (BiomeType)data[ly * cs + lx];
-                            if (b == BiomeType.Forest && _clearings.Count > 0 &&
-                                InClearing(new Vector2((cx * cs + lx + 0.5f) * _map.TileSizePx, (cy * cs + ly + 0.5f) * _map.TileSizePx), 0.85f))
-                                b = BiomeType.Meadow;
+                            // Bäche zeichnet der Shader als feine Linie (UploadTerrain), die Kachel bekommt den Boden daneben
+                            if (_map.Basins != null && b is BiomeType.Shallows or BiomeType.FrozenWater) b = _map.Basins.Ground(cx * cs + lx, cy * cs + ly);
+                            if (b == BiomeType.Forest)
+                            {
+                                var mid = new Vector2(cx * cs + lx + 0.5f, cy * cs + ly + 0.5f) * _map.TileSizePx;
+                                if (_terrain.InGlade(mid) || (_clearings.Count > 0 && InClearing(mid, 0.85f))) b = BiomeType.Meadow;
+                            }
                             int i = (ty * BiomeSize + tx) * 4;
                             _biomeBuf[i] = (byte)((int)b + 1);                         // Biom (0 = nicht geladen)
                             if (b == BiomeType.Forest) _biomeBuf[i + 1] = 255;         // Waldanteil (weich)
                             if (b is BiomeType.Water or BiomeType.FrozenWater) _biomeBuf[i + 2] = 255; // Ufer
-                            // Alpha: begehbare Rampe (255) oder Felswand (128), nur an Gebirgen von Bedeutung
-                            _biomeBuf[i + 3] = (byte)(IsHigh(b) && _cliffs.IsRamp(cx * cs + lx, cy * cs + ly) ? 255 : 128);
+                            else if (b == BiomeType.Shallows) _biomeBuf[i + 2] = 60;
+                            _biomeBuf[i + 3] = (byte)(b == BiomeType.Lava ? 255 : 0);  // Glut
                         }
                     }
                 }
             _biomeTex.Update(Image.CreateFromData(BiomeSize, BiomeSize, false, Image.Format.Rgba8, _biomeBuf));
             _groundMat.SetShaderParameter("biome_origin", new Vector2(_biomeOrigin.X, _biomeOrigin.Y));
+        }
+
+        /// <summary>Höhe und Wege eines Chunks in seine Lage des Texturstapels schreiben.</summary>
+        private void UploadTerrain(Vector2I chunk)
+        {
+            int slot = Mathf.PosMod(chunk.Y, TerrainSlots) * TerrainSlots + Mathf.PosMod(chunk.X, TerrainSlots);
+            var t = _terrain.Get(chunk);
+            const int side = Terrain.TerrainMap.Side; const float step = Terrain.TerrainMap.Step;
+            var brook = _map.Basins?.BrookField((Vector2)chunk * _map.ChunkSize * _map.TileSizePx - Vector2.One * step * 0.5f, step, side);
+            if (t.Empty && brook == null)
+            {
+                if (_slotUsed[slot]) _terrainTex.UpdateLayer(_flatLayer, slot);
+                _slotUsed[slot] = false;
+                return;
+            }
+            // Volle Genauigkeit: Aus der Höhe wird das Gefälle abgeleitet, halbe reicht dafür nicht (Schraffurmuster)
+            var data = new float[side * side * 4];
+            for (int i = 0; i < side * side; i++)
+            {
+                // Bach: Abstand zum Ufer, 0 = keiner in der Nähe (WorldGround.gdshader, brookAt)
+                if (brook != null) data[i * 4 + 3] = 0.4f * (0.5f + 0.5f * brook[i] / Generation.BasinMap.BrookReach);
+                if (t.Empty) continue;
+                data[i * 4]     = t.Height[i] / 1024f;
+                data[i * 4 + 1] = 1f - t.Road[i] / Terrain.TerrainMap.RoadReach;
+                data[i * 4 + 2] = t.Rock[i];
+                data[i * 4 + 3] += 1f;
+            }
+            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.AsSpan()).ToArray();
+            _terrainTex.UpdateLayer(Image.CreateFromData(Terrain.TerrainMap.Side, Terrain.TerrainMap.Side, false, Image.Format.Rgbaf, bytes), slot);
+            _slotUsed[slot] = true;
+        }
+
+        /// <summary>Stimmen die Lagen auf der Grafikkarte mit dem Gelände der geladenen Chunks überein? (Terrain.TerrainCheck)</summary>
+        public static string CheckLayers()
+        {
+            var w = GameWorld.Instance.GetNode<WorldArtLayer>("WorldArt");
+            int ok = 0; string bad = "";
+            foreach (var c in w._chunks.Keys)
+            {
+                int slot = Mathf.PosMod(c.Y, TerrainSlots) * TerrainSlots + Mathf.PosMod(c.X, TerrainSlots);
+                var img = w._terrainTex.GetLayerData(slot);
+                var t = w._terrain.Get(c);
+                float want = t.Empty ? 0f : t.Height[65 * Terrain.TerrainMap.Side + 65], have = img.GetPixel(65, 65).R * 1024f;
+                if (Mathf.Abs(want - have) < 6f) ok++; else bad += $" {c}:{want:0}/{have:0}";
+            }
+            return $"richtig={ok} falsch={bad}";
         }
 
         // ─── 2. Objekte ───────────────────────────────────────────────────
@@ -381,6 +503,7 @@ namespace SurvivorGame.WorldArt
             art.Cliffs?.QueueFree();
             art.Shore?.QueueFree();
             _chunks.Remove(chunk);
+            art.DropCrossings();
         }
 
         private void BuildChunk(Vector2I chunk)
@@ -388,6 +511,7 @@ namespace SurvivorGame.WorldArt
             if (_chunks.ContainsKey(chunk)) return;
             byte[] data = _map.GetChunkBiomeData(chunk);
             if (data == null) return;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
 
             int cs = _map.ChunkSize;
             float tp = _map.TileSizePx, chunkPx = cs * tp;
@@ -408,12 +532,14 @@ namespace SurvivorGame.WorldArt
                 if (n is Node2D p) players.Add(p.GlobalPosition);
             if (GameState.Instance?.SpawnPosition is Vector2 sp) players.Add(sp);
 
+            UploadTerrain(chunk);
             var villages = Villages.VillageManager.Instance;
             var forges   = GameWorld.Instance?.Forges;
             var pois     = GameWorld.Instance?.Pois;
             var tombs    = GameWorld.Instance?.HeroTombs;
             int cells = (int)(chunkPx / PlaceCell);
             Vector2 origin = new Vector2(chunk.X, chunk.Y) * chunkPx;
+            var crossings = _terrain.CrossingsNear(new Rect2(origin, new Vector2(chunkPx, chunkPx)).Grow(600f));
 
             for (int gy = 0; gy < cells; gy++)
                 for (int gx = 0; gx < cells; gx++)
@@ -441,16 +567,20 @@ namespace SurvivorGame.WorldArt
                                 else if (b == BiomeType.Meadow) meadowN++;
                             }
                         float forest = forestN / 25f, meadow = meadowN / 25f, edge = 4f * forest * (1f - forest);
-                        float pTree = forest * 0.42f + meadow * 0.015f;
-                        float pBush = pTree + edge * 0.30f + meadow * 0.035f + forest * 0.08f;
-                        float pRock = pBush + 0.02f;
+                        // Büsche stehen in Gruppen: mal dichter, mal offen
+                        float clump = 1f + 1.1f * _terrain.Noise(pos.X / 420f, pos.Y / 420f, 61);
+                        float pTree = forest * 0.24f + meadow * 0.004f;
+                        float pBush = pTree + clump * (edge * 0.08f + meadow * 0.09f + forest * 0.30f);
+                        float pRock = pBush + forest * 0.028f + meadow * 0.008f;
+                        // Lichtungen: innen nur vereinzelt ein Busch, keine Bäume
+                        if (here == BiomeType.Forest && _terrain.InGlade(pos, 30f)) { pTree = 0f; pBush = 0.02f; pRock = 0.025f; }
 
                         if (r < pTree)      { pool = _trees;  rad = 62f; }
                         else if (r < pBush) { pool = _bushes; rad = 30f; }
                         else if (r < pRock) { pool = _rocks;  rad = 26f; }
                         else continue;
                     }
-                    else if (BiomeObjects.TryGetValue(here, out var rules))
+                    else if (RulesFor(here, pos) is { } rules)
                     {
                         // Am Ufer nichts in den Sand stellen (außer Schilf)
                         float acc = 0f;
@@ -465,16 +595,23 @@ namespace SurvivorGame.WorldArt
                     }
                     else continue;
                     if (pool == null || pool.Count == 0) continue;
-                    // Nicht auf die Felswand unter dem Gebirge (WorldGround: CLIFF_H ≈ 56 px)
-                    if (!IsHigh(here) && (IsHigh(_map.GetBiomeAt(pos - new Vector2(0, 30f))) || IsHigh(_map.GetBiomeAt(pos - new Vector2(0, 66f))))) continue;
+                    // Nichts ins Wasser oder in die Lava stellen (die gezeichnete Uferlinie weicht von den Kacheln ab)
+                    if (_map.Basins != null && _water.Drawn(pos) is BiomeType.Water or BiomeType.Shallows or BiomeType.Lava) continue;
+                    ObjDef def = pool[(int)(pick % (uint)pool.Count)];
+                    float solid = SolidRadius(def);
+                    if (_map.Basins != null && _map.Basins.NearBrook(pos, solid + 14f)) continue;
 
-                    if (_cliffs.IsRampSite(pos)) continue;   // Rampen bleiben frei
+                    // Wege bleiben auf voller Breite frei, an Felswänden wächst nichts
+                    if (_terrain.RoadDistance(pos) < Terrain.RoadMap.HalfWidth + Mathf.Max(solid, 16f)) continue;
+                    foreach (var c in crossings) if (c.DistanceTo(pos) < 60f + solid) { pool = null; break; }
+                    if (pool == null) continue;
+                    if (_terrain.IsWall(pos) || _terrain.IsWall(pos + new Vector2(0f, 24f)) || _terrain.IsWall(pos - new Vector2(0f, 24f))) continue;
 
                     // Frei halten: Spieler/Spawn, Dörfer, Legendäre Schmieden
                     bool blocked = false;
                     foreach (var p in players) if (p.DistanceSquaredTo(pos) < 200f * 200f) { blocked = true; break; }
                     if (blocked) continue;
-                    if (villages != null && villages.IsVillageSite(pos, 140f)) continue;
+                    if (villages != null && (villages.IsVillageSite(pos, 140f) || villages.IsPierSite(pos, 70f))) continue;
                     if (forges != null && forges.IsForgeSite(pos, 120f)) continue;
                     if (pois != null && pois.IsPoiSite(pos, 50f)) continue;
                     // Lichtung: innen frei, Büsche dürfen den Rand säumen
@@ -488,7 +625,6 @@ namespace SurvivorGame.WorldArt
                     if (blocked) continue;
                     taken.Add(new Vector3(pos.X, pos.Y, rad));
 
-                    ObjDef def = pool[(int)(pick % (uint)pool.Count)];
                     var sprite = new Sprite2D
                     {
                         Texture       = def.Tex,
@@ -496,7 +632,7 @@ namespace SurvivorGame.WorldArt
                         Position      = pos - new Vector2(0f, SortLift),
                         Offset        = new Vector2(-def.Base.X, -def.Base.Y + SortLift), // nicht spiegeln: Licht kommt immer von oben links
                         TextureFilter = TextureFilterEnum.Nearest,
-                        Material      = def.Kind == "tree" ? _windTree : def.Kind == "bush" ? _windBush : null,
+                        Material      = def.Kind == "tree" ? _windTree : def.Kind == "bush" ? _windBush : _stillMat,
                     };
                     art.Objects.AddChild(sprite);
                     if (def.Kind is "tree" or "post") art.Trees.Add(new PlacedObj { Def = def, Sprite = sprite, Base = pos });
@@ -511,20 +647,26 @@ namespace SurvivorGame.WorldArt
                             TextureFilter = TextureFilterEnum.Nearest,
                         });
 
-                    if (def.Radius > 0f)
+                    if (solid > 0f)
                     {
                         body ??= new StaticBody2D { Name = "Solid", CollisionLayer = SolidLayer, CollisionMask = 0 };
-                        bool rock = def.Kind == "rock";   // Bäume und Pfosten: Kreis am Stammfuß
-                        body.AddChild(new CollisionShape2D
-                        {
-                            Shape    = new CircleShape2D { Radius = rock ? def.Radius * 0.75f : def.Radius },
-                            Position = pos - new Vector2(0f, rock ? def.Radius * 0.35f : 4f),
-                        });
+                        // Bäume und Pfosten: Kreis am Stammfuß; Felsen und Büsche: in der Mitte ihrer Grundfläche
+                        float up = def.Kind == "rock" ? def.Radius * 0.35f : def.Kind == "bush" ? solid * 0.5f : 4f;
+                        body.AddChild(new CollisionShape2D { Shape = new CircleShape2D { Radius = solid }, Position = pos - new Vector2(0f, up) });
                     }
                 }
 
-            art.Cliffs = _cliffs.BuildBody(chunk, SolidLayer, Villages.VillageArt.CollisionLift);
+            art.Cliffs = _terrain.BuildBody(chunk, SolidLayer, Villages.VillageArt.CollisionLift);
             if (art.Cliffs != null) AddChild(art.Cliffs);
+            // Brücken und Trittsteine vor der Uferkante, damit diese sie gleich ausspart
+            foreach (var plan in crossings)
+            {
+                if (_map.WorldToChunk(plan.Mid) != chunk || Crossing.Resolve(_water, plan) is not { } c) continue;
+                if (art.Flat == null) AddChild(art.Flat = new Node2D { Name = $"Crossings{chunk.X}_{chunk.Y}" });
+                c.Build(art.Flat, art.Objects);
+                Crossing.Add(c);
+                art.Crossings.Add(c);
+            }
             art.Shore = _water.BuildBody(chunk, Villages.VillageArt.CollisionLift);
             if (art.Shore != null) AddChild(art.Shore);
 
@@ -532,9 +674,29 @@ namespace SurvivorGame.WorldArt
             _objRoot.AddChild(art.Objects);
             _shadowRoot.AddChild(art.Shadows);
             _chunks[chunk] = art;
+            BuildMs += watch.Elapsed.TotalMilliseconds; BuildCount++;
         }
 
-        private static bool IsHigh(BiomeType b) => CliffMap.IsHigh(b);
+        // Rechenzeiten (Terrain.TerrainCheck)
+        public static double BuildMs { get; private set; }
+        public static int BuildCount { get; private set; }
+
+        /// <summary>Radius der Kollision: Büsche sind so breit wie ihr dichter Kern, Schilf lässt durch.</summary>
+        private static float SolidRadius(ObjDef def) => def.Kind switch
+        {
+            "rock" => def.Radius * 0.75f,
+            "bush" => def.Set is "reeds" or "dryreeds" ? 0f : def.Size.X * 0.15f,
+            _      => def.Radius,
+        };
+
+        /// <summary>Was in diesem Biom wächst – im Gebirge nach Höhenstufe.</summary>
+        private (string Set, float P, float Rad)[] RulesFor(BiomeType biome, Vector2 pos)
+        {
+            if (biome is not (BiomeType.Mountains or BiomeType.IceMountain)) return BiomeObjects.GetValueOrDefault(biome);
+            float h = _terrain.Height(pos) + 25f * _terrain.Noise(pos.X / 300f, pos.Y / 300f, 62);
+            int zone = h < Terrain.TerrainMap.TreeLine ? 0 : h < Terrain.TerrainMap.ShrubLine ? 1 : 2;
+            return (biome == BiomeType.Mountains ? MountainObjects : IceMountainObjects)[zone];
+        }
 
         /// <summary>Liegt Wasser in der Nähe (Uferstreifen bleibt frei)?</summary>
         private bool NearWater(Vector2I tile)

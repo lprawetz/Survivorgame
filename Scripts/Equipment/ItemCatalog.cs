@@ -395,7 +395,8 @@ namespace SurvivorGame.Equipment
             BiomeType.Mountains or BiomeType.Highland or BiomeType.IceMountain                    => MaterialType.Erz,
             BiomeType.IceWaste or BiomeType.FrozenWater or BiomeType.FrostCoast
                 or BiomeType.GlacierShore or BiomeType.ColdSteppe or BiomeType.AshSnowSlope       => MaterialType.Frostkristall,
-            BiomeType.Volcano or BiomeType.ScarredSlope or BiomeType.AshPlain                     => MaterialType.Glutstein,
+            BiomeType.Volcano or BiomeType.ScarredSlope or BiomeType.AshPlain
+                or BiomeType.Lava or BiomeType.CooledLava                                         => MaterialType.Glutstein,
             BiomeType.Swamp or BiomeType.WetMeadow or BiomeType.Water                             => MaterialType.Sumpfharz,
             BiomeType.Desert or BiomeType.SemiDesert                                              => MaterialType.Wuestenglas,
             BiomeType.DragonGraveyard or BiomeType.HeroTomb                                       => MaterialType.Seelenasche,

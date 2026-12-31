@@ -54,6 +54,7 @@ namespace SurvivorGame
         public override void _EnterTree()
         {
             Instance = this;
+            if (SurvivorGame.Terrain.TerrainCheck.Active) SurvivorGame.Terrain.TerrainCheck.Prepare(this);   // vor MapGenerator._Ready
         }
 
         public override void _ExitTree()
@@ -68,6 +69,7 @@ namespace SurvivorGame
         public override void _Ready()
         {
             PauseController.Reset(this);
+            if (SurvivorGame.Terrain.TerrainCheck.Active) AddChild(new SurvivorGame.Terrain.TerrainCheck { Name = "TerrainCheck" });
 
             Map        = GetNode<MapGenerator>("Map");
             Entities   = GetNode<Node2D>("Entities");
@@ -85,8 +87,11 @@ namespace SurvivorGame
             Spawner = spawner;
             _merchants = merchantSpawner;
 
+            Terrain = new SurvivorGame.Terrain.TerrainMap(Map);
+
             // Wegfindung der Gegner: vor allem anderen, damit sie jedes Hindernis mitbekommt
             AddChild(new NavField { Name = "NavField" });
+            AddChild(new EnemyMotionLog { Name = "EnemyMotionLog" });   // Fehlersuche: fliegende Gegner
 
             // Arbeitskopie: Aufgedecktes wird nur übernommen, wenn die Runde geschafft wird
             Atlas = WorldAtlas.Current(this).RunCopy();
@@ -98,8 +103,9 @@ namespace SurvivorGame
             Fog.Setup(Map, Atlas);
             HeroTombs = new Tombs.TombManager { Name = "TombManager" };
             AddChild(HeroTombs);
-            // Stege und Fähren zu natürlichen Inseln (nur mit neuer Weltgrafik sperrt das Wasser)
-            if (GameplaySettings.NewWorldArt) { Islands = new Tombs.IslandManager { Name = "IslandManager" }; AddChild(Islands); }
+            // Stege und Fähren zu natürlichen Inseln
+            Islands = new Tombs.IslandManager { Name = "IslandManager" };
+            AddChild(Islands);
 
             // Dörfer (Ruhezonen mit Schmied, Händler, Glücksspiel, Verzauberer, Wirt)
             VillageSystem = new SurvivorGame.Villages.VillageManager { Name = "VillageManager" };
@@ -127,8 +133,8 @@ namespace SurvivorGame
             // Musik je Biom mit Überblendung beim Biomwechsel
             AddChild(new BiomeMusic { Name = "BiomeMusic" });
 
-            // Probe der neuen Weltgrafik (Wiese & Wald) – nach Dörfern/Schmieden, damit deren Plätze frei bleiben
-            WorldArt.WorldArtLayer.AttachIfEnabled(this);
+            // Weltgrafik (Boden, Bewuchs, Ufer) – nach Dörfern/Schmieden, damit deren Plätze frei bleiben
+            AddChild(new WorldArt.WorldArtLayer { Name = "WorldArt" });
 
             // Erinnerungen (Währung des Skilltrees)
             Memories = new Progression.MemoryTracker { Name = "MemoryTracker" };
@@ -168,6 +174,9 @@ namespace SurvivorGame
         private LevelUpSystem _levelUp;
         private MerchantSpawner _merchants;
         private bool _sessionOver;
+
+        /// <summary>Gelände: Berge, Felswände und die Wege zwischen den Dörfern.</summary>
+        public SurvivorGame.Terrain.TerrainMap Terrain { get; private set; }
 
         /// <summary>Laufende Spielzeit dieser Runde in Sekunden (ohne Pausen).</summary>
         public float ElapsedTime { get; private set; }

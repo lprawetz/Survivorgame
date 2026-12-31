@@ -142,6 +142,10 @@ namespace SurvivorGame.Combat
             if (Legendary.LegendaryManager.Instance?.IsLairSite(pos, 700f) == true) return false;
             if (GameWorld.Instance?.HeroTombs?.IsTombSite(pos, 1150f) == true) return false;
 
+            // kein Lager in eine Felswand, höchstens am Wegrand
+            var terrain = GameWorld.Instance?.Terrain;
+            if (terrain != null && (!terrain.IsOpen(pos, 190f) || terrain.RoadDistance(pos) < 130f)) return false;
+
             foreach (var m in _merchants)
                 if (IsInstanceValid(m) && m.GlobalPosition.DistanceTo(pos) < MerchantSpacing) return false;
             return true;
@@ -153,7 +157,7 @@ namespace SurvivorGame.Combat
         /// </summary>
         private static bool IsDry(MapGenerator map, Vector2 pos)
         {
-            static bool Bad(BiomeType b) => b == BiomeType.Water || b == BiomeType.FrozenWater || b == BiomeType.HeroTomb;
+            static bool Bad(BiomeType b) => b == BiomeType.Water || b == BiomeType.FrozenWater || b == BiomeType.HeroTomb || b is BiomeType.Shallows or BiomeType.Lava;
             if (Bad(map.GetBiomeAt(pos))) return false;
             if (!MerchantCamp.Available) return true;
             var b = MerchantCamp.Bounds;

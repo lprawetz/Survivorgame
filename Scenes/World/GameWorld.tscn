@@ -30,8 +30,7 @@
 script = ExtResource("1_world")
 PlayerScene = ExtResource("10_player")
 
-[node name="Map" type="TileMapLayer" parent="." unique_id=2127588570]
-z_index = -10
+[node name="Map" type="Node2D" parent="." unique_id=2127588570]
 script = ExtResource("2_map")
 
 [node name="Entities" type="Node2D" parent="." unique_id=1181810604]

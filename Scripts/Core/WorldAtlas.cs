@@ -114,6 +114,15 @@ namespace SurvivorGame.Core
             return For(seed);
         }
 
+        /// <summary>Karte einer Welt endgültig löschen; false = die Datei ließ sich nicht entfernen.</summary>
+        public static bool Delete(int seed)
+        {
+            string path = PathFor(seed);
+            if (FileAccess.FileExists(path) && DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path)) != Error.Ok) return false;
+            if (_current?.Seed == seed) _current = null;
+            return true;
+        }
+
         private static string PathFor(int seed) => $"user://world_{(uint)seed}.dat";
 
         public Place FindVillage(Vector2I cell) => Villages.Find(p => p.Cell == cell);

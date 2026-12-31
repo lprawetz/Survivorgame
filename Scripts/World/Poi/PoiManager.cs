@@ -40,7 +40,7 @@ namespace SurvivorGame.Poi
         private static readonly BiomeType[] Blocked =
         {
             BiomeType.Water, BiomeType.FrozenWater, BiomeType.Mountains, BiomeType.IceMountain,
-            BiomeType.Volcano, BiomeType.HeroTomb,
+            BiomeType.Volcano, BiomeType.HeroTomb, BiomeType.Shallows, BiomeType.Lava,
         };
         private static readonly BiomeType[] TreeBiomes = { BiomeType.Forest, BiomeType.Meadow, BiomeType.WetMeadow, BiomeType.Highland, BiomeType.Swamp };
         private static readonly BiomeType[] WaterBiomes = { BiomeType.Water, BiomeType.FrozenWater };
@@ -223,6 +223,20 @@ namespace SurvivorGame.Poi
         {
             if (FindTower(map, cell, cellPx) is not TowerSpot t) return null;
             return new Watchtower { Cell = cell, Kind = t.Kind, GlobalPosition = t.Pos };
+        }
+
+        /// <summary>Alle Verstecke und Türme in einem Bereich als Kreise (x, y, Radius).</summary>
+        public void CollectSites(Rect2 area, List<Vector3> into)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return;
+            float cp = CacheCellTiles * map.TileSizePx, tp = TowerCellTiles * map.TileSizePx;
+            for (int x = Mathf.FloorToInt(area.Position.X / cp); x <= Mathf.FloorToInt(area.End.X / cp); x++)
+                for (int y = Mathf.FloorToInt(area.Position.Y / cp); y <= Mathf.FloorToInt(area.End.Y / cp); y++)
+                    if (FindCache(map, new Vector2I(x, y), cp) is CacheSpot c) into.Add(new Vector3(c.Pos.X, c.Pos.Y, 60f));
+            for (int x = Mathf.FloorToInt(area.Position.X / tp); x <= Mathf.FloorToInt(area.End.X / tp); x++)
+                for (int y = Mathf.FloorToInt(area.Position.Y / tp); y <= Mathf.FloorToInt(area.End.Y / tp); y++)
+                    if (FindTower(map, new Vector2I(x, y), tp) is TowerSpot t) into.Add(new Vector3(t.Pos.X, t.Pos.Y, 110f));
         }
 
         /// <summary>true, wenn hier ein Cache oder Turm steht (auch wenn er noch nicht geladen ist) – z. B. damit dort kein Baum wächst.</summary>
@@ -577,8 +591,6 @@ namespace SurvivorGame.Poi
             _                        => 72,
         };
 
-        private bool _art;   // Sprite der neuen Weltgrafik statt der gezeichneten Form
-
         public override void _Ready()
         {
             base._Ready();
@@ -590,10 +602,7 @@ namespace SurvivorGame.Poi
                 _                        => "Tower_Watch",
             };
             if (World.PlaceArt.Get(sprite) is { } def)
-            {
                 World.PlaceArt.Attach(this, def, Vector2.Zero);
-                _art = true;
-            }
         }
 
         public bool IsUsed => Used;
@@ -631,26 +640,12 @@ namespace SurvivorGame.Poi
 
         // ─── Grafik (Palette, Licht von oben links) ───────────────────────
 
-        private static readonly Color Stone1 = new("4E415B"), Stone2 = new("6A657D"), Stone3 = new("9D8B7D"), Stone4 = new("C9BCA7");
-        private static readonly Color Wood1 = new("5F3029"), Wood2 = new("814530"), Wood3 = new("9F5F3A");
-        private static readonly Color White1 = new("C9BCA7"), White2 = new("FCF3D9"), Red1 = new("AD3202"), Red2 = new("CB5204");
+        private static readonly Color Wood2 = new("814530");
         private static readonly Color Lamp = new("FDCA3A"), LampHi = new("FFEC95");
         private static readonly Color Flag = new("1A51BD");
 
-        public override void _Draw()
-        {
-            if (_art) { DrawArtOverlay(); return; }
-            DrawColoredPolygon(Rect(-30, -8, 60, 16, 0), new Color(0.04f, 0.03f, 0.06f, 0.35f)); // Bodenschatten
-            switch (Kind)
-            {
-                case TowerKind.Leuchtturm:     DrawLighthouse(); break;
-                case TowerKind.Aussichtspunkt: DrawLookout();    break;
-                default:                       DrawTower();      break;
-            }
-        }
-
         /// <summary>Über dem Sprite: Licht des Leuchtturms bzw. Wimpel am Aussichtspunkt.</summary>
-        private void DrawArtOverlay()
+        public override void _Draw()
         {
             switch (Kind)
             {
@@ -682,87 +677,5 @@ namespace SurvivorGame.Poi
             }
         }
 
-        private void Box(float x, float y, float w, float h, Color fill)
-        {
-            DrawRect(new Rect2(x - 2, y - 2, w + 4, h + 4), Outline);
-            DrawRect(new Rect2(x, y, w, h), fill);
-        }
-
-        private void DrawTower()
-        {
-            // Steinsockel, Holzaufbau, Plattform mit Dach
-            Box(-20, -60, 40, 60, Stone1);
-            DrawRect(new Rect2(-20, -60, 14, 60), Stone2);
-            for (int y = -52; y < 0; y += 12) DrawLine(new Vector2(-20, y), new Vector2(20, y), Stone1.Darkened(0.2f), 1f);
-            Box(-16, -120, 32, 60, Wood2);
-            DrawRect(new Rect2(-16, -120, 10, 60), Wood3);
-            DrawLine(new Vector2(-16, -60), new Vector2(16, -120), Wood1, 2f);
-            DrawLine(new Vector2(16, -60), new Vector2(-16, -120), Wood1, 2f);
-            Box(-28, -132, 56, 12, Wood1);
-            DrawRect(new Rect2(-28, -132, 56, 4), Wood3);
-            var roof = new[] { new Vector2(-32, -134), new Vector2(0, -160), new Vector2(32, -134) };
-            DrawColoredPolygon(new[] { new Vector2(-35, -132), new Vector2(0, -163), new Vector2(35, -132) }, Outline);
-            DrawColoredPolygon(roof, Red1);
-            DrawColoredPolygon(new[] { new Vector2(-32, -134), new Vector2(0, -160), new Vector2(0, -134) }, Red2);
-            DrawRect(new Rect2(-6, -20, 12, 20), new Color("221810")); // Tür
-        }
-
-        private void DrawLighthouse()
-        {
-            // Weiß-roter Turm, oben die Laterne; benutzt: Lichtkegel kreist
-            var body = new[] { new Vector2(-22, 0), new Vector2(-14, -150), new Vector2(14, -150), new Vector2(22, 0) };
-            DrawColoredPolygon(new[] { new Vector2(-25, 2), new Vector2(-16, -152), new Vector2(16, -152), new Vector2(25, 2) }, Outline);
-            DrawColoredPolygon(body, White1);
-            for (int i = 0; i < 3; i++)
-            {
-                float y0 = -30 - i * 44, y1 = y0 - 20;
-                float w0 = Mathf.Lerp(22, 14, -y0 / 150f), w1 = Mathf.Lerp(22, 14, -y1 / 150f);
-                DrawColoredPolygon(new[] { new Vector2(-w0, y0), new Vector2(-w1, y1), new Vector2(w1, y1), new Vector2(w0, y0) }, Red1);
-                DrawColoredPolygon(new[] { new Vector2(-w0, y0), new Vector2(-w1, y1), new Vector2(-w1 + 8, y1), new Vector2(-w0 + 8, y0) }, Red2);
-            }
-            DrawColoredPolygon(new[] { new Vector2(-20, 0), new Vector2(-13, -150), new Vector2(-7, -150), new Vector2(-12, 0) }, new Color(White2, 0.5f));
-            Box(-20, -158, 40, 8, Stone1);
-            Box(-12, -180, 24, 22, Used ? Lamp : Stone2);
-            if (Used) DrawRect(new Rect2(-8, -176, 8, 14), LampHi);
-            DrawColoredPolygon(new[] { new Vector2(-16, -182), new Vector2(0, -198), new Vector2(16, -182) }, Red1);
-            DrawRect(new Rect2(-6, -22, 12, 22), new Color("221810"));
-
-            if (!Used) return;
-            float a = _time * 1.4f;
-            Vector2 lamp = new(0, -170);
-            for (int side = 0; side < 2; side++)
-            {
-                float ang = a + side * Mathf.Pi;
-                Vector2 d = Vector2.FromAngle(ang), n = new(-d.Y, d.X);
-                var beam = new[] { lamp, lamp + d * 260f + n * 40f, lamp + d * 260f - n * 40f };
-                DrawColoredPolygon(beam, new Color(LampHi, 0.12f));
-            }
-        }
-
-        private void DrawLookout()
-        {
-            // Felsnase mit Steinmännchen und Wimpel
-            var rock = new[] { new Vector2(-40, 0), new Vector2(-34, -30), new Vector2(-12, -52), new Vector2(14, -50), new Vector2(36, -26), new Vector2(42, 0) };
-            DrawColoredPolygon(new[] { new Vector2(-43, 2), new Vector2(-37, -32), new Vector2(-13, -55), new Vector2(15, -53), new Vector2(39, -27), new Vector2(45, 2) }, Outline);
-            DrawColoredPolygon(rock, Stone1);
-            DrawColoredPolygon(new[] { new Vector2(-34, -30), new Vector2(-12, -52), new Vector2(14, -50), new Vector2(0, -32), new Vector2(-26, -20) }, Stone2);
-            DrawColoredPolygon(new[] { new Vector2(-14, -48), new Vector2(6, -48), new Vector2(-4, -40) }, Stone3);
-            // Steinmännchen
-            float y = -52;
-            foreach (var (w, h) in new[] { (14f, 7f), (11f, 6f), (8f, 5f), (5f, 4f) })
-            {
-                DrawColoredPolygon(new[] { new Vector2(-w - 1, y + 1), new Vector2(-w - 1, y - h - 1), new Vector2(w + 1, y - h - 1), new Vector2(w + 1, y + 1) }, Outline);
-                DrawRect(new Rect2(-w, y - h, w * 2, h), Stone3);
-                DrawRect(new Rect2(-w, y - h, w, 2), Stone4);
-                y -= h + 1;
-            }
-            // Wimpel
-            DrawLine(new Vector2(18, -50), new Vector2(18, -104), Wood1, 2f);
-            float wave = Mathf.Sin(_time * 3f) * 2f;
-            DrawColoredPolygon(new[] { new Vector2(19, -104), new Vector2(40, -98 + wave), new Vector2(19, -90) }, Used ? Lamp : Flag);
-        }
-
-        private static Vector2[] Rect(float x, float y, float w, float h, float _) =>
-            new[] { new Vector2(x, y), new Vector2(x + w, y), new Vector2(x + w, y + h), new Vector2(x, y + h) };
     }
 }

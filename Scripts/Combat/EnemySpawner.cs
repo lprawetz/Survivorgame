@@ -514,7 +514,7 @@ namespace SurvivorGame.Combat
             BiomeType.IceWaste or BiomeType.IceMountain or BiomeType.FrozenWater or
             BiomeType.FrostCoast or BiomeType.GlacierShore or BiomeType.AshSnowSlope => FrostEnemies,
 
-            BiomeType.Volcano or BiomeType.AshPlain or BiomeType.ScarredSlope => FireEnemies,
+            BiomeType.Volcano or BiomeType.AshPlain or BiomeType.ScarredSlope or BiomeType.Lava or BiomeType.CooledLava => FireEnemies,
 
             BiomeType.Desert or BiomeType.SemiDesert or BiomeType.ColdSteppe => DesertEnemies,
 

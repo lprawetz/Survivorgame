@@ -14,7 +14,8 @@ namespace SurvivorGame.Tombs
     ///     in einem See. Gräber liegen immer in offenem Wasser; jede Grabstelle bekommt eine Insel in
     ///     Friedhofsgröße (MapGenerator.AddForcedTomb). Lage = f(Weltseed, Zelle) – in jeder Runde derselbe Ort.
     ///   • Zu jedem Grab gehört ein Fährdorf am Seeufer mit einer Fähre zur Insel (<see cref="FerryRoute"/>).
-    ///     Lässt sich keins anlegen, gibt es dort kein Grab.
+    ///     Lässt sich keins anlegen, gibt es dort kein Grab. Ab Generation 4 ist es ein gewöhnliches Seedorf
+    ///     derselben Zelle, und die Insel liegt vor dessen Steg (<see cref="ComputeAtVillage"/>).
     ///   • Was im Grab liegt, wird pro Runde vergeben, sobald der Platz zum ersten Mal in Reichweite
     ///     kommt: ein gefangener Held (jeder höchstens in einem Grab), manchmal ein Griff-Bruchstück,
     ///     sonst eine Gabe (Gold + Erfahrung).
@@ -119,6 +120,9 @@ namespace SurvivorGame.Tombs
         private int CellHash(Vector2I cell) =>
             (int)((uint)(cell.X * 83492791) ^ (uint)(cell.Y * 19349663) ^ (uint)(_seed * 73856093) ^ 0x5bd1e995u);
 
+        /// <summary>Halbmesser einer Grabinsel in px.</summary>
+        public const float IslandPx = MapGenerator.ForcedTombIsland * 64f;
+
         private const double StepBudgetMs = 4.0;
         private IEnumerator<bool> _job;              // Zelle, die gerade schrittweise berechnet wird
         private Vector2I _jobCell;
@@ -165,7 +169,8 @@ namespace SurvivorGame.Tombs
             // Jede Grabstelle bekommt eine Insel in Friedhofsgröße, auch natürliche (deren Fläche kann kleiner sein)
             map.AddForcedTomb(place.Tile);
             GameWorld.Instance?.Fog?.RefreshArea(place.Tile, MapGenerator.ForcedTombIsland + 3);
-            Villages.VillageManager.Instance?.RegisterFerryVillage(place.Route.Village);
+            if (map.Basins != null) place.Route.Village.Ferry = true;   // steht schon im Raster der Dörfer
+            else Villages.VillageManager.Instance?.RegisterFerryVillage(place.Route.Village);
             AssignContents(place);
             return place;
         }
@@ -174,6 +179,11 @@ namespace SurvivorGame.Tombs
         private IEnumerable<bool> ComputeSteps(MapGenerator map, Vector2I cell, Place[] result)
         {
             result[0] = null;
+            if (map.Basins != null)
+            {
+                foreach (var step in ComputeAtVillage(map, cell, result)) yield return step;
+                yield break;
+            }
             int ox = cell.X * CellTiles, oy = cell.Y * CellTiles;
             var center = new Vector2I(ox + CellTiles / 2, oy + CellTiles / 2);
 
@@ -212,6 +222,44 @@ namespace SurvivorGame.Tombs
                 foreach (var step in FerryRoute.PlanSteps(map, pos, cell, route)) yield return step;
                 if ((place.Route = route[0]) != null) { result[0] = place; yield break; }
             }
+        }
+
+        /// <summary>
+        /// Ab Generation 4: eine Grabinsel vor dem Steg eines Seedorfs, das in dieser Zelle liegt; die kürzeste Überfahrt
+        /// gewinnt. Dorf, Fahrrinne und Insel liegen ganz in der Zelle, darum stören sich die Gräber benachbarter Zellen nie.
+        /// </summary>
+        private IEnumerable<bool> ComputeAtVillage(MapGenerator map, Vector2I cell, Place[] result)
+        {
+            var vm = Villages.VillageManager.Instance;
+            var rng = new RandomNumberGenerator { Seed = (ulong)(uint)CellHash(cell) };
+            if (vm == null || rng.Randf() >= ForcedChance) yield break;
+            int ox = cell.X * CellTiles, oy = cell.Y * CellTiles, margin = MapGenerator.ForcedTombIsland + 8;
+            bool Fits(Vector2I t) => t.X >= ox + margin && t.Y >= oy + margin && t.X < ox + CellTiles - margin && t.Y < oy + CellTiles - margin
+                                     && FarFromStart(t) && OpenWater(map, t);
+            int Village(int tile) => Mathf.FloorToInt((float)tile / vm.CellTiles);
+            for (int y = Village(oy); y <= Village(oy + CellTiles - 1); y++)
+                for (int x = Village(ox); x <= Village(ox + CellTiles - 1); x++)
+                {
+                    var site = vm.SiteAt(new Vector2I(x, y));
+                    yield return true;
+                    if (site is not { IsLake: true } || !InCell(map.WorldToTile(site.Position), ox, oy)) continue;
+                    var route = FerryRoute.PlanFrom(map, site, Fits, out var tile);
+                    if (route != null && (result[0] == null || route.Crossing < result[0].Route.Crossing))
+                    {
+                        result[0] = NewPlace(map, cell, tile, forced: true);
+                        result[0].Route = route;
+                    }
+                    yield return true;
+                }
+        }
+
+        /// <summary>Grabplatz der Zelle, in der diese Stelle liegt, sofort festlegen (null = keiner).</summary>
+        public Place Settle(Vector2 pos)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return null;
+            Vector2I t = map.WorldToTile(pos);
+            return GetPlace(map, new Vector2I(Mathf.FloorToInt((float)t.X / CellTiles), Mathf.FloorToInt((float)t.Y / CellTiles)));
         }
 
         /// <summary>Rund um dieses Tile offenes Wasser, mit Platz für die ganze Insel und etwas See drumherum?</summary>

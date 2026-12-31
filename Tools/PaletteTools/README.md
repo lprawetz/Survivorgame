@@ -55,7 +55,7 @@ Presets: `Skarnyx`, `Vehyr`, `Morvaine` (Robe per `-Map` fest auf Tod-Violett).
 
 Die Farbreihen (Helligkeit, Sättigung, Farbton in OKLCH) stehen in `PaletteGenerator.cs` → `Build()`.
 Das Skript meldet zu ähnliche Farben und knappe Abstände bei Rot-Grün-Schwäche und erzeugt eine Vorschau
-mit Testszene (Farbe, Graustufen, Deuteranopie) und umgerechneten Gras-/Wald-Tiles.
+mit Testszene (Farbe, Graustufen, Deuteranopie).
 
 ## Dateien
 

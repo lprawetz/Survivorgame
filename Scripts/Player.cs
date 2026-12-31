@@ -142,8 +142,23 @@ namespace SurvivorGame
             _animated       = true;
         }
 
+        private float _hop;   // so hoch steht das Bild gerade über dem Boden (Trittsteine)
+
+        /// <summary>Über Trittsteine springt die Figur von Fels zu Fels; wer stehen bleibt, steht immer auf einem Stein.</summary>
+        private void UpdateHop(float dt)
+        {
+            float lift = 0f;
+            if (!IsDead && Crossing.Hop(GlobalPosition + new Vector2(0f, Villages.VillageArt.SortLift), out lift, out Vector2 toStone) && !IsMoving && toStone.Length() > 10f)
+                MoveAndCollide(toStone.LimitLength(150f * dt));
+            lift = Mathf.Round(lift);
+            if (_sprite == null || lift == _hop) return;
+            _sprite.Position -= new Vector2(0f, lift - _hop);
+            _hop = lift;
+        }
+
         private void UpdateAnimation(float dt)
         {
+            UpdateHop(dt);
             if (!_animated || _sprite == null) return;
             _animTime += dt;
             if (_hitAnim > 0f) _hitAnim -= dt;
@@ -197,7 +212,7 @@ namespace SurvivorGame
                 if (_sprite != null && ResourceLoader.Exists(_data.SpritePath))
                     _sprite.Texture = GD.Load<Texture2D>(_data.SpritePath);
                 SetupAnimation();
-                FigureReadability.Apply(this, _sprite); // Umriss + gedämpfter Boden (neue Weltgrafik)
+                FigureReadability.Apply(this, _sprite); // Umriss + gedämpfter Boden
                 Name = $"P{PlayerIndex + 1}_{_data.GetVariantName(VariantIndex)}";
             }
             else

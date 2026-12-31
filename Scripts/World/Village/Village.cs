@@ -205,7 +205,7 @@ namespace SurvivorGame.Villages
                 });
 
                 var def = VillageArt.Get(h.Def);
-                if (h.Kind == VillageBuilding.Kind.Schrein && _hasArt) def = World.PlaceArt.GetAlways("Shrine");
+                if (h.Kind == VillageBuilding.Kind.Schrein && _hasArt) def = World.PlaceArt.Get("Shrine");
                 if (h.Kind is VillageBuilding.Kind kind)
                 {
                     var b = new VillageBuilding

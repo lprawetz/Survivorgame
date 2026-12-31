@@ -5,12 +5,13 @@ namespace SurvivorGame
 {
     /// <summary>
     /// Ufer: Offenes Wasser (BiomeType.Water) ist nicht begehbar, weder für Spieler noch für Gegner. Ins Wasser
-    /// führen nur Stege (<see cref="AddPassage"/>); auf die Fähre kommt man über ihren Steg (Tombs.Ferry).
-    /// Eis (FrozenWater) bleibt begehbar.
+    /// führen nur Stege und Brücken (<see cref="AddPassage"/>); auf die Fähre kommt man über ihren Steg (Tombs.Ferry).
+    /// Eis (FrozenWater) und seichtes Wasser (Shallows) bleiben begehbar. Glühende Lava (Lava) sperrt genauso wie Wasser.
     ///
     /// Gesperrt wird nur ein Streifen am Ufer und rund um die Stege (Ebene <see cref="Layer"/>): Weiter draußen
-    /// kommt ohnehin niemand hin. Die Kante liegt wie bei <see cref="CliffMap"/> genau an der gezeichneten
-    /// Uferlinie (gleiche Verschiebung wie im Boden-Shader).
+    /// kommt ohnehin niemand hin. Die Kante liegt genau an der gezeichneten Uferlinie: Der Boden-Shader
+    /// verschiebt Biomgrenzen mit Rauschen, dieselbe Verschiebung ist hier in C# nachgebaut (<see cref="Warped"/> –
+    /// bei Änderungen in Shaders/WorldGround.gdshader mitziehen).
     /// </summary>
     public sealed class WaterMap
     {
@@ -18,15 +19,22 @@ namespace SurvivorGame
         public const uint Layer = 1u << 6;
 
         private const int Step  = 16;   // px je Rasterzelle der Kollision
-        private const int Block = 32;   // Rasterzellen je Teilstück
+        internal const int Block = 32;   // Rasterzellen je Teilstück
         private const int Border = 2;
 
         private readonly MapGenerator _map;
         private readonly float _tile;
+        private readonly bool _wrap;   // wie „basins“ im Shader
 
-        public WaterMap(MapGenerator map) { _map = map; _tile = map.TileSizePx; }
+        public WaterMap(MapGenerator map) { _map = map; _tile = map.TileSizePx; _wrap = map.Basins != null; }
 
         public static bool IsOpenWater(BiomeType b) => b == BiomeType.Water;
+
+        /// <summary>Sperrt dieser Boden? Offenes Wasser und glühende Lava.</summary>
+        public static bool Blocks(BiomeType b) => b is BiomeType.Water or BiomeType.Lava;
+
+        /// <summary>Biom an einem Bodenpunkt, so wie es gezeichnet wird.</summary>
+        public BiomeType Drawn(Vector2 p) => _map.GetBiomeAt(Warped(p));
 
         // ─── Stege ────────────────────────────────────────────────────────
 
@@ -54,15 +62,15 @@ namespace SurvivorGame
         }
 
         /// <summary>Beim Verlassen der Spielwelt.</summary>
-        public static void Reset() => _passages.Clear();
+        public static void Reset() { _passages.Clear(); Crossing.Reset(); }
 
         // ─── Abfragen ─────────────────────────────────────────────────────
 
         /// <summary>Steht an diesem Fußpunkt Wasser (so wie gezeichnet)? Stege zählen nicht als Wasser.</summary>
-        public bool IsWater(Vector2 feet) => WaterAt(CliffMap.Warped(feet)) && !InPassage(feet);
+        public bool IsWater(Vector2 feet) => WaterAt(Warped(feet)) && !InPassage(feet);
 
         /// <summary>Schnelle Abfrage ohne Uferverschiebung (für Platzierung über große Flächen).</summary>
-        public bool IsWaterTile(Vector2 pos) => IsOpenWater(_map.GetBiomeAt(pos));
+        public bool IsWaterTile(Vector2 pos) => Blocks(_map.GetBiomeAt(pos));
 
         // Vorab nachgeschlagener Ausschnitt (Chunk + Rand)
         private bool[] _water;
@@ -73,7 +81,7 @@ namespace SurvivorGame
         {
             int cx = x - _from.X, cy = y - _from.Y;
             if (_water != null && cx >= 0 && cy >= 0 && cx < _side && cy < _side) return _water[cy * _side + cx];
-            return IsOpenWater(_map.GetBiomeAtTile(new Vector2I(x, y)));
+            return Blocks(_map.GetBiomeAtTile(new Vector2I(x, y)));
         }
 
         private bool WaterAt(Vector2 q) => WaterTile(Mathf.FloorToInt(q.X / _tile), Mathf.FloorToInt(q.Y / _tile));
@@ -90,7 +98,7 @@ namespace SurvivorGame
             int count = 0;
             for (int y = 0; y < side; y++)
                 for (int x = 0; x < side; x++)
-                    if (water[y * side + x] = IsOpenWater(_map.GetBiomeAtTile(from + new Vector2I(x, y)))) count++;
+                    if (water[y * side + x] = Blocks(_map.GetBiomeAtTile(from + new Vector2I(x, y)))) count++;
             if (count == 0) return null;
 
             // Stege, die in diesen Chunk ragen (etwas Rand, damit auch ihre Seiten gesperrt werden)
@@ -140,7 +148,7 @@ namespace SurvivorGame
                         {
                             if (!near[(by + y) / perTile * cs + (bx + x) / perTile]) continue;
                             Vector2 p = origin + new Vector2(bx + x + 0.5f, by + y + 0.5f) * Step;
-                            if (!WaterAt(CliffMap.Warped(p))) continue;
+                            if (!WaterAt(Warped(p))) continue;
                             bool onPier = false;
                             foreach (var r in piers) if (r.HasPoint(p)) { onPier = true; break; }
                             if (onPier) continue;
@@ -181,6 +189,50 @@ namespace SurvivorGame
                         Shape    = new RectangleShape2D { Size = new Vector2(x1 - x, y1 - y) * Step },
                     });
                 }
+        }
+
+        // ─── Rauschen wie in WorldGround.gdshader ─────────────────────────
+
+        /// <summary>Verschobene Position, an der der Shader das Biom eines Bodenpunkts nachschlägt.</summary>
+        public Vector2 Warped(Vector2 p)
+        {
+            p = p.Floor() + new Vector2(0.5f, 0.5f);
+            const float sa = 0.9394f, sb = -0.3429f;
+            float u = p.X * sa - p.Y * sb, v = p.X * sb + p.Y * sa;
+            float wx = Fbm(u * 0.010f, v * 0.05f, 3) - 0.5f;
+            float wy = Fbm(u * 0.010f + 31.7f, v * 0.05f + 31.7f, 3) - 0.5f;
+            float fx = Fbm(u * 0.035f, v * 0.18f, 2) - 0.5f;
+            float fy = Fbm(u * 0.035f + 7.3f, v * 0.18f + 7.3f, 2) - 0.5f;
+            return new Vector2(p.X + wx * 70f + fx * 14f, p.Y + wy * 70f + fy * 14f);
+        }
+
+        private static float Fract(float v) => v - Mathf.Floor(v);
+
+        private float Hash(float x, float y)
+        {
+            if (_wrap) { x -= 289f * Mathf.Floor(x / 289f); y -= 289f * Mathf.Floor(y / 289f); }
+            x = Fract(x * 123.34f); y = Fract(y * 456.21f);
+            float d = x * (x + 45.32f) + y * (y + 45.32f);
+            return Fract((x + d) * (y + d));
+        }
+
+        private float VNoise(float x, float y)
+        {
+            float ix = Mathf.Floor(x), iy = Mathf.Floor(y), fx = x - ix, fy = y - iy;
+            float ux = fx * fx * (3f - 2f * fx), uy = fy * fy * (3f - 2f * fy);
+            return Mathf.Lerp(Mathf.Lerp(Hash(ix, iy), Hash(ix + 1f, iy), ux),
+                              Mathf.Lerp(Hash(ix, iy + 1f), Hash(ix + 1f, iy + 1f), ux), uy);
+        }
+
+        private float Fbm(float x, float y, int octaves)
+        {
+            float v = 0f, a = 0.5f, n = 0f;
+            for (int i = 0; i < octaves; i++)
+            {
+                v += VNoise(x, y) * a; n += a;
+                x = x * 2.03f + 17.1f; y = y * 2.03f + 9.7f; a *= 0.5f;
+            }
+            return v / n;
         }
     }
 }

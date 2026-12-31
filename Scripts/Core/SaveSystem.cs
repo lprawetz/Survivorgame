@@ -265,6 +265,12 @@ namespace SurvivorGame.Core
             return true;
         }
 
+        /// <summary>Zahl der Bruchstücke in den Dorftruhen einer Welt.</summary>
+        public int ChestCount(int seed) => ChestFragments.TryGetValue(seed, out var list) ? list.Count : 0;
+
+        /// <summary>Welt gelöscht: ihre Dorftruhen gibt es nicht mehr.</summary>
+        public void ForgetChest(int seed) { if (ChestFragments.Remove(seed)) SaveGame(); }
+
         // ─── Speichern / Laden ────────────────────────────────────────────
 
         public void SaveGame()

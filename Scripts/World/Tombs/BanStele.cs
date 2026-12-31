@@ -57,7 +57,7 @@ namespace SurvivorGame.Tombs
             _ground.Draw += DrawCircle;
             AddChild(_ground);
 
-            if (World.PlaceArt.GetAlways("Stele") is { } def)
+            if (World.PlaceArt.Get("Stele") is { } def)
             {
                 _sprite = VillageArt.MakeFlat(def, foot);
                 AddChild(_sprite);

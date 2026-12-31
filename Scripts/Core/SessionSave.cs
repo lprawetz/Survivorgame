@@ -58,6 +58,9 @@ namespace SurvivorGame.Core
             return data;
         }
 
+        /// <summary>Gehört die gespeicherte Runde zu dieser Welt?</summary>
+        public static bool IsIn(int seed) => Load() is { } data && Int(Dict(data, "world"), "seed") == seed;
+
         public static void Delete()
         {
             if (Exists) DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(SavePath));

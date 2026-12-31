@@ -78,7 +78,7 @@ Es fallen nur Bruchstücke, die dem Spieler noch fehlen. Das gilt gezählt über
 
 | # | Bruchstück | Teil | Leib-Bruchstück von |
 |---|---|---|---|
-| 1 | **Gezeitenspitze** | Dreizackkopf mit Wasserjuwel | Legendärer Gegner an der Küste |
+| 1 | **Gezeitenspitze** | Dreizackkopf mit Wasserjuwel | Legendärer Gegner an See- und Meeresufern |
 | 2 | **Perlenschaft** | Schaftstück | Legendärer Gegner im Sumpf |
 | 3 | **Muschelknauf** | Griff | Thaliras Grab |
 
@@ -141,4 +141,5 @@ Runen und Hammerzeichen, links steht ein Blasebalg, rechts ein Amboss mit schweb
 
 - **Sprites und Leuchtmasken** (`Assets/World/Places/Forge_*`): `Tools/WorldArt/ForgeGen.cs`, exportiert mit `Export-PlaceSprites.ps1`.
 - **Feuer, Lava, Runen, Augen**: `Shaders/ForgeGlow.gdshader`. **Blasebalg, Hammer, Rauch, Funken**: `Scripts/World/Forge/LegendaryForge.cs`.
-- `Forge_Hearth`, `Forge_Pillar` und `Forge_Anvil` sind die alte Fassung, nur die Geländeprobe benutzt sie noch.
+- **Bilder zum Prüfen**: `--terrain-check --seed=7 --forge=<Ordner>` (Aufruf wie in [Gelaende.md](Gelaende.md) beschrieben).
+- `Forge_Hearth`, `Forge_Pillar` und `Forge_Anvil` sind die alte Fassung und werden nicht mehr benutzt.

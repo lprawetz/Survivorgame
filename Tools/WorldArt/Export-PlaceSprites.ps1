@@ -47,7 +47,7 @@ foreach ($name in $list.Keys) {
     "{0,-16} {1}x{2}" -f $name, $sprite.W, $sprite.H
 }
 # Legendäre Schmiede: Hochofen, Bodenplatte, Amboss, Blasebalg und Runenhammer (Bildfolgen nebeneinander).
-# Forge_Hearth, _Pillar und _Anvil oben sind die alte Fassung; nur die Geländeprobe benutzt sie noch.
+# Forge_Hearth, _Pillar und _Anvil oben sind die alte Fassung und werden nicht mehr benutzt.
 $forge = [ordered]@{ "Forge_Titan" = "titan"; "Forge_Floor" = "floor"; "Forge_RuneAnvil" = "anvil"; "Forge_Bellows" = "bellows"; "Forge_Hammer" = "hammer" }
 foreach ($name in $forge.Keys) {
     $part = [SceneGen]::Forge($forge[$name], 731)

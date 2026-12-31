@@ -61,6 +61,43 @@ namespace SurvivorGame.Tombs
                 }
         }
 
+        /// <summary>
+        /// Ab Generation 4 umgekehrt: Das Seedorf steht schon (VillageManager, mit Mindestabstand), gesucht wird die
+        /// Grabinsel vor seinem Steg – die nächste Stelle, für die <paramref name="fits"/> gilt. null = kein Platz.
+        /// </summary>
+        public static FerryRoute PlanFrom(MapGenerator map, VillageSite site, System.Func<Vector2I, bool> fits, out Vector2I tile)
+        {
+            tile = default;
+            if (!site.IsLake) return null;
+            Vector2 axis = VillageSite.Cardinal(site.LakeDir), side = new(-axis.Y, axis.X);
+            float island = MapGenerator.ForcedTombIsland * map.TileSizePx;
+            Vector2 villageEnd  = site.Position + VillageLayout.PierEnd(axis * (site.Radius + 30f), axis, VillageLayout.PierSegmentsFor(site));
+            Vector2 villageDock = villageEnd + axis * (HalfLen + 6f);
+            for (float gap = 300f; gap <= MaxCrossing; gap += 192f)
+                foreach (float shift in new[] { 0f, 400f, -400f, 800f, -800f })
+                {
+                    var t = map.WorldToTile(villageDock + axis * (gap + island + 360f) + side * shift);
+                    if (!fits(t)) continue;
+                    Vector2 tomb = map.TileToWorld(t);
+                    float lane = (site.Position - tomb).Dot(side), edge = Mathf.Sqrt(island * island - lane * lane);
+                    Vector2 islandStart = tomb + side * lane - axis * (edge - 150f);
+                    Vector2 islandDock  = VillageLayout.PierEnd(islandStart, -axis, IslandSegments) - axis * (HalfLen + 6f);
+                    float crossing = (islandDock - villageDock).Dot(axis);
+                    if (crossing < 80f || crossing > MaxCrossing) continue;
+                    if (!RouteClear(map, tomb, island, villageDock - axis * HalfLen, islandDock + axis * HalfLen, side)) continue;
+                    var villagePier = VillageLayout.PierRectFor(site);
+                    villagePier.Position += site.Position;
+                    tile = t;
+                    return new FerryRoute
+                    {
+                        Village = site, Axis = axis, IslandPierStart = islandStart,
+                        VillagePier = villagePier, IslandPier = VillageLayout.PierRect(islandStart, -axis, IslandSegments),
+                        VillageDock = villageDock, IslandDock = islandDock, Crossing = crossing,
+                    };
+                }
+            return null;
+        }
+
         /// <summary>Eine Bahn prüfen, in Schritten; Ergebnis in found[0] (null = keine Fähre auf dieser Bahn).</summary>
         private static IEnumerable<bool> TryLane(MapGenerator map, VillageManager vm, Vector2 tomb, Vector2I tombCell, int d, float lane, float island, FerryRoute[] found)
         {

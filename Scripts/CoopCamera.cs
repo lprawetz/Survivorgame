@@ -8,6 +8,8 @@ namespace SurvivorGame
     /// Zentriert sich auf den Mittelpunkt aller lebenden Spieler und zoomt automatisch
     /// heraus, damit alle im Bild bleiben (Minimum ZoomMin).
     ///
+    /// Im Gebirge zoomt sie mit der Höhe sanft weiter heraus (HeightZoom), unten merkt man davon nichts.
+    ///
     /// Gummiband: Spieler, die weiter als RubberbandRadius (Pixel) vom Gruppenmittelpunkt
     /// entfernt sind, werden sanft zurückgezogen. Der Sog wird als zusätzliche
     /// Geschwindigkeit an den Spieler übergeben (Player.ExternalPull), damit Kollisionen
@@ -20,6 +22,10 @@ namespace SurvivorGame
         /// <summary>Im Coop nie näher als dieser Zoom – auch wenn alle dicht beieinander stehen.</summary>
         [Export] public float CoopZoomMax      { get; set; } = 0.75f;
         [Export] public float ZoomSpeed        { get; set; } = 2.0f;   // Zoom-Glättung
+        /// <summary>Zoom-Faktor hoch oben im Gebirge (1 = kein Herauszoomen).</summary>
+        [Export] public float ZoomAtPeak       { get; set; } = 0.75f;
+        [Export] public float ZoomFromHeight   { get; set; } = 150f;   // ab der Baumgrenze …
+        [Export] public float ZoomToHeight     { get; set; } = 420f;   // … bis hier
         [Export] public float CameraLerpSpeed  { get; set; } = 5.0f;   // Positions-Glättung
         [Export] public float ScreenMargin     { get; set; } = 160f;   // Rand um die Spieler (px)
         [Export] public float RubberbandRadius { get; set; } = 600f;   // px bis Gummiband greift
@@ -41,6 +47,23 @@ namespace SurvivorGame
         private readonly List<Player> _players = new();
         private readonly List<Player> _alive   = new();
         private bool _snapped;
+        private Vector2 _lastCenter = Vector2.Inf;
+
+        /// <summary>
+        /// Geglättete Geländehöhe der Gruppe (Grundform der Berge, ohne einzelne Felskuppen und Hügel) – für Zoom und Nebel.
+        /// </summary>
+        public float Altitude { get; private set; }
+
+        public float HeightZoom => Mathf.Lerp(1f, ZoomAtPeak, Terrain.TerrainMap.Smooth(ZoomFromHeight, ZoomToHeight, Altitude));
+
+        private void UpdateAltitude(Vector2 center, float dt)
+        {
+            var terrain = GameWorld.Instance?.Terrain;
+            float h = terrain?.BaseHeight(center + new Vector2(0f, Villages.VillageArt.SortLift)) ?? 0f;
+            bool jumped = _lastCenter.DistanceSquaredTo(center) > 1500f * 1500f;   // Start, Laden, Teleport
+            _lastCenter = center;
+            Altitude = jumped ? h : Mathf.Lerp(Altitude, h, 1f - Mathf.Exp(-dt * 1.5f));
+        }
 
         public override void _Ready()
         {
@@ -56,6 +79,7 @@ namespace SurvivorGame
             if (focus.Count == 0) return;
 
             Vector2 center = ComputeCenter(focus);
+            UpdateAltitude(center, (float)delta);
             float   target = ComputeTargetZoom(focus, center);
 
             if (!_snapped)
@@ -132,6 +156,7 @@ namespace SurvivorGame
             float zx = viewport.X / (2f * extent.X + 2f * ScreenMargin);
             float zy = viewport.Y / (2f * extent.Y + 2f * ScreenMargin);
             float max = _players.Count > 1 ? Mathf.Min(ZoomDefault, CoopZoomMax) : ZoomDefault;
+            max *= HeightZoom;
             return Mathf.Clamp(Mathf.Min(zx, zy), ZoomMin, max);
         }
     }

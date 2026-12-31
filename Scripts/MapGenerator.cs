@@ -4,7 +4,8 @@ using System.Collections.Generic;
 namespace SurvivorGame
 {
     /// <summary>
-    /// Prozeduraler Weltgenerator (TileMapLayer). Erzeugt Chunks um alle Spieler herum.
+    /// Prozeduraler Weltgenerator. Berechnet die Biome in Chunks um alle Spieler herum; gezeichnet wird die Welt
+    /// von WorldArt.WorldArtLayer.
     ///
     /// Ablauf je Tile (alles deterministisch aus dem Seed → Chunks passen nahtlos
     /// zusammen und sehen beim Wiederbesuch identisch aus):
@@ -20,10 +21,10 @@ namespace SurvivorGame
     ///   4. Sumpfgrenze – Sumpfgebiete werden durch ein leicht gewelltes Raster aus
     ///                  Nasswiese getrennt, sodass kein Sumpf größer als 800 Tiles wird.
     ///
-    /// Das TileSet wird zur Laufzeit aus den Biom-Texturen gebaut (BiomeCatalog), falls im
-    /// Editor keines zugewiesen ist.
+    /// Ab Generation 4 gilt das alles nicht mehr: Dort kommen Höhe, Wasser und Biome aus berechneten Flussgebieten
+    /// (Generation.BasinMap, Regeln in Docs/Generierungsregeln.md).
     /// </summary>
-    public partial class MapGenerator : TileMapLayer
+    public partial class MapGenerator : Node2D
     {
         [Export] public int ChunkSize          { get; set; } = 16;
         [Export] public int TileSizePx         { get; set; } = 64;
@@ -73,11 +74,7 @@ namespace SurvivorGame
         private readonly Dictionary<Vector2I, BiomeType> _rawCache   = new();
         private readonly Dictionary<Vector2I, BiomeType> _cleanCache = new();
 
-        // TileSet-Zuordnung
-        private readonly Dictionary<BiomeType, int> _variantCount = new();
-        private readonly Dictionary<BiomeType, int> _altIds       = new();
-
-        /// <summary>Ein Chunk wurde erzeugt bzw. entladen (z. B. für die neue Weltgrafik).</summary>
+        /// <summary>Ein Chunk wurde erzeugt bzw. entladen (für die Weltgrafik).</summary>
         public event System.Action<Vector2I> ChunkGenerated;
         public event System.Action<Vector2I> ChunkUnloaded;
 
@@ -117,8 +114,12 @@ namespace SurvivorGame
                 _temperatureNoise.FractalOctaves = 1;
             }
 
-            BuildTileSet();
+            if (Generation >= 4) Basins = new Generation.BasinMap(_seed);
         }
+
+        /// <summary>Welt aus Flussgebieten (ab Generation 4), sonst null.</summary>
+        public Generation.BasinMap Basins { get; private set; }
+        private float _aheadTimer;
 
         private void SetupNoise(FastNoiseLite noise, int seedOffset, float frequency)
         {
@@ -131,6 +132,11 @@ namespace SurvivorGame
         {
             var anchors = GetPlayerChunks();
             if (anchors.Count == 0) return;
+            if (Basins != null && (_aheadTimer -= (float)delta) <= 0f)
+            {
+                _aheadTimer = 0.5f;
+                foreach (var a in anchors) Basins.Prepare(a * ChunkSize);
+            }
 
             // Fehlende Chunks sammeln und nach Nähe sortiert mit Zeitbudget erzeugen
             var missing = new List<(Vector2I Chunk, int Dist)>();
@@ -196,10 +202,6 @@ namespace SurvivorGame
 
             foreach (var chunk in toUnload)
             {
-                int startX = chunk.X * ChunkSize, startY = chunk.Y * ChunkSize;
-                for (int x = startX; x < startX + ChunkSize; x++)
-                    for (int y = startY; y < startY + ChunkSize; y++)
-                        EraseCell(new Vector2I(x, y));
                 _generatedChunks.Remove(chunk);
                 ChunkUnloaded?.Invoke(chunk);
             }
@@ -224,23 +226,10 @@ namespace SurvivorGame
 
             for (int x = startX; x < startX + ChunkSize; x++)
                 for (int y = startY; y < startY + ChunkSize; y++)
-                {
-                    var biome = DetermineBiome(x, y);
-                    biomes[(y - startY) * ChunkSize + (x - startX)] = (byte)biome;
-                    PlaceTile(new Vector2I(x, y), biome);
-                }
+                    biomes[(y - startY) * ChunkSize + (x - startX)] = (byte)DetermineBiome(x, y);
 
             _generatedChunks.Add(chunkCoord);
             ChunkGenerated?.Invoke(chunkCoord);
-        }
-
-        private void PlaceTile(Vector2I cell, BiomeType biome)
-        {
-            var (group, _) = BiomeCatalog.Visuals[biome];
-            int variants = _variantCount.TryGetValue(group, out int n) ? n : 1;
-            int variant  = (int)(Hash(cell.X, cell.Y) % (uint)variants);
-            int alt      = _altIds.TryGetValue(biome, out int a) ? a : 0;
-            SetCell(cell, (int)group, new Vector2I(variant, 0), alt);
         }
 
         // ─── Öffentliche Abfragen ─────────────────────────────────────────
@@ -254,19 +243,19 @@ namespace SurvivorGame
         /// <summary>Sucht spiralförmig vom Weltzentrum aus einen guten Startplatz (Wiese/Wald).</summary>
         public Vector2 FindSpawnPoint()
         {
-            for (int r = 0; r < 300; r += 2)
+            for (int r = 0; r < (Basins != null ? 1200 : 300); r += 2)
                 for (int i = -r; i <= r; i += 2)
                     foreach (var t in new[] { new Vector2I(i, -r), new Vector2I(i, r), new Vector2I(-r, i), new Vector2I(r, i) })
                     {
                         var b = DetermineBiome(t.X, t.Y);
                         if (b is BiomeType.Meadow or BiomeType.Forest or BiomeType.Highland)
-                            return ToGlobal(MapToLocal(t));
+                            return TileToWorld(t);
                     }
-            return ToGlobal(MapToLocal(Vector2I.Zero));
+            return TileToWorld(Vector2I.Zero);
         }
 
-        public Vector2I WorldToTile(Vector2 worldPos) => LocalToMap(ToLocal(worldPos));
-        public Vector2  TileToWorld(Vector2I tile)    => ToGlobal(MapToLocal(tile));
+        public Vector2I WorldToTile(Vector2 worldPos) => new(Mathf.FloorToInt(worldPos.X / TileSizePx), Mathf.FloorToInt(worldPos.Y / TileSizePx));
+        public Vector2  TileToWorld(Vector2I tile)    => new((tile.X + 0.5f) * TileSizePx, (tile.Y + 0.5f) * TileSizePx);
 
         /// <summary>
         /// Biom eines Tiles. Bereits erzeugte Tiles kommen aus dem Speicher (schnell),
@@ -287,6 +276,7 @@ namespace SurvivorGame
         /// </summary>
         public bool IsNaturalHeroTomb(int x, int y)
         {
+            if (Basins != null) return false;   // Gräber bekommen dort immer eine eigene Insel (AddForcedTomb)
             if (_altitudeNoise.GetNoise2D(x, y) >= -0.5f) return false;
             if (_islandNoise.GetNoise2D(x, y)   <= 0.45f) return false;
             if (_specialNoise.GetNoise2D(x, y)  <= 0.45f) return false;
@@ -295,7 +285,7 @@ namespace SurvivorGame
         }
 
         /// <summary>Natürliche Insel an diesem Tile (ohne Cache, wie in RawBiome; Gräber und Drachenfriedhöfe zählen mit).</summary>
-        public bool IsNaturalIsland(int x, int y) =>
+        public bool IsNaturalIsland(int x, int y) => Basins != null ? Basins.Tile(x, y) == BiomeType.Island :
             _altitudeNoise.GetNoise2D(x, y) < -0.5f && _islandNoise.GetNoise2D(x, y) > 0.45f;
 
         /// <summary>
@@ -303,7 +293,7 @@ namespace SurvivorGame
         /// winzige Flecken im See werden beim Bereinigen noch zu Wasser). Spart die teure Biomabfrage in
         /// unerforschtem Gelände.
         /// </summary>
-        public bool MaybeWater(int x, int y) => _altitudeNoise.GetNoise2D(x, y) < -0.2f;
+        public bool MaybeWater(int x, int y) => Basins != null ? Basins.MaybeWater(x, y) : _altitudeNoise.GetNoise2D(x, y) < -0.2f;
 
         /// <summary>
         /// Legt eine Grabinsel (Grab der Helden mit Inselrand) an einem Tile an; das Wasser drumherum bleibt,
@@ -352,7 +342,7 @@ namespace SurvivorGame
 
         public Vector2I WorldToChunk(Vector2 worldPos)
         {
-            Vector2I tilePos = LocalToMap(ToLocal(worldPos));
+            Vector2I tilePos = WorldToTile(worldPos);
             return new Vector2I(
                 Mathf.FloorToInt((float)tilePos.X / ChunkSize),
                 Mathf.FloorToInt((float)tilePos.Y / ChunkSize));
@@ -364,7 +354,13 @@ namespace SurvivorGame
         {
             var key = new Vector2I(x, y);
             if (_rawCache.TryGetValue(key, out var cached)) return cached;
+            return _rawCache[key] = NaturalBiome(x, y);
+        }
 
+        /// <summary>Rohbiom ohne Zwischenspeicher und ohne Bereinigung (für Gelände und Wegsuche über große Flächen).</summary>
+        public BiomeType NaturalBiome(int x, int y)
+        {
+            if (Basins != null) return Basins.Tile(x, y);
             float dist     = Mathf.Sqrt((float)x * x + (float)y * y);
             float altitude = _altitudeNoise.GetNoise2D(x, y);
             float moisture = _moistureNoise.GetNoise2D(x, y);
@@ -396,8 +392,6 @@ namespace SurvivorGame
                         ? BiomeType.DragonGraveyard
                         : BiomeType.HeroTomb;
             }
-
-            _rawCache[key] = biome;
             return biome;
         }
 
@@ -584,6 +578,7 @@ namespace SurvivorGame
         private BiomeType DetermineBiome(int x, int y)
         {
             if (_forcedTombs.Count > 0 && TryForcedBiome(x, y, out var forced)) return forced;
+            if (Basins != null) return Basins.Tile(x, y);
 
             BiomeType self = CleanedBiome(x, y);
             if (IsExemptFromMinSize(self)) return self;
@@ -631,98 +626,5 @@ namespace SurvivorGame
             return Mathf.PosMod(x - offX, s) == 0 || Mathf.PosMod(y - offY, s) == 0;
         }
 
-        private uint Hash(int x, int y)
-        {
-            unchecked
-            {
-                uint h = (uint)_seed;
-                h ^= (uint)x * 374761393u;
-                h  = (h << 13) | (h >> 19);
-                h ^= (uint)y * 668265263u;
-                h *= 2246822519u;
-                h ^= h >> 15;
-                return h;
-            }
-        }
-
-        // ─── TileSet zur Laufzeit ─────────────────────────────────────────
-
-        private void BuildTileSet()
-        {
-            if (TileSet != null && TileSet.GetSourceCount() > 0)
-            {
-                GD.Print("[MapGenerator] Nutze TileSet aus dem Editor.");
-                return;
-            }
-
-            int t = TileSizePx;
-            var tileSet = new TileSet { TileSize = new Vector2I(t, t) };
-
-            foreach (var (group, defs) in BiomeCatalog.TextureGroups)
-            {
-                var atlasImage = Image.CreateEmpty(t * defs.Length, t, false, Image.Format.Rgba8);
-                for (int i = 0; i < defs.Length; i++)
-                {
-                    var img = LoadTileImage(defs[i], group, t);
-                    atlasImage.BlitRect(img, new Rect2I(0, 0, t, t), new Vector2I(i * t, 0));
-                }
-
-                var source = new TileSetAtlasSource
-                {
-                    Texture           = ImageTexture.CreateFromImage(atlasImage),
-                    TextureRegionSize = new Vector2I(t, t),
-                };
-                tileSet.AddSource(source, (int)group);
-                for (int i = 0; i < defs.Length; i++)
-                    source.CreateTile(new Vector2I(i, 0));
-                _variantCount[group] = defs.Length;
-            }
-
-            // Eingefärbte Alternativen für Übergangs- und Sonderbiome
-            foreach (var (biome, (group, tint)) in BiomeCatalog.Visuals)
-            {
-                if (tint == Colors.White) continue;
-                var source = (TileSetAtlasSource)tileSet.GetSource((int)group);
-                int altId = -1;
-                for (int i = 0; i < _variantCount[group]; i++)
-                {
-                    var coords = new Vector2I(i, 0);
-                    int id = source.CreateAlternativeTile(coords, altId); // gleiche ID für alle Varianten
-                    altId = id;
-                    source.GetTileData(coords, id).Modulate = tint;
-                }
-                _altIds[biome] = altId;
-            }
-
-            TileSet = tileSet;
-        }
-
-        private static Image LoadTileImage(BiomeCatalog.TextureDef def, BiomeType group, int size)
-        {
-            Image img = null;
-            if (ResourceLoader.Exists(def.Path))
-            {
-                img = GD.Load<Texture2D>(def.Path)?.GetImage();
-                if (img != null)
-                {
-                    if (img.IsCompressed()) img.Decompress();
-                    img.Convert(Image.Format.Rgba8);
-                    if (def.Region is Rect2I region)
-                        img = img.GetRegion(region);
-                }
-            }
-
-            if (img == null)
-            {
-                GD.PushWarning($"[MapGenerator] Textur nicht ladbar: {def.Path} – nutze Ersatzfarbe.");
-                img = Image.CreateEmpty(size, size, false, Image.Format.Rgba8);
-                img.Fill(BiomeCatalog.FallbackColors.TryGetValue(group, out var c) ? c : Colors.Magenta);
-                return img;
-            }
-
-            if (img.GetWidth() != size || img.GetHeight() != size)
-                img.Resize(size, size, Image.Interpolation.Lanczos);
-            return img;
-        }
     }
 }
