@@ -312,10 +312,15 @@ namespace SurvivorGame.Legendary
             {
                 var p = new Vector2((cell.X + rng.RandfRange(0.12f, 0.88f)) * cellPx, (cell.Y + rng.RandfRange(0.12f, 0.88f)) * cellPx);
                 if (p.Length() < StartClearance) continue;
+                if (map.Basins != null)
+                {
+                    if (BasinFoe(map, ref p, rng) is { } here) return new Lair($"{here.Id}@{cell.X},{cell.Y}", here, cell, p);
+                    continue;
+                }
                 var foe = LegendaryCatalog.FoeForBiome(map.GetBiomeAt(p));
                 if (foe == null) continue;
                 // Gebirge, Eisberge und Wasser sind nicht begehbar: der Hort liegt dann am nächsten begehbaren Rand
-                if (!Walkable(map.GetBiomeAt(p)) && !TryShore(map, ref p, rng)) continue;
+                if (!Walkable(map.GetBiomeAt(p)) && !TryShore(q => map.GetBiomeAt(q), ref p, rng)) continue;
                 if (Tombs.IslandManager.Instance?.IsUnreachableIsland(p) == true) continue;   // Insel ohne Steg und Fähre
                 if (map.NearForcedTomb(map.WorldToTile(p), 4)) continue;                         // nicht auf eine Grabinsel
                 return new Lair($"{foe.Id}@{cell.X},{cell.Y}", foe, cell, p);
@@ -323,17 +328,51 @@ namespace SurvivorGame.Legendary
             return null;
         }
 
+        private const float VillageGap = 500f;   // px zwischen Dorfrand und Hort
+        private const int   MinLand    = 3000;   // Kacheln: kleinere Flecken gelten als Insel
+
+        /// <summary>
+        /// Welten aus Flussgebieten: Gegner für den Punkt p, der dabei an den nächsten begehbaren Rand rückt; null = hier keiner.
+        /// Offenes Wasser gehört der Gezeitenmutter. Fragt nur das natürliche Gelände und die Dörfer, damit der Hort nicht davon
+        /// abhängt, ob ein Grab schon berechnet ist (Grabinseln haben rundum offenes Wasser, ein Ufer liegt nie darauf).
+        /// </summary>
+        private static Foe BasinFoe(MapGenerator map, ref Vector2 p, RandomNumberGenerator rng)
+        {
+            BiomeType At(Vector2 q) { var t = map.WorldToTile(q); return map.Basins.Tile(t.X, t.Y); }
+            var tile = map.WorldToTile(p);
+            var biome = At(p);
+            var foe = map.Basins.IsLakeOrSea(tile.X, tile.Y) ? LegendaryCatalog.Foe(LegendaryCatalog.ShoreFoe) : LegendaryCatalog.FoeForBiome(biome);
+            if (foe == null) return null;
+            if (!Walkable(biome) && !TryShore(At, ref p, rng)) return null;
+            if (Villages.VillageManager.Instance?.IsVillageSite(p, VillageGap) == true) return null;
+            return OnMainland(map, map.WorldToTile(p)) ? foe : null;
+        }
+
+        /// <summary>Hängt an dieser Kachel genug Land, das man zu Fuß erreicht (auch durch Furten)?</summary>
+        private static bool OnMainland(MapGenerator map, Vector2I from)
+        {
+            var seen = new HashSet<Vector2I> { from };
+            var next = new Queue<Vector2I>(seen);
+            while (next.Count > 0 && seen.Count < MinLand)
+            {
+                var c = next.Dequeue();
+                foreach (var d in new[] { Vector2I.Left, Vector2I.Right, Vector2I.Up, Vector2I.Down })
+                    if (!seen.Contains(c + d) && map.Basins.Tile(c.X + d.X, c.Y + d.Y) is not (BiomeType.Water or BiomeType.Lava)) { seen.Add(c + d); next.Enqueue(c + d); }
+            }
+            return seen.Count >= MinLand;
+        }
+
         private static bool Walkable(BiomeType b) =>
             b is not (BiomeType.Water or BiomeType.FrozenWater or BiomeType.Mountains or BiomeType.IceMountain or BiomeType.Volcano or BiomeType.Shallows or BiomeType.Lava);
 
-        private static bool TryShore(MapGenerator map, ref Vector2 p, RandomNumberGenerator rng)
+        private static bool TryShore(System.Func<Vector2, BiomeType> biomeAt, ref Vector2 p, RandomNumberGenerator rng)
         {
             float start = rng.RandfRange(0f, Mathf.Tau);
             for (float d = 160f; d <= 1400f; d += 160f)
                 for (int i = 0; i < 12; i++)
                 {
                     var q = p + Vector2.FromAngle(start + Mathf.Tau * i / 12f) * d;
-                    if (Walkable(map.GetBiomeAt(q))) { p = q; return true; }
+                    if (Walkable(biomeAt(q))) { p = q; return true; }
                 }
             return false;
         }

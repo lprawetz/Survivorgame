@@ -79,7 +79,7 @@ namespace SurvivorGame.Legendary
                 new[] { ("w:wet_vuln", 0.15f), ("w:flood_dur", 0.3f) }, Water, "Nerys",
                 new[]
                 {
-                    new Fragment("nerys_1", "Gezeitenspitze", "Dreizackkopf mit Wasserjuwel", 1, "nerys", "Legendärer Gegner an der Küste"),
+                    new Fragment("nerys_1", "Gezeitenspitze", "Dreizackkopf mit Wasserjuwel", 1, "nerys", "Legendärer Gegner an See- und Meeresufern"),
                     new Fragment("nerys_2", "Perlenschaft",   "Schaftstück",                  2, "nerys", "Legendärer Gegner im Sumpf"),
                     new Fragment("nerys_3", "Muschelknauf",   "Griff",                        3, "nerys", "Thaliras Grab"),
                 }),
@@ -169,6 +169,9 @@ namespace SurvivorGame.Legendary
             foreach (var f in Foes) if (f.Id == id) return f;
             return null;
         }
+
+        /// <summary>Haust in Welten aus Flussgebieten an den Ufern von Seen und Meer (dort gibt es weder Frostküste noch Inseln).</summary>
+        public const string ShoreFoe = "gezeitenmutter";
 
         /// <summary>Legendärer Gegner, der in diesem Biom haust (null = keiner).</summary>
         public static Foe FoeForBiome(BiomeType biome)

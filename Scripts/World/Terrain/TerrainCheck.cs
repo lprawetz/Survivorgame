@@ -106,7 +106,8 @@ namespace SurvivorGame.Terrain
             GD.Print($"WEGE im Gebirge: {bends.Count} Stücke, Umweg im Mittel {(bends.Count == 0 ? 0f : 100f * (bends.Average() - 1f)):0}%, Brücken {_terrain.Roads.BridgesNear(new Rect2(-2.4f * cellPx, -2.4f * cellPx, 4.8f * cellPx, 4.8f * cellPx)).Count}");
             GD.Print($"WEGE regeln={_map.Generation} seed={_map.Seed} doerfer={sites} wege={routes.Count} laenge={len / 1000f:0}k hoechster={high:0} steilste={worst:0.00} suche={watch.ElapsedMilliseconds}ms");
 
-            if (Arg("places") != null) CheckPlaces(world);
+            var shoreLairs = new List<Vector2>();
+            if (Arg("places") != null) { CheckPlaces(world); shoreLairs = CheckLairs(world); }
 
             var forges = new List<Vector2>();
             watch.Restart();
@@ -156,6 +157,7 @@ namespace SurvivorGame.Terrain
                 for (float x = -16000f; x <= 16000f; x += 320f)
                     if (_terrain.BaseHeight(new Vector2(x, y)) > _terrain.BaseHeight(peak)) peak = new Vector2(x, y);
             if (_map.Basins == null) spots.Add(("Gipfel", peak));
+            for (int i = 0; i < Math.Min(2, shoreLairs.Count); i++) spots.Add(($"Uferhort{i}", shoreLairs[i]));
             if (Arg("places") != null)   // Fährdorf: Dorf und Anleger
                 foreach (var g in world.HeroTombs.Places.OrderBy(g => g.Position.Length()).Take(1))
                 {
@@ -445,6 +447,38 @@ namespace SurvivorGame.Terrain
             uint sum = 0;
             foreach (var s in all) sum += (uint)HashCode((int)s.Position.X, (int)s.Position.Y, (int)s.Radius, s.LakeDir);
             GD.Print($"ORTE Prüfsumme {sum:X8} (Gräber {graves.Aggregate(0u, (h, g) => h + (uint)HashCode(g.Tile.X, g.Tile.Y, 0, 0)):X8})");
+        }
+
+        /// <summary>Horte der legendären Gegner: Anzahl je Gegner; keiner in einem Dorf, auf einem Weg oder auf einem abgeschnittenen Fleck.</summary>
+        private List<Vector2> CheckLairs(GameWorld world)
+        {
+            var lairs = new List<Legendary.LegendaryManager.Lair>();
+            for (int y = -7; y < 7; y++) for (int x = -7; x < 7; x++) if (world.Legendary.LairInCell(new Vector2I(x, y)) is { } l) lairs.Add(l);
+            GD.Print($"HORTE {lairs.Count} in 196 Zellen: " + string.Join(", ", lairs.GroupBy(l => l.Foe.Id).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}")));
+            foreach (var l in lairs)
+            {
+                var t = _map.WorldToTile(l.Position);
+                bool shore = l.Foe.Id == Legendary.LegendaryCatalog.ShoreFoe && _map.Basins != null;
+                int lake = 99;
+                if (shore)
+                    for (int v = -8; v <= 8; v++) for (int u = -8; u <= 8; u++)
+                        if (_map.Basins.IsLakeOrSea(t.X + u, t.Y + v)) lake = Math.Min(lake, (int)new Vector2(u, v).Length());
+                // zusammenhängendes Land ringsum, höchstens 3000 Kacheln
+                var seen = new HashSet<Vector2I> { t }; var next = new Queue<Vector2I>(seen);
+                while (next.Count > 0 && seen.Count < 3000)
+                {
+                    var c = next.Dequeue();
+                    foreach (var d in new[] { Vector2I.Left, Vector2I.Right, Vector2I.Up, Vector2I.Down })
+                        if (_map.GetBiomeAtTile(c + d) is not (BiomeType.Water or BiomeType.FrozenWater or BiomeType.Lava) && seen.Add(c + d)) next.Enqueue(c + d);
+                }
+                bool village = Villages.VillageManager.Instance.IsVillageSite(l.Position, 300f);
+                bool small = seen.Count < 3000;
+                float road = _terrain.RoadDistance(l.Position);
+                bool far = shore && lake > 4;
+                if (village || small || far || road < 60f) GD.Print($"HORT falsch=1: {l.Key} bei {l.Position}: Dorf {village}, Land {seen.Count}, Weg {road:0}, Ufer {lake}");
+                if (shore) GD.Print($"HORT Ufer: {l.Position} {_map.GetBiomeAt(l.Position)}, Wasser in {lake} Kacheln");
+            }
+            return lairs.Where(l => l.Foe.Id == Legendary.LegendaryCatalog.ShoreFoe).Select(l => l.Position).OrderBy(p => p.Length()).ToList();
         }
 
         private static int HashCode(int a, int b, int c, int d) => ((a * 73856093) ^ (b * 19349663)) + c * 31 + d;

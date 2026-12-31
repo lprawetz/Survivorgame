@@ -363,6 +363,13 @@ namespace SurvivorGame.Generation
 
         private const float LandingWide = 1.5f / BasinWorld.CellTiles;
 
+        /// <summary>Offenes Wasser eines Sees oder des Meeres (kein Fluss, kein Bach, nicht zugefroren)?</summary>
+        public bool IsLakeOrSea(int tx, int ty)
+        {
+            var page = At(Floor(tx + 2, 4), Floor(ty + 2, 4), out int at);
+            return page.Biome[at] == BiomeType.Water && Tile(tx, ty) == BiomeType.Water;
+        }
+
         /// <summary>Liegt hier die seichte Stelle eines Flusses? Wege nehmen dort lieber eine Brücke.</summary>
         public bool IsFord(int tx, int ty)
         {
