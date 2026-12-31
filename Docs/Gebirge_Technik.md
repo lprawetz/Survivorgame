@@ -8,8 +8,9 @@
 Geröll. Gebahnte Wege verbinden die Dörfer und folgen dem Gelände über Sättel und durch Wälder. Abseits stehen
 Buschwerk und Geröll im Weg. Schroffe Felsmassive sind selten und besonderen Orten vorbehalten (Legendäre Schmiede).
 
-**Stand:** Eigenständige Stilprobe. Das Hauptspiel hat seit Dezember 2026 ein eigenes, einfacheres Verfahren mit
-demselben Zielbild: [Gelaende.md](Gelaende.md). Dieses Dokument beschreibt nur noch die Probe.
+**Stand:** Die Probe wurde am 31.12.2026 **gelöscht**; Szene, Code und Shader stehen zuletzt in Commit `f6ebfdb`. Das Hauptspiel
+hat ein eigenes, einfacheres Verfahren mit demselben Zielbild: [Gelaende.md](Gelaende.md). Dieses Dokument bleibt wegen der
+Entscheidungen und ihrer Begründung.
 
 ## Dateien
 
