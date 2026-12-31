@@ -92,11 +92,26 @@ namespace SurvivorGame.Terrain
             for (int x = -3; x <= 2; x++) for (int y = -3; y <= 2; y++) if (Villages.VillageManager.Instance.SiteAt(new Vector2I(x, y)) != null) sites++;
             GD.Print($"WEGE regeln={_map.Generation} seed={_map.Seed} doerfer={sites} wege={routes.Count} laenge={len / 1000f:0}k hoechster={high:0} steilste={worst:0.00} suche={watch.ElapsedMilliseconds}ms");
 
+            if (Arg("places") != null) CheckPlaces(world);
+
             var forges = new List<Vector2>();
             watch.Restart();
             float far = 40000f;
             world.Forges.CollectSites(new Rect2(-far, -far, 2 * far, 2 * far), forges);
             GD.Print($"SCHMIEDEN {forges.Count} im Umkreis von {far / 64f:0} Kacheln: " + string.Join(" ", forges.Select(f => $"({f.X:0},{f.Y:0}) h={_terrain.BaseHeight(f):0}")) + $" {watch.ElapsedMilliseconds}ms");
+
+            // Neue Welt: Schmieden gibt es erst in den großen Gebirgszügen, also dort suchen
+            if (_map.Basins != null && Arg("ranges") != null)
+                foreach (var r in NearRanges(3))
+                {
+                    watch.Restart();
+                    var found = new List<Vector2>();
+                    var box = new Rect2(r.A, Vector2.Zero).Expand(r.B).Grow(r.Width + 60f);
+                    world.Forges.CollectSites(new Rect2(box.Position * 256f, box.Size * 256f), found);
+                    GD.Print($"SCHMIEDEN im {(r.Fire ? "vulkanischen" : "vereisten")} Zug, Entfernung {((r.A + r.B) * 2f).Length():0} Kacheln, Länge {r.A.DistanceTo(r.B) * 4f:0}: {found.Count} "
+                             + string.Join(" ", found.Select(f => $"({f.X:0},{f.Y:0}) h={_terrain.BaseHeight(f):0} {_map.GetBiomeAt(f)}")) + $" {watch.ElapsedMilliseconds}ms");
+                    forges.AddRange(found);
+                }
 
             // Messorte: Gebirge, Wald und Wiese, möglichst mitten im Biom
             var spots = new List<(string Name, Vector2 Pos)>();
@@ -127,7 +142,12 @@ namespace SurvivorGame.Terrain
                 for (float x = -16000f; x <= 16000f; x += 320f)
                     if (_terrain.BaseHeight(new Vector2(x, y)) > _terrain.BaseHeight(peak)) peak = new Vector2(x, y);
             if (_map.Basins == null) spots.Add(("Gipfel", peak));
-            foreach (var f in forges.Take(2)) spots.Add(($"Schmiede{forges.IndexOf(f)}", f));
+            if (Arg("places") != null)   // Fährdorf: Dorf und Anleger
+                foreach (var g in world.HeroTombs.Places.OrderBy(g => g.Position.Length()).Take(1))
+                {
+                    spots.Add(("Faehrdorf", g.Route.Village.Position)); spots.Add(("Anleger", g.Route.VillageDock));
+                }
+            foreach (var f in forges.Take(int.TryParse(Arg("forges"), out int many) ? many : 2)) spots.Add(($"Schmiede{forges.IndexOf(f)}", f));
             // je Weg der höchste Punkt
             int ri = 0;
             foreach (var r in routes.OrderByDescending(r => r.Max(p => _terrain.BaseHeight(p))).Take(3)) spots.Add(($"Weg{ri++}", r.MaxBy(p => _terrain.BaseHeight(p))));
@@ -255,6 +275,57 @@ namespace SurvivorGame.Terrain
             GD.Print($"ZEIT je Chunk: Gelände Ø {_terrain.ComputeMs / Math.Max(1, _terrain.ComputeCount):0.0} ms, längster {_terrain.ComputeMax:0} ms, n={_terrain.ComputeCount}; Bewuchs Ø {WorldArt.WorldArtLayer.BuildMs / Math.Max(1, WorldArt.WorldArtLayer.BuildCount):0.0} ms");
             GetTree().Quit();
         }
+
+        /// <summary>Die nächsten großen Gebirgszüge.</summary>
+        private List<Generation.BasinWorld.Range> NearRanges(int count)
+        {
+            var all = new List<Generation.BasinWorld.Range>();
+            for (int y = -3; y <= 3; y++) for (int x = -3; x <= 3; x++) if (_map.Basins.Store.World.RangeOf(new Vector2I(x, y)) is { Exists: true } r) all.Add(r);
+            return all.OrderBy(r => (r.A + r.B).Length()).Take(count).ToList();
+        }
+
+        /// <summary>--places: Abstände aller Dörfer (auch Fährdörfer) und Zahl der Gräber im Umkreis von 660 Kacheln.</summary>
+        private void CheckPlaces(GameWorld world)
+        {
+            var watch = Stopwatch.StartNew();
+            var vm = Villages.VillageManager.Instance;
+            float cell = world.HeroTombs.CellTiles * 64f;
+            // --places=rueckwaerts: Dörfer zuerst und in umgekehrter Reihenfolge abfragen; die Prüfsumme muss gleich bleiben
+            if (Arg("places") == "rueckwaerts")
+                for (int y = 9; y >= -9; y--) for (int x = 9; x >= -9; x--) vm.SiteAt(new Vector2I(x, y));
+            var graves = new List<Tombs.TombManager.Place>();
+            for (int y = -3; y < 3; y++)
+                for (int x = -3; x < 3; x++)
+                    if (world.HeroTombs.Settle(new Vector2(x + 0.5f, y + 0.5f) * cell) is { } g) graves.Add(g);
+            long graveMs = watch.ElapsedMilliseconds; watch.Restart();
+            var all = new List<Villages.VillageSite>();
+            int n = Mathf.CeilToInt(3f * cell / (vm.CellTiles * 64f));
+            for (int y = -n; y < n; y++) for (int x = -n; x < n; x++) if (vm.SiteAt(new Vector2I(x, y)) is { } s) all.Add(s);
+            all.AddRange(graves.Select(g => g.Route.Village).Where(v => !all.Contains(v)));
+            GD.Print($"SEEDOERFER mit Platz für eine Grabinsel: {all.Count(s => s.Fetch > 4500f)}");
+            var gaps = all.Select(a => all.Where(b => b != a).Min(b => b.Position.DistanceTo(a.Position)) / 64f).OrderBy(d => d).ToList();
+            GD.Print($"DOERFER {all.Count} in {4 * n * n} Zellen, davon am See {all.Count(s => s.IsLake)}, Fährdörfer {all.Count(s => s.Ferry)}; nächster Nachbar in Kacheln: kleinster {gaps[0]:0.0}, Mitte {gaps[gaps.Count / 2]:0}, größter {gaps[^1]:0}; {watch.ElapsedMilliseconds}ms");
+            GD.Print("DOERFER Biome: " + string.Join(", ", all.GroupBy(s => _map.GetBiomeAt(s.Position)).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}")));
+            GD.Print($"GRAEBER {graves.Count} in 36 Zellen, Überfahrt {string.Join(" ", graves.Select(g => $"{g.Route.Crossing:0}"))}; {graveMs}ms");
+            // Lage prüfen: Dorf auf Land, ganze Fahrrinne im Wasser, Inseln überlappen sich nicht
+            int bad = 0;
+            foreach (var g in graves)
+            {
+                var r = g.Route; Vector2 side = new(-r.Axis.Y, r.Axis.X);
+                bool ok = VillageOk(r.Village) && Tombs.FerryRoute.RouteClear(_map, g.Position, Tombs.TombManager.IslandPx, r.VillageDock, r.IslandDock, side)
+                          && _map.GetBiomeAt(r.IslandPierStart) == BiomeType.Island && _map.GetBiomeAt(g.Position) == BiomeType.HeroTomb
+                          && graves.All(o => o == g || o.Position.DistanceTo(g.Position) > 2f * Tombs.TombManager.IslandPx);
+                if (!ok) { bad++; GD.Print($"GRAB falsch=1: Zelle {g.Cell} bei {g.Position}"); }
+            }
+            GD.Print($"GRAEBER fehlerhaft {bad}");
+            // Fingerabdruck: muss gleich bleiben, egal in welcher Reihenfolge gefragt wird
+            uint sum = 0;
+            foreach (var s in all) sum += (uint)HashCode((int)s.Position.X, (int)s.Position.Y, (int)s.Radius, s.LakeDir);
+            GD.Print($"ORTE Prüfsumme {sum:X8} (Gräber {graves.Aggregate(0u, (h, g) => h + (uint)HashCode(g.Tile.X, g.Tile.Y, 0, 0)):X8})");
+        }
+
+        private static int HashCode(int a, int b, int c, int d) => ((a * 73856093) ^ (b * 19349663)) + c * 31 + d;
+        private bool VillageOk(Villages.VillageSite s) => !Villages.VillageManager.IsBlocked(_map.GetBiomeAt(s.Position));
 
         /// <summary>Messorte in Welten aus Flussgebieten: Läufe in der Nähe des Starts, dazu der nächste vulkanische und der nächste vereiste Gebirgszug.</summary>
         private void BasinSpots(List<(string Name, Vector2 Pos)> spots)

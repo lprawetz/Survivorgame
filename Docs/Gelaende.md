@@ -22,7 +22,15 @@ Seit Dezember 2026 fest in der Spielwelt (Option „Neue Weltgrafik“). Entstan
 ## Neue Weltgenerierung (Generation 4, Vorschau)
 
 Welten mit dem Häkchen „Neue Weltgenerierung“ (`WorldList.PreviewGeneration`) entstehen aus berechneten Flussgebieten. Regeln:
-[Generierungsregeln.md](Generierungsregeln.md). Fertig ist Schritt 1 (Gelände); Orte und Wege laufen noch nach den alten Regeln.
+[Generierungsregeln.md](Generierungsregeln.md). Fertig sind Schritt 1 (Gelände) und Schritt 2 (Orte); Wege laufen noch nach den alten Regeln.
+
+**Orte** (Schritt 2):
+- **Dörfer** (`VillageManager.ComputeSpaced`): 14 Versuche je Zelle, die Hälfte davon rückt ans nächste Seeufer. Gewählt wird
+  der flachste Platz, am liebsten am See. Den Abstand von 80 Kacheln sichert ein fester Rang der Zellen (Muster 2 × 2): Jede
+  Zelle richtet sich nur nach Nachbarn mit kleinerem Rang. So hängt die Lage nicht davon ab, wohin man zuerst läuft.
+- **Gräber** (`TombManager.ComputeAtVillage`, `FerryRoute.PlanFrom`): Die Grabinsel entsteht vor dem Steg eines Seedorfs.
+  Dorf, Fahrrinne und Insel liegen in derselben Grabzelle. Zusätzliche Fährdörfer gibt es nicht mehr.
+- **Legendäre Schmieden** (`ForgeManager.TryRange`): nur im Inneren großer Gebirgszüge, ab Höhe 480, abseits von Wasser und Lava.
 
 - `Generation.Basin` berechnet ein Flussgebiet in Zellen zu 4 Kacheln (rund 0,3 s). `BasinStore` hält bis zu 30 davon und rechnet
   im Hintergrund voraus, was im Umkreis von etwa 1.000 Kacheln fehlt (`MapGenerator._Process` → `BasinMap.Prepare`).
@@ -89,6 +97,8 @@ Godot_console.exe --headless --path . res://Scenes/World/GameWorld.tscn -- --ter
 | Option | Wirkung |
 |---|---|
 | (keine) | begehbarer und erreichbarer Anteil je Biom, Wege, Schmieden samt Zugang, Rechenzeiten |
+| `--places` | misst Dorfabstände, Gräber und Überfahrten; `--places=rueckwaerts` fragt in umgekehrter Reihenfolge (die Prüfsumme muss gleich bleiben) |
+| `--ranges` | sucht Schmieden in den drei nächsten großen Gebirgszügen, `--forges=12` prüft den Zugang zu so vielen |
 | `--walk` | läuft alle Wege der Umgebung ab und meldet Hindernisse |
 | `--gen=4` | neue Weltgenerierung; prüft dann Läufe in Startnähe und den nächsten vulkanischen und vereisten Gebirgszug |
 | `--only=Fluss,Lava` | nur Messorte, deren Name so beginnt |

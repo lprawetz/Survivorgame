@@ -597,7 +597,7 @@ namespace SurvivorGame.WorldArt
                     bool blocked = false;
                     foreach (var p in players) if (p.DistanceSquaredTo(pos) < 200f * 200f) { blocked = true; break; }
                     if (blocked) continue;
-                    if (villages != null && villages.IsVillageSite(pos, 140f)) continue;
+                    if (villages != null && (villages.IsVillageSite(pos, 140f) || villages.IsPierSite(pos, 70f))) continue;
                     if (forges != null && forges.IsForgeSite(pos, 120f)) continue;
                     if (pois != null && pois.IsPoiSite(pos, 50f)) continue;
                     // Lichtung: innen frei, Büsche dürfen den Rand säumen

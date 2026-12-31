@@ -134,6 +134,7 @@ namespace SurvivorGame.Forge
             var rng = new RandomNumberGenerator { Seed = (ulong)(uint)CellHash(cell) };
             pos = Vector2.Zero;
             if (rng.Randf() > CellChance) return false;
+            if (map.Basins != null) return TryRange(map, cell, cellPx, rng, out pos);
             if (map.Generation >= 3) return TryPeak(map, cell, cellPx, rng, out pos);
 
             for (int attempt = 0; attempt < 14; attempt++)
@@ -183,6 +184,53 @@ namespace SurvivorGame.Forge
             }
             return best > PeakMin;
         }
+
+        /// <summary>
+        /// Ab Generation 4: nur mitten in einem großen Gebirgszug (vulkanisch oder vereist), an der höchsten freien Stelle
+        /// der Zelle. Die Vorauswahl braucht nur die Formel der Landschaft; Flussgebiete werden erst für die besten Plätze geladen.
+        /// </summary>
+        private static bool TryRange(MapGenerator map, Vector2I cell, float cellPx, RandomNumberGenerator rng, out Vector2 pos)
+        {
+            pos = Vector2.Zero;
+            var world = map.Basins.Store.World;
+            float grid = Generation.BasinWorld.CellTiles * map.TileSizePx;
+            var spots = new List<(float Height, Vector2 Pos)>();
+            for (int attempt = 0; attempt < 160; attempt++)
+            {
+                var p = new Vector2((cell.X + rng.RandfRange(0.08f, 0.92f)) * cellPx, (cell.Y + rng.RandfRange(0.08f, 0.92f)) * cellPx);
+                int x = Mathf.RoundToInt(p.X / grid), y = Mathf.RoundToInt(p.Y / grid);
+                if (world.RangeMask(x, y, out _) < 0.75f) continue;
+                float h = world.At(x, y).Height;
+                if (h >= RangePeakMin) spots.Add((h, p));
+            }
+            spots.Sort((a, b) => b.Height.CompareTo(a.Height));
+            foreach (var (_, p) in spots)
+            {
+                if (map.GetBiomeAt(p) is not (BiomeType.Mountains or BiomeType.IceMountain or BiomeType.Volcano)) continue;
+                if (!Dry(map, p)) continue;
+                if (Villages.VillageManager.Instance?.IsVillageSite(p, 900f) == true) continue;
+                if (Legendary.LegendaryManager.Instance?.IsLairSite(p, 900f) == true) continue;
+                pos = p;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Weder Wasser noch Lava im Felskessel und vor seinem Ausgang im Süden.</summary>
+        private static bool Dry(MapGenerator map, Vector2 p)
+        {
+            static bool Wet(BiomeType b) => b is BiomeType.Water or BiomeType.FrozenWater or BiomeType.Shallows or BiomeType.Lava or BiomeType.CooledLava;
+            foreach (float r in new[] { 0f, 150f, 300f, 450f })
+                for (int i = 0; i < 12; i++)
+                    if (Wet(map.GetBiomeAt(p + Vector2.FromAngle(Mathf.Tau * i / 12f) * r))) return false;
+            for (float d = 500f; d <= 900f; d += 100f)
+                for (float s = -200f; s <= 200f; s += 100f)
+                    if (Wet(map.GetBiomeAt(p + new Vector2(s, d)))) return false;
+            return true;
+        }
+
+        /// <summary>Mindesthöhe im großen Gebirgszug: über den Hochebenen, die bei etwa 400 liegen.</summary>
+        private const float RangePeakMin = 480f;
 
         /// <summary>So hoch muss das Massiv an der Stelle mindestens sein (TerrainMap.BaseHeight).</summary>
         private const float PeakMin = 260f;

@@ -67,7 +67,7 @@ Entschluss vom 30.12.2026.
 | **Eis- und Vulkangebiete gibt es nur in großen Gebirgszügen**, und nur weiter draußen in der Welt. | **Vorschau** |
 | Jeder Gebirgszug ist als Ganzes entweder vereist oder vulkanisch, nie beides. Der Rest ist normales Gebirge mit Hochweiden. | **Vorschau** |
 | Kaltes Tiefland ist Kältesteppe, nicht Eiswüste. | **Vorschau** |
-| **Legendäre Schmieden** entstehen in der neuen Welt nur in großen Gebirgszügen. | *geplant* |
+| **Legendäre Schmieden** entstehen in der neuen Welt nur in großen Gebirgszügen, oberhalb der Hochebenen (ab Höhe 480) und abseits von Wasser und Lava. | **Vorschau** |
 
 ### Lava
 
@@ -198,8 +198,8 @@ Höhenbild, danach bekommt jede Stelle das Biom, das zu Höhe, Lage und Nachbarn
 - **Schwemmkegel**, wo ein Tal oder Pass in die Ebene mündet: Kies, flache Bäche.
 
 ### 8. Orte
-- **Dörfer:** Zwischen zwei Dörfern liegen mindestens **80 Kacheln**, auch bei Fährdörfern (Entschluss vom 30.12.2026, *geplant*). Sie stehen auf flachem Boden, nahe am Wasser, aber nicht im Sumpf. Bevorzugt liegen sie an Kreuzungen, Furten oder Pass-Ausgängen.
-- **Sonderorte** haben Lageregeln: Schmieden liegen an hohen Felsmassiven (in der neuen Welt nur in großen Gebirgszügen), Gräber am Wasser (schon so umgesetzt).
+- **Dörfer:** Zwischen zwei Dörfern liegen mindestens **80 Kacheln** (von Dorfmitte zu Dorfmitte), auch bei Fährdörfern (Entschluss vom 30.12.2026, **Vorschau**). Sie stehen auf flachem Boden, gern am Seeufer, aber nicht im Sumpf (**Vorschau**). Bevorzugt liegen sie an Kreuzungen, Furten oder Pass-Ausgängen.
+- **Sonderorte** haben Lageregeln: Schmieden liegen an hohen Felsmassiven (in der neuen Welt nur in großen Gebirgszügen), Gräber auf Inseln in großen Gewässern. In der neuen Welt liegt die Grabinsel vor dem Steg eines gewöhnlichen Seedorfs, das dadurch zum Fährdorf wird (**Vorschau**).
 
 ---
 

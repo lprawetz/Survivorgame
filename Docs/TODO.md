@@ -46,10 +46,8 @@ Code: `Scripts/Equipment/` · `Scripts/UI/VillageUI.cs` · `Scripts/World/Villag
 ## Neue Weltgenerierung (Vorschau)
 
 Code: `Scripts/World/Generation/` · Regeln: `Docs/Generierungsregeln.md` · Technik: `Docs/Gelaende.md`. Schritt 1 (Gelände, Flüsse,
-Lava) ist im Spiel, wählbar über das Häkchen in der Weltwahl.
+Lava) und Schritt 2 (Dörfer, Schmieden, Gräber) sind im Spiel, wählbar über das Häkchen in der Weltwahl.
 
-- [ ] **Schritt 2, Orte**: Dörfer mit mindestens 80 Kacheln Abstand, Legendäre Schmieden nur in großen Gebirgszügen, Gräber und
-      Fähren an den neuen Gewässern prüfen
 - [ ] **Schritt 3, Wege**: Brücken über Flüsse, behelfsmäßige Steinbrücken über große Lavaströme, Trittsteine über kleine
       (ersetzen die feste Kruste). Wege wirken derzeit im Gebirge zu gerade
 - [ ] **Danach**: für alle neuen Welten einschalten (`WorldList.CurrentGeneration`), Häkchen entfernen
@@ -58,9 +56,9 @@ Lava) ist im Spiel, wählbar über das Häkchen in der Weltwahl.
 
 Code: `Scripts/World/Village/VillageManager.cs` · Karte: `Scripts/UI/WorldMapScreen.cs`, `Scripts/UI/Menus/SpawnSelect.cs`
 
-- [ ] **Mindestabstand von 80 Kacheln zwischen Dörfern**, auch bei Fährdörfern: Heute ergibt er sich nur aus dem Raster (90 Kacheln je Zelle, mindestens
-      36 Kacheln Abstand). Fährdörfer liegen außerhalb des Rasters und können näher an anderen stehen.
-      Mit der neuen Weltgenerierung umsetzen, damit in bestehenden Welten keine Dörfer verschwinden
+Der Mindestabstand von 80 Kacheln zwischen Dörfern gilt in Welten der neuen Generierung (Vorschau); in älteren Welten können
+sie näher beieinander liegen.
+
 - [ ] **Wegpunkt in jedem Dorf**: antik wirkende Steinplatte mit Verzierungen und Runen. Die Runen leuchten erst, wenn alle
       Spieler:innen auf der Platte stehen
 - [ ] **Teleport**: Leuchten die Runen, öffnet die Aktionstaste die Karte wie bei der Auswahl des Spawnpunkts. Zur Wahl stehen
