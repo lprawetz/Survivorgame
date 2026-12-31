@@ -79,9 +79,9 @@ Entschluss vom 30.12.2026.
 | Der Boden daneben ist verbrannt (Vernarbte Hänge). | **Vorschau** |
 | **Glühende Lava ist nicht passierbar**, erstarrte ist normal begehbar. | **Vorschau** |
 | **Nur echte Lava glüht:** Risse im Vulkanboden sind dunkel, damit man sie nicht mit Lava verwechselt. | **Vorschau** |
-| An manchen Stellen trägt eine **feste Kruste** über den Strom. Kein Stück Land ist ringsum von Lava eingeschlossen. | **Vorschau** (Übergang bis zu Trittsteinen und Steinbrücken) |
-| Weg trifft großen Lavastrom: **behelfsmäßige Steinbrücke**, sichtbar einfacher als die ausgebauten Brücken über Flüsse. | *geplant* |
-| Weg trifft kleinen Lavalauf: **Trittsteine**. Wie eine Furt, aber die Charaktere treten sichtbar auf die Felsen, nie in die Lava. | *geplant* |
+| Auch abseits der Wege führen an manchen Stellen Trittsteine oder Steinbrücken über den Strom. Kein Stück Land ist ringsum von Lava eingeschlossen. | **Vorschau** |
+| Weg trifft großen Lavastrom: **behelfsmäßige Steinbrücke**, sichtbar einfacher als die ausgebauten Brücken über Flüsse. Nahe am Krater sind die Ströme breit, weiter unten schmal. | **Vorschau** |
+| Weg trifft kleinen Lavalauf: **Trittsteine**. Wie eine Furt, aber die Charaktere springen sichtbar von Fels zu Fels und treten nie in die Lava. | **Vorschau** |
 
 ### Hügel und Dünen
 
@@ -115,7 +115,8 @@ Entschluss vom 30.12.2026.
 | Neue Wege nutzen vorhandene mit; so entstehen Kreuzungen. | **umgesetzt** |
 | Besondere Orte (Schmiede, Bergsee, Arena) liegen an schmaleren Abzweigungen. | **umgesetzt** |
 | Ein Weg kreuzt einen Bach als **Furt**; ein See liegt nie auf einem Weg. | **umgesetzt** |
-| Über Flüsse führen Brücken oder Fähren. | *geplant* (Hauptwelt: Fährdörfer gibt es schon) |
+| Über Flüsse führen gemauerte Brücken, zu Grabinseln Fähren. Wege in der Nähe teilen sich eine Brücke. | **Vorschau** (Hauptwelt: Fährdörfer gibt es schon) |
+| Im Gebirge winden sich Wege zwischen den Felskuppen hindurch, statt sie zu durchschneiden. | **Vorschau** |
 
 ## 3. Wasser folgt der Schwerkraft
 
@@ -143,7 +144,7 @@ Entschluss vom 30.12.2026: Niederschlag fällt auf das Gelände und läuft rechn
 | **Wasserläufe** sind seicht und überall begehbar, **Flüsse** sperren. | **Vorschau** |
 | Flüsse haben in Abständen (im Mittel alle 30 bis 60 Kacheln) **seichte Stellen**, an denen man hinüberkommt. Kein Stück Land ist ringsum von Flüssen eingeschlossen. | **Vorschau** |
 | Wo ein Wasserlauf über eine Felskante fällt, ist er ein kleiner Wasserfall. | **Vorschau** |
-| Weg trifft Wasserlauf: **Furt**. Weg trifft Fluss: **Brücke**. | *geplant* |
+| Weg trifft Wasserlauf: **Furt**. Weg trifft Fluss: **Brücke**, nur im Ausnahmefall eine seichte Stelle. | **Vorschau** |
 
 ## 4. Höhenstufen
 

@@ -199,7 +199,26 @@ namespace SurvivorGame.Terrain
             world.Legendary?.CollectSites(area, into);
             world.Pois?.CollectSites(area, into);
             foreach (var f in forges) into.Add(new Vector3(f.X, f.Y, HasCrags ? 640f : 260f));
+            foreach (var c in CrossingsNear(area)) into.Add(new Vector3(c.Mid.X, c.Mid.Y, c.A.DistanceTo(c.B) * 0.5f + 160f));
         }
+
+        /// <summary>Brücken der Wege und Übergänge über Lava, deren Mitte in diesem Bereich liegt (Welten aus Flussgebieten).</summary>
+        public List<CrossingPlan> CrossingsNear(Rect2 area)
+        {
+            var list = new List<CrossingPlan>();
+            if (_basins == null) return list;
+            _basins.Crossings(area, list);
+            foreach (var b in Roads.BridgesNear(area))
+            {
+                // Führt ein Weg dort hinüber, wo schon Trittsteine liegen, genügt sein Übergang
+                list.RemoveAll(c => !c.Joint && c.Mid.DistanceTo(b.Mid) < 150f);
+                list.Add(b);
+            }
+            return list;
+        }
+
+        /// <summary>Wie felsig ist es hier (0 … 1)? Für Wege, die sich zwischen den Kuppen hindurchwinden; ohne den Chunk zu berechnen.</summary>
+        public float RockAt(Vector2 p, float height) => Mathf.Clamp(Outcrop(p, height - 70f) / 60f, 0f, 1f);
 
         /// <summary>Ab Generation 3 liegen Legendäre Schmieden in einem Felskessel, vorher am Fuß der Berge.</summary>
         private bool HasCrags => _map.Generation >= 3;

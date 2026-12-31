@@ -5,7 +5,7 @@ namespace SurvivorGame
 {
     /// <summary>
     /// Ufer: Offenes Wasser (BiomeType.Water) ist nicht begehbar, weder für Spieler noch für Gegner. Ins Wasser
-    /// führen nur Stege (<see cref="AddPassage"/>); auf die Fähre kommt man über ihren Steg (Tombs.Ferry).
+    /// führen nur Stege und Brücken (<see cref="AddPassage"/>); auf die Fähre kommt man über ihren Steg (Tombs.Ferry).
     /// Eis (FrozenWater) und seichtes Wasser (Shallows) bleiben begehbar. Glühende Lava (Lava) sperrt genauso wie Wasser.
     ///
     /// Gesperrt wird nur ein Streifen am Ufer und rund um die Stege (Ebene <see cref="Layer"/>): Weiter draußen
@@ -62,7 +62,7 @@ namespace SurvivorGame
         }
 
         /// <summary>Beim Verlassen der Spielwelt.</summary>
-        public static void Reset() => _passages.Clear();
+        public static void Reset() { _passages.Clear(); Crossing.Reset(); }
 
         // ─── Abfragen ─────────────────────────────────────────────────────
 

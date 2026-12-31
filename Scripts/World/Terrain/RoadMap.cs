@@ -11,7 +11,8 @@ namespace SurvivorGame.Terrain
     /// Der Weg führt von Tor zu Tor und wird auf einem 128-px-Raster gesucht: Wasser ist gesperrt, steile Hänge sind
     /// teuer – so folgt er dem Gelände und quert Berge dort, wo es am sanftesten hinübergeht. Er bleibt innerhalb der
     /// Dorfzellen seiner beiden Enden, deshalb genügt es, je Chunk die Dörfer der Nachbarzellen zu kennen.
-    /// Findet sich kein trockener Weg, gibt es keinen.
+    /// Findet sich kein trockener Weg, gibt es keinen. Ab Generation 4 dürfen Wege Flüsse und Lavaströme auf Brücken queren
+    /// (<see cref="Leap"/>, <see cref="Crossing"/>) und winden sich im Gebirge zwischen den Felskuppen hindurch.
     /// </summary>
     public sealed class RoadMap
     {
@@ -19,10 +20,20 @@ namespace SurvivorGame.Terrain
         private const float Bulge = 1500f;    // so weit darf der Weg über das Rechteck seiner Tore hinausgehen (nie über die Dorfzellen)
         public  const float HalfWidth = 46f;  // frei von Büschen und Felsen
 
+        /// <summary>Nachbardörfer, zwischen denen sich kein Weg fand (TerrainCheck).</summary>
+        public int Failed;
+
         private readonly MapGenerator _map;
         private readonly TerrainMap _terrain;
         private readonly Dictionary<(Vector2I, Vector2I), Vector2[]> _routes = new();
         private readonly Dictionary<Vector2I, float> _ground = new();
+        private readonly Dictionary<Vector2[], List<Bridge>> _bridges = new();
+
+        /// <summary>Gerader Übergang von A nach B; zwischen From und To liegt kein Weg, sondern die Brücke.</summary>
+        private readonly record struct Bridge(Vector2 A, Vector2 B, Vector2 From, Vector2 To)
+        {
+            public bool Covers(Vector2 p) => Geometry2D.GetClosestPointToSegment(p, From, To).DistanceSquaredTo(p) < 4f;
+        }
 
         public RoadMap(MapGenerator map, TerrainMap terrain) { _map = map; _terrain = terrain; }
 
@@ -37,11 +48,33 @@ namespace SurvivorGame.Terrain
                 for (int i = 1; i < route.Length; i++)
                 {
                     Vector2 a = route[i - 1], b = route[i];
+                    if (OnBridge(route, (a + b) * 0.5f)) continue;
                     if (Mathf.Max(a.X, b.X) < area.Position.X || Mathf.Min(a.X, b.X) > area.End.X ||
                         Mathf.Max(a.Y, b.Y) < area.Position.Y || Mathf.Min(a.Y, b.Y) > area.End.Y) continue;
                     list.Add((a, b));
                 }
             return list;
+        }
+
+        /// <summary>Liegt dieser Punkt des Wegs auf einer seiner Brücken?</summary>
+        public bool OnBridge(Vector2[] route, Vector2 p)
+        {
+            if (_bridges.TryGetValue(route, out var list)) foreach (var b in list) if (b.Covers(p)) return true;
+            return false;
+        }
+
+        /// <summary>Brücken der Wege, deren Mitte in diesem Bereich liegt; benutzen zwei Wege dieselbe, zählt sie einmal.</summary>
+        public List<CrossingPlan> BridgesNear(Rect2 area)
+        {
+            var found = new List<CrossingPlan>();
+            foreach (var route in RoutesNear(area))
+                if (_bridges.TryGetValue(route, out var list))
+                    foreach (var b in list)
+                    {
+                        var plan = new CrossingPlan(b.A.Min(b.B), b.A.Max(b.B));
+                        if (area.HasPoint(plan.Mid) && !found.Exists(o => o.Mid.DistanceTo(plan.Mid) < 1f)) found.Add(plan);
+                    }
+            return found;
         }
 
         /// <summary>Alle Wege, die diesen Bereich berühren können.</summary>
@@ -118,11 +151,14 @@ namespace SurvivorGame.Terrain
             for (int attempt = 0; attempt < 5; attempt++)
             {
                 var path = Search(from, to, ca, cb, near, shut);
-                if (path == null) return null;
+                if (path == null) { Failed++; return null; }
                 path.Insert(0, a.Position + da * (a.Radius + 40f));
                 path.Add(b.Position + db * (b.Radius + 40f));
+                var bridges = _map.Basins != null ? Span(path) : null;
                 var smooth = Soften(path);
-                if (Clear(smooth, shut)) return smooth;
+                if (!Clear(smooth, shut)) continue;
+                if (bridges is { Count: > 0 }) _bridges[smooth] = bridges;
+                return smooth;
             }
             return null;
         }
@@ -184,6 +220,14 @@ namespace SurvivorGame.Terrain
             if (v > 0f && (_map.Basins != null || _map.MaybeWater(tx, ty)))   // Abstand zum Ufer halten (die Uferlinie ist bis zu 42 px verschoben)
                 foreach (var (dx, dy) in new[] { (2, 0), (-2, 0), (0, 2), (0, -2) })
                     if (_map.NaturalBiome(tx + dx, ty + dy) is BiomeType.Water or BiomeType.Lava) { v = 0f; break; }
+            if (v > 0f && _map.Basins != null)
+            {
+                // Im Gebirge um die Felskuppen herum und in weiteren Bögen
+                float h = _terrain.BaseHeight(p), high = TerrainMap.Smooth(70f, 170f, h);
+                v += 2.2f * _terrain.RockAt(p, h);
+                if (_map.Basins.IsFord(tx, ty)) v += 8f;       // über Flüsse lieber eine Brücke; Bäche queren Wege als Furt
+                v *= 1f + 3.5f * high * Mathf.Max(0f, _terrain.Noise(p.X / 760f, p.Y / 760f, 57) + 0.1f);
+            }
             if (v > 0f) v *= 1f + 0.7f * Mathf.Max(0f, _terrain.Noise(p.X / 800f, p.Y / 800f, 51));   // leichte Bögen
             return _ground[n] = v;
         }
@@ -193,6 +237,61 @@ namespace SurvivorGame.Terrain
             new(1, 0), new(-1, 0), new(0, 1), new(0, -1), new(1, 1), new(1, -1), new(-1, 1), new(-1, -1),
             new(2, 1), new(2, -1), new(-2, 1), new(-2, -1), new(1, 2), new(1, -2), new(-1, 2), new(-1, -2),
         };
+
+        private const int   LeapMax = 7;              // längste Brücke in Rasterschritten
+        private const int   LeapEvery = 4;            // Brücken nur auf jeder vierten Rasterlinie: So teilen sich Wege eine, statt dicht nebeneinander zu bauen
+        private const float BridgeCost = 350f, LavaCost = 1800f;   // so viel Umweg nimmt ein Weg in Kauf, um sie zu sparen
+
+        /// <summary>Geradeaus über einen Fluss oder Lavastrom: der erste freie Punkt dahinter, null = kein schmaler Lauf.</summary>
+        private Vector2I? Leap(Vector2I n, Vector2I d, out float cost)
+        {
+            cost = 0f;
+            if (Mathf.PosMod(d.X != 0 ? n.Y : n.X, LeapEvery) != 0 || Ground(n) == 0f || Ground(n + d) > 0f) return null;
+            for (int k = 2; k <= LeapMax; k++)
+            {
+                if (Ground(n + d * k) == 0f) continue;
+                if (k < 3 || !Shores(Point(n), Point(n + d * k), out _, out _, out bool lava)) return null;
+                cost = k * Grid + (lava ? LavaCost : BridgeCost);
+                return n + d * k;
+            }
+            return null;
+        }
+
+        /// <summary>Erstes und letztes Ufer auf der Linie; false = dort ist nichts, oder etwas anderes als Fluss und Lava.</summary>
+        private bool Shores(Vector2 a, Vector2 b, out Vector2 from, out Vector2 to, out bool lava)
+        {
+            Vector2 dir = (b - a).Normalized(), side = new(-dir.Y, dir.X);
+            float first = -1f, last = 0f, len = a.DistanceTo(b);
+            from = to = a; lava = false;
+            for (float t = 0f; t <= len; t += 32f)
+                foreach (float s in new[] { -40f, 0f, 40f })
+                {
+                    Vector2 p = a + dir * t + side * s;
+                    var biome = _map.NaturalBiome(Mathf.FloorToInt(p.X / _map.TileSizePx), Mathf.FloorToInt(p.Y / _map.TileSizePx));
+                    if (biome is BiomeType.Island or BiomeType.HeroTomb or BiomeType.DragonGraveyard) return false;
+                    if (!WaterMap.Blocks(biome)) continue;
+                    lava |= biome == BiomeType.Lava;
+                    if (first < 0f) first = t;
+                    last = t;
+                }
+            if (first < 0f) return false;
+            from = a + dir * Mathf.Max(8f, first - 16f); to = a + dir * Mathf.Min(len - 8f, last + 16f);
+            return true;
+        }
+
+        /// <summary>Brücken im gefundenen Weg markieren und ihre Ufer als feste Punkte einfügen, damit das Abrunden sie gerade lässt.</summary>
+        private List<Bridge> Span(List<Vector2> path)
+        {
+            var list = new List<Bridge>();
+            for (int i = path.Count - 3; i >= 2; i--)      // Tor und Dorfausgang gehören nicht zum Raster
+            {
+                Vector2 a = path[i - 1], b = path[i];
+                if (a.DistanceTo(b) < 2.5f * Grid || !Shores(a, b, out var from, out var to, out _)) continue;
+                list.Add(new Bridge(a, b, from, to));
+                path.InsertRange(i, new[] { from, to });
+            }
+            return list;
+        }
 
         private List<Vector2> Search(Vector2 from, Vector2 to, Vector2I ca, Vector2I cb, List<VillageSite> villages, HashSet<Vector2I> shut)
         {
@@ -227,6 +326,15 @@ namespace SurvivorGame.Terrain
                 if (n == goal) break;
                 float g = cost[Id(n)];
                 if (f > g + Point(n).DistanceTo(to) + 1f) continue;   // veraltet
+                if (_map.Basins != null && n != start)
+                    for (int k = 0; k < 4; k++)
+                    {
+                        if (Leap(n, Dirs[k], out float toll) is not { } m || m == goal || m.X < min.X || m.Y < min.Y || m.X > max.X || m.Y > max.Y || !Free(m)) continue;
+                        int i = Id(m);
+                        if (g + toll >= cost[i]) continue;
+                        cost[i] = g + toll; prev[i] = Id(n);
+                        open.Enqueue(m, g + toll + Point(m).DistanceTo(to));
+                    }
                 foreach (var d in Dirs)
                 {
                     var m = n + d;
@@ -235,7 +343,7 @@ namespace SurvivorGame.Terrain
                     if (Mathf.Abs(d.X) + Mathf.Abs(d.Y) == 3 && (Ground(n + new Vector2I(d.X / 2, d.Y / 2)) == 0f || Ground(n + new Vector2I(Mathf.Sign(d.X), Mathf.Sign(d.Y))) == 0f)) continue;
                     float len = new Vector2(d.X, d.Y).Length() * Grid;
                     float grade = Mathf.Abs(H(m) - H(n)) / len;
-                    float c = g + len * (Mathf.Max(1f, Ground(m)) + 14f * grade * grade);
+                    float c = g + len * (Mathf.Max(1f, Ground(m)) + (_map.Basins != null ? 60f : 14f) * grade * grade);
                     int i = Id(m);
                     if (c >= cost[i]) continue;
                     cost[i] = c; prev[i] = Id(n);

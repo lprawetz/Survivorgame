@@ -1,0 +1,167 @@
+[
+    {
+        "name":  "Bridge_H1",
+        "kind":  "crossing",
+        "w":  130,
+        "h":  154,
+        "baseX":  65,
+        "baseY":  70,
+        "shadow":  false,
+        "shX":  -34,
+        "shY":  -49
+    },
+    {
+        "name":  "Bridge_V1",
+        "kind":  "crossing",
+        "w":  130,
+        "h":  154,
+        "baseX":  65,
+        "baseY":  70,
+        "shadow":  false,
+        "shX":  -52,
+        "shY":  -34
+    },
+    {
+        "name":  "Bridge_H2",
+        "kind":  "crossing",
+        "w":  130,
+        "h":  154,
+        "baseX":  65,
+        "baseY":  70,
+        "shadow":  false,
+        "shX":  -34,
+        "shY":  -49
+    },
+    {
+        "name":  "Bridge_V2",
+        "kind":  "crossing",
+        "w":  130,
+        "h":  154,
+        "baseX":  65,
+        "baseY":  70,
+        "shadow":  false,
+        "shX":  -52,
+        "shY":  -34
+    },
+    {
+        "name":  "Bridge_Post",
+        "kind":  "crossing",
+        "w":  50,
+        "h":  80,
+        "baseX":  25,
+        "baseY":  62,
+        "shadow":  true,
+        "shX":  -14,
+        "shY":  -4
+    },
+    {
+        "name":  "Rough_H1",
+        "kind":  "crossing",
+        "w":  110,
+        "h":  120,
+        "baseX":  55,
+        "baseY":  55,
+        "shadow":  false,
+        "shX":  -34,
+        "shY":  -50
+    },
+    {
+        "name":  "Rough_V1",
+        "kind":  "crossing",
+        "w":  110,
+        "h":  120,
+        "baseX":  55,
+        "baseY":  55,
+        "shadow":  false,
+        "shX":  -46,
+        "shY":  -34
+    },
+    {
+        "name":  "Rough_H2",
+        "kind":  "crossing",
+        "w":  110,
+        "h":  120,
+        "baseX":  55,
+        "baseY":  55,
+        "shadow":  false,
+        "shX":  -34,
+        "shY":  -49
+    },
+    {
+        "name":  "Rough_V2",
+        "kind":  "crossing",
+        "w":  110,
+        "h":  120,
+        "baseX":  55,
+        "baseY":  55,
+        "shadow":  false,
+        "shX":  -47,
+        "shY":  -34
+    },
+    {
+        "name":  "Rough_H3",
+        "kind":  "crossing",
+        "w":  110,
+        "h":  120,
+        "baseX":  55,
+        "baseY":  55,
+        "shadow":  false,
+        "shX":  -34,
+        "shY":  -50
+    },
+    {
+        "name":  "Rough_V3",
+        "kind":  "crossing",
+        "w":  110,
+        "h":  120,
+        "baseX":  55,
+        "baseY":  55,
+        "shadow":  false,
+        "shX":  -50,
+        "shY":  -34
+    },
+    {
+        "name":  "Stone_1",
+        "kind":  "crossing",
+        "w":  90,
+        "h":  90,
+        "baseX":  45,
+        "baseY":  42,
+        "shadow":  false,
+        "shX":  -31,
+        "shY":  -29
+    },
+    {
+        "name":  "Stone_2",
+        "kind":  "crossing",
+        "w":  90,
+        "h":  90,
+        "baseX":  45,
+        "baseY":  42,
+        "shadow":  false,
+        "shX":  -29,
+        "shY":  -28
+    },
+    {
+        "name":  "Stone_3",
+        "kind":  "crossing",
+        "w":  90,
+        "h":  90,
+        "baseX":  45,
+        "baseY":  42,
+        "shadow":  false,
+        "shX":  -30,
+        "shY":  -33
+    },
+    {
+        "name":  "Stone_4",
+        "kind":  "crossing",
+        "w":  90,
+        "h":  90,
+        "baseX":  45,
+        "baseY":  42,
+        "shadow":  false,
+        "shX":  -25,
+        "shY":  -32
+    }
+]

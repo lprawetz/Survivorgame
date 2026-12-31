@@ -46,11 +46,11 @@ Code: `Scripts/Equipment/` · `Scripts/UI/VillageUI.cs` · `Scripts/World/Villag
 ## Neue Weltgenerierung (Vorschau)
 
 Code: `Scripts/World/Generation/` · Regeln: `Docs/Generierungsregeln.md` · Technik: `Docs/Gelaende.md`. Schritt 1 (Gelände, Flüsse,
-Lava) und Schritt 2 (Dörfer, Schmieden, Gräber) sind im Spiel, wählbar über das Häkchen in der Weltwahl.
+Lava), Schritt 2 (Dörfer, Schmieden, Gräber) und Schritt 3 (Wege, Brücken, Trittsteine) sind im Spiel, wählbar über das Häkchen in der Weltwahl.
 
-- [ ] **Schritt 3, Wege**: Brücken über Flüsse, behelfsmäßige Steinbrücken über große Lavaströme, Trittsteine über kleine
-      (ersetzen die feste Kruste). Wege wirken derzeit im Gebirge zu gerade
-- [ ] **Danach**: für alle neuen Welten einschalten (`WorldList.CurrentGeneration`), Häkchen entfernen
+- [ ] **Einschalten**: für alle neuen Welten einschalten (`WorldList.CurrentGeneration`), Häkchen entfernen
+- [ ] **Gegner an Uferecken**: Einzelne Gegner bleiben an Ecken von Ufern und Lavarändern hängen, obwohl das Wegfeld einen Weg kennt
+      (Code: `Scripts/Combat/NavField.cs`, Prüfung: `--crossings --fight`)
 
 ## Teleport zwischen Dörfern
 

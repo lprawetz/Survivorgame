@@ -33,8 +33,8 @@ namespace SurvivorGame.Generation
         public WaterKind[] Water;
         public LavaKind[]  Lava;
         public byte[]      Down;                  // Nachbar 0 … 7, 255 = Ziel
-        public byte[]      Wide;                  // Wassermenge der Läufe: 32 · log2(Menge / StreamFlow)
-        public bool[]      Open;                  // Fluss: seichte Stelle, glühende Lava: tragende Kruste – hier kommt man hinüber
+        public byte[]      Wide;                  // Wassermenge der Läufe: 32 · log2(Menge / StreamFlow); Lava: 1 = großer Strom
+        public bool[]      Open;                  // Fluss: seichte Stelle, glühende Lava: Trittsteine oder Steinbrücke (BasinMap.Crossings) – hier kommt man hinüber
         public byte[]      Links;                 // Lava: Bit k = Strom führt weiter zu Nachbar k
 
         public long Bytes => (long)Mine.Length * (1 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1);
@@ -469,6 +469,7 @@ namespace SurvivorGame.Generation
                         trail.Add(at);
                         var kind = heat > 0.45f ? LavaKind.Molten : LavaKind.Solid;
                         if (kind > Lava[at]) Lava[at] = kind;
+                        if (heat > BigHeat) Wide[at] = 1;
                         if (Lava[last] != LavaKind.None) Link(last, at);
                         last = at;
                         int n = Next(at);
@@ -500,6 +501,8 @@ namespace SurvivorGame.Generation
                         if (Mine[n] && !IsOpen(Biome[n]) && (BiomeType)Biome[n] is not (BiomeType.Volcano or BiomeType.AshPlain)) Biome[n] = (byte)BiomeType.ScarredSlope;
                     }
         }
+
+        private const float BigHeat = 0.85f;                          // darüber ist der Strom breit (nahe am Krater)
 
         /// <summary>Zwei benachbarte Lavazellen gehören zum selben Strom.</summary>
         private void Link(int a, int b)
@@ -543,7 +546,7 @@ namespace SurvivorGame.Generation
         }
 
         /// <summary>Kein Durchkommen: tiefes Wasser oder glühende Lava ohne Übergang.</summary>
-        private bool Shut(int i) => Water[i] is WaterKind.Sea or WaterKind.Lake || ((Water[i] == WaterKind.River || Lava[i] == LavaKind.Molten) && !Open[i]);
+        public bool Shut(int i) => Water[i] is WaterKind.Sea or WaterKind.Lake || ((Water[i] == WaterKind.River || Lava[i] == LavaKind.Molten) && !Open[i]);
 
         /// <summary>
         /// Sucht Landstücke, die ringsum von Läufen eingeschlossen sind, und öffnet jeweils den kürzesten Weg hinaus.

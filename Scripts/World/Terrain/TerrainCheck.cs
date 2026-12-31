@@ -90,6 +90,20 @@ namespace SurvivorGame.Terrain
                 }
             int sites = 0;
             for (int x = -3; x <= 2; x++) for (int y = -3; y <= 2; y++) if (Villages.VillageManager.Instance.SiteAt(new Vector2I(x, y)) != null) sites++;
+            // Wie geschwungen sind Wege im Gebirge? Länge je Stück von 2000 px geteilt durch die Luftlinie
+            var bends = new List<float>();
+            foreach (var r in routes)
+            {
+                Vector2 from = r[0]; float run = 0f;
+                for (int i = 1; i < r.Length; i++)
+                {
+                    run += r[i].DistanceTo(r[i - 1]);
+                    if (run < 2000f) continue;
+                    if (_terrain.BaseHeight(r[i]) > 110f) bends.Add(run / r[i].DistanceTo(from));
+                    from = r[i]; run = 0f;
+                }
+            }
+            GD.Print($"WEGE im Gebirge: {bends.Count} Stücke, Umweg im Mittel {(bends.Count == 0 ? 0f : 100f * (bends.Average() - 1f)):0}%, Brücken {_terrain.Roads.BridgesNear(new Rect2(-2.4f * cellPx, -2.4f * cellPx, 4.8f * cellPx, 4.8f * cellPx)).Count}");
             GD.Print($"WEGE regeln={_map.Generation} seed={_map.Seed} doerfer={sites} wege={routes.Count} laenge={len / 1000f:0}k hoechster={high:0} steilste={worst:0.00} suche={watch.ElapsedMilliseconds}ms");
 
             if (Arg("places") != null) CheckPlaces(world);
@@ -147,6 +161,7 @@ namespace SurvivorGame.Terrain
                 {
                     spots.Add(("Faehrdorf", g.Route.Village.Position)); spots.Add(("Anleger", g.Route.VillageDock));
                 }
+            if (Arg("crossings") != null) await CheckCrossings(player, spots);
             foreach (var f in forges.Take(int.TryParse(Arg("forges"), out int many) ? many : 2)) spots.Add(($"Schmiede{forges.IndexOf(f)}", f));
             // je Weg der höchste Punkt
             int ri = 0;
@@ -228,7 +243,7 @@ namespace SurvivorGame.Terrain
 
             // ─── Kommen Gegner durch das Dickicht zur Figur? ───
             if (Arg("fight") != null)
-                foreach (var spot in spots.Where(s => s.Name is "Gebirge0" or "Gebirge1" or "Wald0" or "Wiese1" or "Schmiede0"))
+                foreach (var spot in spots.Where(s => s.Name is "Gebirge0" or "Gebirge1" or "Wald0" or "Wiese1" or "Schmiede0" || s.Name.StartsWith("Stones-") || s.Name.StartsWith("Rough-") || s.Name.StartsWith("Bridge-")))
                 {
                     Vector2 at = spot.Name == "Schmiede0" ? spot.Pos + new Vector2(0f, 60f) : spot.Pos;
                     await Visit(player, at);
@@ -253,6 +268,13 @@ namespace SurvivorGame.Terrain
                     var late = foes.Where(e => !near.Contains(e))
                         .Select(e => $"{(before.TryGetValue(e, out var b) && b.DistanceTo(e.GlobalPosition) < 25f ? "HAENGT " : "")}{e.SceneFilePath.GetFile().GetBaseName()}@{(e.GlobalPosition - player.GlobalPosition).Round()}");
                     GD.Print($"GEGNER {spot.Name}{(Villages.VillageManager.Instance.IsVillageSite(at, 0f) ? " (im Dorf)" : "")}: {near.Count}/{spawned} angekommen; unterwegs: {string.Join(" ", late)}");
+                    foreach (var e in foes.Where(e => !near.Contains(e) && IsInstanceValid(e) && before.TryGetValue(e, out var b) && b.DistanceTo(e.GlobalPosition) < 25f).Take(3))
+                    {
+                        bool nav = Combat.NavField.Instance.TryDirection(player, e.GlobalPosition, out Vector2 dir);
+                        var hits = new List<string>();
+                        for (int i = 0; i < e.GetSlideCollisionCount(); i++) { var c = e.GetSlideCollision(i); hits.Add($"{((Node)c.GetCollider()).Name} {c.GetNormal():0.0}"); }
+                        GD.Print($"GEGNER hängt {(e.GlobalPosition - player.GlobalPosition).Round()}: will {e.Velocity:0}, Wegfeld {(nav ? dir.ToString("0.0") : "keins")}, stößt an {string.Join(" | ", hits)}, im Dorfkreis {Villages.VillageManager.Instance.IsVillageSite(e.GlobalPosition, 40f)}");
+                    }
                     foreach (Node n in GetTree().GetNodesInGroup("enemy")) n.QueueFree();
                 }
 
@@ -274,6 +296,100 @@ namespace SurvivorGame.Terrain
             if (steps > 0) GD.Print($"ABGELAUFEN punkte={steps} blockiert={bad}");
             GD.Print($"ZEIT je Chunk: Gelände Ø {_terrain.ComputeMs / Math.Max(1, _terrain.ComputeCount):0.0} ms, längster {_terrain.ComputeMax:0} ms, n={_terrain.ComputeCount}; Bewuchs Ø {WorldArt.WorldArtLayer.BuildMs / Math.Max(1, WorldArt.WorldArtLayer.BuildCount):0.0} ms");
             GetTree().Quit();
+        }
+
+        private Vector2? _fireMid;
+
+        /// <summary>
+        /// --crossings: Brücken rund um den Start, Trittsteine und Steinbrücken im nächsten vulkanischen Gebirgszug. Jede geprüfte wird
+        /// mit dem Körper der Figur in beiden Richtungen überquert. --crossings=Zahl: so viele je Art.
+        /// </summary>
+        private async Task CheckCrossings(Player player, List<(string Name, Vector2 Pos)> spots)
+        {
+            var watch = Stopwatch.StartNew();
+            int many = int.TryParse(Arg("crossings"), out int c) ? c : 10;
+            var plans = _terrain.CrossingsNear(new Rect2(-20000f, -20000f, 40000f, 40000f));
+            int roads = plans.Count;
+            if (_fireMid is { } mid) _map.Basins.Crossings(new Rect2(mid, Vector2.Zero).Grow(26000f), plans);
+            GD.Print($"UEBERGAENGE geplant: {roads} um den Start, {plans.Count - roads} im vulkanischen Gebirgszug; {watch.ElapsedMilliseconds}ms");
+            {
+                // Wie kommen die Wege über Flüsse, und welche Nachbardörfer haben keinen?
+                float cellPx = Villages.VillageManager.Instance.CellTiles * 64f;
+                var all = _terrain.Roads.RoutesNear(new Rect2(-20000f, -20000f, 40000f, 40000f)).ToList();
+                int fords = 0, streams = 0; var bends = new List<float>();
+                foreach (var r in all)
+                {
+                    bool wet = false; Vector2 from = r[0]; float run = 0f;
+                    for (int i = 1; i < r.Length; i++)
+                    {
+                        run += r[i].DistanceTo(r[i - 1]);
+                        if (run >= 2000f) { if (_terrain.BaseHeight(r[i]) > 110f) bends.Add(run / r[i].DistanceTo(from)); from = r[i]; run = 0f; }
+                        for (float t = 0f; t < 1f; t += 24f / Mathf.Max(24f, r[i].DistanceTo(r[i - 1])))
+                        {
+                            var p = r[i - 1].Lerp(r[i], t);
+                            bool now = _map.GetBiomeAt(p) == BiomeType.Shallows;
+                            if (now && !wet)
+                            {
+                                int x = Mathf.RoundToInt(p.X / 256f), y = Mathf.RoundToInt(p.Y / 256f); bool river = false;
+                                for (int k = 0; k < 9; k++) { int u = x + k % 3 - 1, v = y + k / 3 - 1; river |= _map.Basins.Store.Get(_map.Basins.Store.World.OwnerAt(u, v, out _, out _)) is { } o && o.Has(u, v, out int q) && o.Water[q] == Generation.WaterKind.River; }
+                                if (river) fords++; else streams++;
+                            }
+                            wet = now;
+                        }
+                    }
+                }
+                GD.Print($"UEBERGAENGE {all.Count} Wege im Umkreis von 312 Kacheln: Furt durch Bach {streams}, durch Fluss {fords}, Brücken {roads}; im Gebirge {bends.Count} Stücke, Umweg {(bends.Count == 0 ? 0f : 100f * (bends.Average() - 1f)):0}% (höchstens {(bends.Count == 0 ? 0f : 100f * (bends.Max() - 1f)):0}%); ohne Verbindung: {_terrain.Roads.Failed}");
+            }
+            var water = WorldArt.WorldArtLayer.Water;
+            var seen = new Dictionary<string, int>(); int bad = 0, tested = 0, cut = 0; var wide = new List<float>();
+            var hops = new List<(float Lift, float Off)>();
+            foreach (var planned in plans)
+            {
+                // Quert ein Weg dicht daneben, ersetzt seine Brücke diesen Übergang; sie wird dann statt seiner geprüft
+                var plan = planned;
+                var built = _terrain.CrossingsNear(new Rect2(planned.Mid, Vector2.Zero).Grow(200f));
+                if (!built.Contains(planned))
+                {
+                    if (built.Count == 0) { bad++; GD.Print($"UEBERGANG fehlt: {planned}"); continue; }
+                    plan = built.MinBy(o => o.Mid.DistanceTo(planned.Mid));
+                    seen["durch Wegbrücke ersetzt"] = seen.GetValueOrDefault("durch Wegbrücke ersetzt") + 1;
+                }
+                // Wasser und Lava liest Resolve aus der Karte, dafür muss der Ort nicht geladen sein
+                if (Crossing.Resolve(water, plan) is not { } x) { seen["nichts zu queren"] = seen.GetValueOrDefault("nichts zu queren") + 1; continue; }
+                string kind = x.Type + (plan.Joint ? "-Teilstück" : x.Vertical ? "-senkrecht" : "-waagerecht");
+                int n = seen[kind] = seen.GetValueOrDefault(kind) + 1;
+                if (!plan.Joint) wide.Add(x.From.DistanceTo(x.To));
+                if (n > many) continue;
+                if (n <= 2) spots.Add(($"{kind}{n - 1}", x.Rect.GetCenter()));
+                await Visit(player, plan.Mid);
+                tested++;
+                Raster(plan.Mid);
+                if (!plan.Joint) foreach (var end in new[] { x.From, x.To }) if (!ReachedNear(end)) { cut++; GD.Print($"UEBERGANG abgeschnitten: {kind} {end}"); }
+                var lift = new Vector2(0f, Villages.VillageArt.SortLift);
+                if (x.Type == Crossing.Kind.Stones && n <= 4)
+                {
+                    // Mitten über einer Lücke stehen bleiben: Die Figur muss auf den nächsten Stein rücken
+                    Vector2 at = x.Rect.GetCenter(), gap = x.Vertical ? new Vector2(at.X, Mathf.Floor(at.Y / 64f) * 64f + 31f) : new Vector2(Mathf.Floor(at.X / 64f) * 64f + 31f, at.Y);
+                    player.GlobalPosition = gap - lift;
+                    Crossing.Hop(gap, out float up, out _);
+                    player.SetPhysicsProcess(true);
+                    for (int i = 0; i < 30; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                    player.SetPhysicsProcess(false);
+                    Crossing.Hop(player.GlobalPosition + lift, out _, out Vector2 off);
+                    hops.Add((up, off.Length()));
+                }
+                Vector2 start = plan.JointA ? plan.A : x.From, stop = plan.JointB ? plan.B : x.To;   // geknickte Reihe: nur bis zum Knick
+                foreach (var (a, b) in new[] { (start, stop), (stop, start) })
+                {
+                    player.GlobalPosition = a - lift;
+                    await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                    Vector2 step = (b - a).Normalized() * 6f; bool stuck = water.IsWater(a); string what = "";
+                    for (float t = 0f; t < a.DistanceTo(b) && !stuck; t += 6f) stuck = (player.MoveAndCollide(step) is { } hit && (what = $"{((Node)hit.GetCollider()).Name} {hit.GetNormal()}") != null) || water.IsWater(player.GlobalPosition + lift);
+                    if (stuck && bad++ < 15) GD.Print($"UEBERGANG gesperrt=1: {kind} {a} → {b}, fest bei {player.GlobalPosition + lift} an {what}, Start im Wasser {water.IsWater(a)}, Wand {_terrain.IsWall(player.GlobalPosition + lift + step * 3f)}; Umgebung {string.Join(" ", Enumerable.Range(0, 9).Select(k => { var q = player.GlobalPosition + lift + new Vector2(k % 3 - 1, k / 3 - 1) * 24f; return $"{(water.IsWater(q) ? "L" : "-")}{(_terrain.IsWall(q) ? "W" : "-")}"; }))}");
+                }
+            }
+            if (hops.Count > 0) GD.Print($"UEBERGAENGE Trittsteine: Sprunghöhe höchstens {hops.Max(h => h.Lift):0}, nach dem Anhalten höchstens {hops.Max(h => h.Off):0} px neben der Steinmitte ({hops.Count} Proben)");
+            GD.Print("UEBERGAENGE " + string.Join(", ", seen.Select(p => $"{p.Key} {p.Value}")) + $"; Länge {wide.DefaultIfEmpty().Min():0}–{wide.DefaultIfEmpty().Max():0}; geprüft {tested}, gesperrt {bad}, ohne Anschluss {cut}");
         }
 
         /// <summary>Die nächsten großen Gebirgszüge.</summary>
@@ -365,6 +481,7 @@ namespace SurvivorGame.Terrain
                 {
                     Near("Lava", mids[0], 160, (x, y) => T(x, y) == BiomeType.Lava, 3);
                     Near("Kruste", mids[0], 160, (x, y) => T(x, y) == BiomeType.CooledLava);
+                    _fireMid = mids[0] * 256f;
                     Near("Vulkan", mids[0], 160, (x, y) => b.CellBiome(x, y) == BiomeType.Volcano && b.Height(x, y) > 600f);
                 }
                 else
@@ -438,6 +555,18 @@ namespace SurvivorGame.Terrain
                 int i = q.Dequeue(), x = i % N, y = i / N;
                 if (x > 0) Push(x - 1, y); if (x < N - 1) Push(x + 1, y); if (y > 0) Push(x, y - 1); if (y < N - 1) Push(x, y + 1);
             }
+        }
+
+        /// <summary>Kommt man vom Rand des Ausschnitts bis an diese Stelle?</summary>
+        private bool ReachedNear(Vector2 pos)
+        {
+            for (int y = -3; y <= 3; y++)
+                for (int x = -3; x <= 3; x++)
+                {
+                    Vector2 q = (pos - _from) / Res + new Vector2(x, y);
+                    if (_reach[(int)q.Y * N + (int)q.X]) return true;
+                }
+            return false;
         }
 
         private bool ReachesEdge(Vector2 pos)

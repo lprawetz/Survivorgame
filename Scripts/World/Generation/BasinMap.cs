@@ -11,7 +11,8 @@ namespace SurvivorGame.Generation
     /// Zelle (x, y) liegt am Kachelpunkt (4x, 4y), also genau auf dem Gitter von Terrain.TerrainMap. Biomgrenzen werden
     /// weich hochgerechnet statt in 4er-Klötzen. Läufe sind geschwungene Linien durch die Zellen: Wasserläufe schmal
     /// und seicht (Shallows, begehbar), Flüsse breit und tief (Water, sperrt) mit seichten Stellen in Abständen. Glühende
-    /// Lava (Lava) sperrt ebenfalls und hat Stellen mit fester Kruste (CooledLava).
+    /// Lava (Lava) sperrt ebenfalls; hinüber führen Trittsteine und Steinbrücken (<see cref="Crossings"/>). Erstarrte Lava
+    /// (CooledLava) ist begehbar.
     ///
     /// Nur vom Hauptthread aus benutzen; vorausberechnet werden die Gebiete im <see cref="BasinStore"/>.
     /// </summary>
@@ -29,6 +30,8 @@ namespace SurvivorGame.Generation
             public readonly BiomeType[] Biome  = new BiomeType[Full * Full];
             public readonly bool[]      Wet    = new bool[Full * Full];
             public readonly Seg[][]     Runs   = new Seg[Full * Full][];
+            public readonly bool[]      Landing = new bool[Full * Full];   // Land am Ende eines Übergangs: dort bleibt die Mitte frei von Lava
+            public readonly bool[]      Ford    = new bool[Full * Full];   // seichte Stelle eines Flusses
             public bool AnyRuns;
             public long Used;
         }
@@ -98,6 +101,9 @@ namespace SurvivorGame.Generation
                     page.Height[at] = MathF.Max(0f, _basin.Height[i]);
                     page.Biome[at] = (BiomeType)_basin.Biome[i];
                     page.Wet[at] = _basin.Water[i] != WaterKind.None;
+                    page.Ford[at] = _basin.Water[i] == WaterKind.River && _basin.Open[i];
+                    if (_basin.Lava[i] != LavaKind.Molten && !_basin.Shut(i))
+                        for (int k = 0; k < 4; k++) { int n = _basin.Neighbour(i, k); page.Landing[at] |= _basin.Lava[n] == LavaKind.Molten && _basin.Open[n]; }
                     var runs = Runs(_basin, i, x, y);
                     if (runs != null) { page.Runs[at] = runs; page.AnyRuns = true; }
                 }
@@ -165,17 +171,81 @@ namespace SurvivorGame.Generation
         {
             Vector2 mid = Bend(x, y);
             bool vent = b.Vents.Contains(new Vector2I(x, y));
-            bool pool = !vent && b.IsPool(i), crust = b.Lava[i] == LavaKind.Solid || b.Open[i];
+            bool pool = !vent && b.IsPool(i), crust = b.Lava[i] == LavaKind.Solid;
             var kind = crust ? BiomeType.CooledLava : BiomeType.Lava;
-            const float line = 1.45f / BasinWorld.CellTiles;
+            float Line(int at) => (b.Wide[at] > 0 && b.Lava[at] == LavaKind.Molten ? 2.3f : 1.45f) / BasinWorld.CellTiles;
+            float line = Line(i);
             var list = new List<Seg> { new(mid, mid, vent ? 0.95f : pool ? 0.75f : line, 0f, kind) };
             for (int k = 0; k < 8; k++)
             {
                 if ((b.Links[i] >> k & 1) == 0) continue;
                 int n = b.Neighbour(i, k);
-                list.Add(new Seg(mid, (mid + Bend(b.Origin.X + n % b.W, b.Origin.Y + n / b.W)) * 0.5f, line, line, kind));
+                list.Add(new Seg(mid, (mid + Bend(b.Origin.X + n % b.W, b.Origin.Y + n / b.W)) * 0.5f, line, (line + Line(n)) * 0.5f, kind));
             }
             return list.ToArray();
+        }
+
+        // ─── Übergänge über Lava ──────────────────────────────────────────
+
+        private static readonly int[] Ring = { 0, 4, 1, 5, 2, 6, 3, 7 };   // Nachbarn im Kreis: O SO S SW W NW N NO
+        private const float CellPx = BasinWorld.CellTiles * 64f;
+
+        /// <summary>
+        /// Übergänge an den dafür vorgesehenen Stellen der Lava (Basin.Open), deren Mitte in diesem Bereich liegt. Jede verbindet die
+        /// Landstücke rund um ihre Zelle; geht das nicht geradeaus, entsteht eine geknickte Reihe aus Trittsteinen.
+        /// </summary>
+        public void Crossings(Rect2 area, List<CrossingPlan> into)
+        {
+            var cells = area.Grow(CellPx);
+            var plans = new List<CrossingPlan>();
+            for (int y = Mathf.CeilToInt(cells.Position.Y / CellPx); y * CellPx <= cells.End.Y; y++)
+                for (int x = Mathf.CeilToInt(cells.Position.X / CellPx); x * CellPx <= cells.End.X; x++)
+                {
+                    if (At(x, y, out int at).Runs[at] == null) continue;
+                    var b = Store.Get(_world.OwnerAt(x, y, out _, out _));
+                    if (b.Has(x, y, out int i) && b.Lava[i] == LavaKind.Molten && b.Open[i]) Cross(b, i, new Vector2(x, y) * CellPx, plans);
+                }
+            foreach (var p in plans) if (area.HasPoint(p.Mid)) into.Add(p);
+        }
+
+        private static void Cross(Basin b, int i, Vector2 mid, List<CrossingPlan> plans)
+        {
+            bool Land(int k) { int n = b.Neighbour(i, k); return !b.Shut(n) && b.Lava[n] != LavaKind.Molten; }
+            // Zusammenhängendes Land im Kreis: ein Anschluss je Stück
+            int start = 0;
+            while (start < 8 && Land(Ring[start])) start++;
+            if (start == 8) return;                                        // einzelner Fleck: außen herum
+            var sides = new List<List<int>>();
+            List<int> run = null;
+            for (int s = 1; s <= 8; s++)
+            {
+                int k = Ring[(start + s) % 8];
+                if (!Land(k)) { run = null; continue; }
+                if (run == null) sides.Add(run = new List<int>());
+                if (k < 4) run.Add(k);
+            }
+            sides.RemoveAll(s => s.Count == 0);                            // nur über Eck erreichbar
+
+            // Weitere Übergangszellen nebenan nur, wo sie gebraucht werden (Lavasee, Gabelung, Knick)
+            var next = new List<int>();
+            for (int k = 0; k < 4; k++) { int n = b.Neighbour(i, k); if (b.Lava[n] == LavaKind.Molten && b.Open[n]) next.Add(k); }
+            int links = 0;
+            for (int k = 0; k < 8; k++) links += b.Links[i] >> k & 1;
+            var spokes = new HashSet<int>();
+            if (sides.Count < 2 || links > 2 || b.IsPool(i)) spokes.UnionWith(next);
+            if (sides.Count + spokes.Count < 2) return;
+
+            // Aus jedem Stück möglichst die Richtung, die einer anderen gegenüberliegt
+            foreach (var s in sides)
+                spokes.Add(s.Find(k => spokes.Contains((k + 2) % 4) || sides.Exists(o => o != s && o.Contains((k + 2) % 4))) is var best && s.Contains(best) ? best : s[0]);
+
+            Vector2 To(int k) => mid + new Vector2(k == 0 ? 1 : k == 2 ? -1 : 0, k == 1 ? 1 : k == 3 ? -1 : 0) * CellPx;
+            for (int k = 0; k < 4; k++)
+            {
+                if (!spokes.Contains(k)) continue;
+                if (!spokes.Contains((k + 2) % 4)) plans.Add(new CrossingPlan(To(k), mid, next.Contains(k), true));
+                else if (k < 2) plans.Add(new CrossingPlan(To(k + 2), To(k), next.Contains(k + 2), next.Contains(k), b.Wide[i] > 0));
+            }
         }
 
         // ─── Kacheln ──────────────────────────────────────────────────────
@@ -219,7 +289,25 @@ namespace SurvivorGame.Generation
                         if ((p - s.A - ab * t).LengthSquared() < wide * wide) { best = rank; result = s.Kind; }
                     }
                 }
+            if (result == BiomeType.Lava)
+                for (int v = -1; v <= 1; v++)
+                    for (int u = -1; u <= 1; u++)
+                    {
+                        if (!page.Landing[at + v * Full + u]) continue;
+                        var land = new Vector2(MathF.Floor(p.X + 0.5f) + u, MathF.Floor(p.Y + 0.5f) + v);
+                        if (p.DistanceSquaredTo(land) < LandingWide * LandingWide) return BiomeType.CooledLava;
+                    }
             return result;
+        }
+
+        private const float LandingWide = 1.5f / BasinWorld.CellTiles;
+
+        /// <summary>Liegt hier die seichte Stelle eines Flusses? Wege nehmen dort lieber eine Brücke.</summary>
+        public bool IsFord(int tx, int ty)
+        {
+            var page = At(Floor(tx + 2, 4), Floor(ty + 2, 4), out int at);
+            for (int v = -1; v <= 1; v++) for (int u = -1; u <= 1; u++) if (page.Ford[at + v * Full + u]) return Tile(tx, ty) == BiomeType.Shallows;
+            return false;
         }
 
         /// <summary>Wo sich Läufe überdecken: Der Fluss geht vor dem Bach, feste Kruste vor glühender Lava.</summary>

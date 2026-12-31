@@ -56,6 +56,15 @@ namespace SurvivorGame.WorldArt
             public Node2D Objects, Shadows;
             public Node   Cliffs;   // Felswände (TerrainMap)
             public Node   Shore;    // Uferkante (WaterMap)
+            public Node2D Flat;     // Brücken und Trittsteine, deren Mitte in diesem Chunk liegt
+            public readonly List<Crossing> Crossings = new();
+
+            public void DropCrossings()
+            {
+                Flat?.QueueFree();
+                foreach (var c in Crossings) Crossing.Remove(c);
+                Crossings.Clear();
+            }
             public readonly List<PlacedObj> Trees = new();
         }
 
@@ -277,6 +286,7 @@ namespace SurvivorGame.WorldArt
                     old.Shadows.QueueFree();
                     old.Cliffs?.QueueFree();
                     old.Shore?.QueueFree();
+                    old.DropCrossings();
                     var solid = old.Objects.GetNodeOrNull("Solid");
                     if (solid != null) solid.QueueFree();
                     BuildChunk(chunk);
@@ -494,6 +504,7 @@ namespace SurvivorGame.WorldArt
             art.Cliffs?.QueueFree();
             art.Shore?.QueueFree();
             _chunks.Remove(chunk);
+            art.DropCrossings();
         }
 
         private void BuildChunk(Vector2I chunk)
@@ -529,6 +540,7 @@ namespace SurvivorGame.WorldArt
             var tombs    = GameWorld.Instance?.HeroTombs;
             int cells = (int)(chunkPx / PlaceCell);
             Vector2 origin = new Vector2(chunk.X, chunk.Y) * chunkPx;
+            var crossings = _terrain.CrossingsNear(new Rect2(origin, new Vector2(chunkPx, chunkPx)).Grow(600f));
 
             for (int gy = 0; gy < cells; gy++)
                 for (int gx = 0; gx < cells; gx++)
@@ -591,6 +603,8 @@ namespace SurvivorGame.WorldArt
 
                     // Wege bleiben auf voller Breite frei, an Felswänden wächst nichts
                     if (_terrain.RoadDistance(pos) < Terrain.RoadMap.HalfWidth + Mathf.Max(solid, 16f)) continue;
+                    foreach (var c in crossings) if (c.DistanceTo(pos) < 60f + solid) { pool = null; break; }
+                    if (pool == null) continue;
                     if (_terrain.IsWall(pos) || _terrain.IsWall(pos + new Vector2(0f, 24f)) || _terrain.IsWall(pos - new Vector2(0f, 24f))) continue;
 
                     // Frei halten: Spieler/Spawn, Dörfer, Legendäre Schmieden
@@ -644,6 +658,15 @@ namespace SurvivorGame.WorldArt
 
             art.Cliffs = _terrain.BuildBody(chunk, SolidLayer, Villages.VillageArt.CollisionLift);
             if (art.Cliffs != null) AddChild(art.Cliffs);
+            // Brücken und Trittsteine vor der Uferkante, damit diese sie gleich ausspart
+            foreach (var plan in crossings)
+            {
+                if (_map.WorldToChunk(plan.Mid) != chunk || Crossing.Resolve(_water, plan) is not { } c) continue;
+                if (art.Flat == null) AddChild(art.Flat = new Node2D { Name = $"Crossings{chunk.X}_{chunk.Y}" });
+                c.Build(art.Flat, art.Objects);
+                Crossing.Add(c);
+                art.Crossings.Add(c);
+            }
             art.Shore = _water.BuildBody(chunk, Villages.VillageArt.CollisionLift);
             if (art.Shore != null) AddChild(art.Shore);
 

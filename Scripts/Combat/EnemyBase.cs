@@ -444,7 +444,8 @@ namespace SurvivorGame.Combat
             bool moving = Velocity.LengthSquared() > 25f;
             _bobTime += dt * (moving ? 11f : 2.5f);
             float amp = moving ? 2f : 0.6f;
-            _sprite.Position = new Vector2(0f, -Mathf.Round(Mathf.Abs(Mathf.Sin(_bobTime)) * amp));
+            float hop = !Flying && Crossing.Hop(GlobalPosition + new Vector2(0f, Villages.VillageArt.SortLift), out float lift, out _) ? lift : 0f;
+            _sprite.Position = new Vector2(0f, -Mathf.Round(Mathf.Abs(Mathf.Sin(_bobTime)) * amp + hop));
         }
 
         /// <summary>Alle lebenden Gegner im Umkreis (ohne den aufrufenden), rückwärts sicher iteriert.</summary>
