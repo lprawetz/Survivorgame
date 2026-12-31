@@ -233,6 +233,29 @@ vec3 darker(vec3 c)
 	return res;
 }
 
+// Bach: Abstand zum Ufer in px (innen positiv, −48 = weit weg)
+float brookAt(vec4 ter) { return ((ter.a > 0.5 ? ter.a - 1.0 : ter.a) / 0.4 - 0.5) * 96.0; }
+
+// Runde Steine auf versetztem Raster: Helligkeit 0 … 1 (Licht von links oben), −1 = Lücke, −2 = Schatten unter dem Stein
+float stoneAt(vec2 p, float cell, float seed, float chance)
+{
+	vec2 c0 = floor(p / cell);
+	float best = -1.0;
+	for (int y = -1; y <= 1; y++)
+		for (int x = -1; x <= 1; x++)
+		{
+			vec2 c = c0 + vec2(float(x), float(y));
+			if (hash(c + seed) > chance) continue;
+			vec2 m = (c + 0.5 + (vec2(hash(c + seed + 1.7), hash(c + seed + 3.1)) - 0.5) * 0.55) * cell;
+			vec2 r = cell * vec2(0.32 + 0.20 * hash(c + seed + 4.3), 0.26 + 0.14 * hash(c + seed + 5.9));
+			vec2 d = (p - m) / r;
+			float a = dot(d, d);
+			if (a < 1.0) best = max(best, clamp(0.45 - d.x * 0.22 - d.y * 0.42 + (hash(c + seed + 8.1) - 0.5) * 0.35, 0.0, 1.0));
+			else if (best < 0.0) { vec2 e = (p - m - vec2(1.0, 2.0)) / r; if (dot(e, e) < 1.0) best = -2.0; }
+		}
+	return best;
+}
+
 void vertex()
 {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
@@ -267,6 +290,11 @@ void fragment()
 	// Gelände: Licht von links oben auf Hänge und Kuppen, dazu Schlagschatten nach rechts. Alles verschiebt nur
 	// die Rampenstufe, es bleiben also Palettenfarben
 	vec4 ter = terrain(p);
+	// Bäche: feine Linie über dem Boden daneben, Ufer leicht unregelmäßig
+	float brook = brookAt(ter);
+	if (brook > -40.0) brook += (fbm(p * 0.028 + 60.0, 2) - 0.5) * 14.0 + (fine - 0.5) * 6.0;
+	bool land = id != B_WATER && id != B_LAVA && id != B_SHALLOWS && id != B_FROZEN;
+	if (land && brook > 0.0) id = id == B_ICEWASTE || id == B_ICEMOUNT || id == B_FROSTCOAST || id == B_GLACIER ? B_FROZEN : B_SHALLOWS;
 	if (ter.a > 0.5) s -= (big - 0.5) * 0.20;              // wo das Gelände Licht und Schatten macht, weniger aufgemalte Flächen
 	vec2 grad = vec2(0.0);
 	int wall = 0;
@@ -399,6 +427,16 @@ void fragment()
 		vec2 wc = floor(wv / vec2(22.0, 8.0));
 		vec2 wo = wv - wc * vec2(22.0, 8.0);
 		if (hash(wc + 5.3 + floor(t6 * 0.7)) < 0.30 && abs(wo.y - 3.5) < 0.5 && wo.x > 4.0 && wo.x < 9.0 + floor(hash(wc + 1.1) * 8.0)) col = PAL[48];
+		if (!land)
+		{
+			// Furt im Fluss: Kiesbänke und Steine zeigen, dass man hier durchgehen kann
+			float bar = fbm(uv * vec2(0.012, 0.035) + 15.0, 3);
+			if (bar > 0.52) col = bar > 0.545 ? rp(R_GRAVEL, 0.35 + (fine - 0.5) * 0.9) : PAL[46];
+			float st = stoneAt(p, 21.0, 5.0, clamp((bar - 0.36) * 3.2, 0.06, 0.60));
+			if (st < 0.0) st = stoneAt(p, 10.0, 13.0, clamp((bar - 0.42) * 4.0, 0.0, 0.55));
+			if (st >= 0.0) col = st > 0.80 ? PAL[55] : st > 0.50 ? PAL[54] : st > 0.24 ? PAL[19] : PAL[18];
+			else if (st < -1.5) col = PAL[44];
+		}
 		if (wall == 1)
 		{
 			// Wasserfall: senkrechte, fallende Streifen
@@ -563,6 +601,15 @@ void fragment()
 		blades = -1; flowers = false;
 	}
 
+	// Bachufer: feuchter, dunklerer Boden, stellenweise Kies
+	if (land && !wet && !frozen && brook > -7.0)
+	{
+		bool rocky = id == B_MOUNTAIN || id == B_HIGHLAND || id == B_VOLCANO || id == B_SCARRED || id == B_ASHPLAIN || id == B_COOLED;
+		if (fbm(p * 0.02 + 80.0, 2) > 0.52) col = rp(rocky ? R_GRAVEL : R_SAND, 0.30 + (fine - 0.5) * 0.7);
+		else if (brook > -4.0) col = darker(col);
+		blades = -1; flowers = false;
+	}
+
 	// Neben glühender Lava: verbrannter, rötlich angestrahlter Saum
 	if (!wet && glow_w > 0.14)
 	{
@@ -615,17 +662,30 @@ void fragment()
 
 	// Wege zwischen den Dörfern: ausgetretene Erde mit unregelmäßigem Rand, Kieseln und Fahrspuren
 	float path = (1.0 - ter.g) * 256.0 + (fbm(p * 0.035, 3) - 0.5) * 34.0;
-	if (ter.a > 0.5 && path < 42.0 && id != B_WATER && id != B_SHALLOWS && id != B_LAVA && wall == 0)
+	if (ter.a > 0.5 && path < 42.0 && id != B_WATER && id != B_LAVA && wall == 0)
 	{
+		// Furt: Der Weg läuft durch, wird im Wasser aber dunkel, grau und voller Steine
+		float ford = id == B_SHALLOWS ? (land ? min(brook, 12.0) : 12.0) : frozen ? -99.0 : brook;
 		int off = frozen ? R_GRAVEL : R_ROAD;
 		float rs = s + 0.08 + (fine - 0.5) * 0.25;
 		if (path > 34.0) rs -= 0.26;                                              // Rand
 		else if (abs(path - 15.0) < 3.5 && strokes > 0.42) rs -= 0.20;          // Spur
+		if (ford > -14.0) rs -= 0.35;                                             // nasse Erde
 		col = rp(off, rs);
 		vec2 pc = floor(p / 14.0);
 		vec2 pp = pc * 14.0 + floor(vec2(hash(pc + 1.3), hash(pc + 2.7)) * 11.0) + 0.5;
 		if (hash(pc + 9.1) < 0.22) { if (at(p, pp) || at(p, pp + vec2(1.0, 0.0))) col = PAL[5]; else if (at(p, pp + vec2(0.0, 1.0)) || at(p, pp + vec2(1.0, 1.0))) col = rp(off, rs - 0.4); }
 		blades = path > 30.0 && !frozen && hash(floor(p / 16.0) + 5.0) < 0.5 ? blades : -1; flowers = false;
+		if (ford > -16.0)
+		{
+			float stones = stoneAt(p, 19.0, 3.0, clamp(0.35 + (ford + 16.0) * 0.05, 0.0, 0.92));
+			if (stones < 0.0) { float small = stoneAt(p, 9.0, 11.0, clamp(0.2 + (ford + 16.0) * 0.05, 0.0, 0.85)); if (small > -1.5 || stones > -1.5) stones = small; }
+			if (stones >= 0.0) col = stones > 0.80 ? PAL[54] : stones > 0.50 ? PAL[19] : stones > 0.24 ? PAL[3] : PAL[18];
+			else if (stones < -1.5) col = PAL[17];
+			else if (ford > 0.0) col = fine > 0.60 ? PAL[44] : PAL[18];                 // Wasser rinnt zwischen den Steinen
+			if (ford > 0.0 && stones < 0.0 && hash(floor(p / vec2(7.0, 3.0)) + floor(t6 * 0.8)) < 0.05) col = PAL[47];
+			blades = -1;
+		}
 	}
 
 	// Grashalme: je 16×16-Zelle höchstens ein kurzer Strich, dunkler Fuß, helle Spitze

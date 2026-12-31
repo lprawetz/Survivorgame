@@ -368,6 +368,8 @@ namespace SurvivorGame.WorldArt
                             int tx = cx * cs + lx - _biomeOrigin.X;
                             if (tx < 0 || tx >= BiomeSize) continue;
                             var b = (BiomeType)data[ly * cs + lx];
+                            // Bäche zeichnet der Shader als feine Linie (UploadTerrain), die Kachel bekommt den Boden daneben
+                            if (_map.Basins != null && b is BiomeType.Shallows or BiomeType.FrozenWater) b = _map.Basins.Ground(cx * cs + lx, cy * cs + ly);
                             if (b == BiomeType.Forest)
                             {
                                 var mid = new Vector2(cx * cs + lx + 0.5f, cy * cs + ly + 0.5f) * _map.TileSizePx;
@@ -391,20 +393,25 @@ namespace SurvivorGame.WorldArt
         {
             int slot = Mathf.PosMod(chunk.Y, TerrainSlots) * TerrainSlots + Mathf.PosMod(chunk.X, TerrainSlots);
             var t = _terrain.Get(chunk);
-            if (t.Empty)
+            const int side = Terrain.TerrainMap.Side; const float step = Terrain.TerrainMap.Step;
+            var brook = _map.Basins?.BrookField((Vector2)chunk * _map.ChunkSize * _map.TileSizePx - Vector2.One * step * 0.5f, step, side);
+            if (t.Empty && brook == null)
             {
                 if (_slotUsed[slot]) _terrainTex.UpdateLayer(_flatLayer, slot);
                 _slotUsed[slot] = false;
                 return;
             }
             // Volle Genauigkeit: Aus der Höhe wird das Gefälle abgeleitet, halbe reicht dafür nicht (Schraffurmuster)
-            var data = new float[t.Height.Length * 4];
-            for (int i = 0; i < t.Height.Length; i++)
+            var data = new float[side * side * 4];
+            for (int i = 0; i < side * side; i++)
             {
+                // Bach: Abstand zum Ufer, 0 = keiner in der Nähe (WorldGround.gdshader, brookAt)
+                if (brook != null) data[i * 4 + 3] = 0.4f * (0.5f + 0.5f * brook[i] / Generation.BasinMap.BrookReach);
+                if (t.Empty) continue;
                 data[i * 4]     = t.Height[i] / 1024f;
                 data[i * 4 + 1] = 1f - t.Road[i] / Terrain.TerrainMap.RoadReach;
                 data[i * 4 + 2] = t.Rock[i];
-                data[i * 4 + 3] = 1f;
+                data[i * 4 + 3] += 1f;
             }
             var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.AsSpan()).ToArray();
             _terrainTex.UpdateLayer(Image.CreateFromData(Terrain.TerrainMap.Side, Terrain.TerrainMap.Side, false, Image.Format.Rgbaf, bytes), slot);
@@ -600,6 +607,7 @@ namespace SurvivorGame.WorldArt
                     if (_map.Basins != null && _water.Drawn(pos) is BiomeType.Water or BiomeType.Shallows or BiomeType.Lava) continue;
                     ObjDef def = pool[(int)(pick % (uint)pool.Count)];
                     float solid = SolidRadius(def);
+                    if (_map.Basins != null && _map.Basins.NearBrook(pos, solid + 14f)) continue;
 
                     // Wege bleiben auf voller Breite frei, an Felswänden wächst nichts
                     if (_terrain.RoadDistance(pos) < Terrain.RoadMap.HalfWidth + Mathf.Max(solid, 16f)) continue;

@@ -166,6 +166,13 @@ namespace SurvivorGame.Terrain
             // je Weg der höchste Punkt
             int ri = 0;
             foreach (var r in routes.OrderByDescending(r => r.Max(p => _terrain.BaseHeight(p))).Take(3)) spots.Add(($"Weg{ri++}", r.MaxBy(p => _terrain.BaseHeight(p))));
+            // Furten: wo ein Weg durch einen Bach oder die seichte Stelle eines Flusses führt
+            int ford = 0;
+            if (_map.Basins != null)
+                foreach (var r in routes.OrderBy(r => r.Min(p => p.Length())))
+                    for (int i = 1; i < r.Length && ford < 5; i++)
+                        if (_map.GetBiomeAt(r[i]) == BiomeType.Shallows && _map.GetBiomeAt(r[i - 1]) != BiomeType.Shallows && spots.All(s => s.Pos.DistanceTo(r[i]) > 1500f))
+                            spots.Add(($"Wegfurt{ford++}", r[i] + new Vector2(130f, 0f)));
             foreach (var x in spots) GD.Print($"ORT {x.Name} ({x.Pos.X:0},{x.Pos.Y:0}) h={_terrain.BaseHeight(x.Pos):0}");
 
             var share = new SortedDictionary<string, (int Free, int Reach, int All)>();
@@ -469,6 +476,7 @@ namespace SurvivorGame.Terrain
             Near("Bach", Vector2.Zero, 200, (x, y) => Water(x, y) == Generation.WaterKind.Stream, 2);
             Near("Fluss", Vector2.Zero, 200, (x, y) => Water(x, y) == Generation.WaterKind.River && T(x, y) == BiomeType.Water, 2);
             Near("Furt", Vector2.Zero, 200, (x, y) => Water(x, y) == Generation.WaterKind.River && T(x, y) == BiomeType.Shallows, 2);
+            Near("Muendung", Vector2.Zero, 200, (x, y) => Water(x, y) == Generation.WaterKind.Stream && (Water(x + 1, y) == Generation.WaterKind.River || Water(x, y + 1) == Generation.WaterKind.River || Water(x - 1, y) == Generation.WaterKind.River), 2);
             Near("Sumpf", Vector2.Zero, 200, (x, y) => All(x, y, 3, BiomeType.Swamp));
             Near("Gebirge", Vector2.Zero, 200, (x, y) => All(x, y, 3, BiomeType.Mountains), 2);
             var ranges = new List<Generation.BasinWorld.Range>();

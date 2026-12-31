@@ -2,7 +2,8 @@
 // deren Schatten (PaletteShadow). Werte setzt WorldArtLayer (SetTerrainParameters, UpdateFog).
 
 // Gelände (Terrain.TerrainMap), je Chunk eine Lage zu 130 × 130 Texeln (8 px, 1 Texel Rand):
-// R = Höhe / 1024 px, G = Nähe zum Weg (1 = Wegmitte), B = Felskuppe, A = 1, wenn es hier Gelände gibt
+// R = Höhe / 1024 px, G = Nähe zum Weg (1 = Wegmitte), B = Felskuppe,
+// A = 1, wenn es hier Gelände gibt, dazu bis 0,4 für den Abstand zum Bachufer (WorldGround, brookAt)
 uniform sampler2DArray terrain_tex : filter_linear, repeat_disable;
 uniform int terrain_slots = 10;
 uniform float chunk_px = 1024.0;

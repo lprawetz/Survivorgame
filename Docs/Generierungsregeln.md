@@ -142,9 +142,10 @@ Entschluss vom 30.12.2026: Niederschlag fällt auf das Gelände und läuft rechn
 | **Oasen** können in tiefen Wüstensenken entstehen: ein kleiner Teich mit Grün darum. Sie sind selten und kein Muss. | **Neue Welten** |
 | **Über der Bewuchsgrenze** (250) gibt es nur Wasserläufe, keinen Sumpf und keinen üppigen Bewuchs. | **Neue Welten** |
 | **Wasserläufe** sind seicht und überall begehbar, **Flüsse** sperren. | **Neue Welten** |
+| Man **sieht**, was begehbar ist: Wasserläufe sind schmal (etwa eine halbe Kachel, an der Quelle spitz, vor der Mündung breiter). Seichte Stellen in Flüssen haben Kiesbänke und Steine. | **Neue Welten** |
 | Flüsse haben in Abständen (im Mittel alle 30 bis 60 Kacheln) **seichte Stellen**, an denen man hinüberkommt. Kein Stück Land ist ringsum von Flüssen eingeschlossen. | **Neue Welten** |
 | Wo ein Wasserlauf über eine Felskante fällt, ist er ein kleiner Wasserfall. | **Neue Welten** |
-| Weg trifft Wasserlauf: **Furt**. Weg trifft Fluss: **Brücke**, nur im Ausnahmefall eine seichte Stelle. | **Neue Welten** |
+| Weg trifft Wasserlauf: **Furt**. Der Weg läuft sichtbar durch, ist im Wasser aber dunkel, grau und voller Steine. Weg trifft Fluss: **Brücke**, nur im Ausnahmefall eine seichte Stelle. | **Neue Welten** |
 
 ## 4. Höhenstufen
 

@@ -48,6 +48,9 @@ Wegen ändert, verschiebt sie auch in begonnenen Welten: Das braucht eine neue G
   im Hintergrund voraus, was im Umkreis von etwa 1.000 Kacheln fehlt (`MapGenerator._Process` → `BasinMap.Prepare`).
 - `Generation.BasinMap` übersetzt Zellen in Kacheln: weiche Biomgrenzen, Flüsse, Wasserläufe und Lava als geschwungene Linien.
   Neue Biome dafür: `Shallows` (begehbar), `Lava` (sperrt, Kollision wie Wasser: `WaterMap.Blocks`), `CooledLava`.
+- **Bäche** sind in den Daten rund 1,5 Kacheln breit (`Shallows`), gezeichnet werden sie viel schmaler: `BasinMap.BrookField` liefert
+  den Abstand zum Ufer, er reist im Alphakanal der Geländetextur mit (`WorldGround.gdshader`, `brookAt`). Die Kachel selbst
+  bekommt im Bodenbild das Biom daneben (`BasinMap.Ground`). Das ist reine Grafik, Orte und Wege hängen nicht daran.
 - `TerrainMap`: Die Grundform ist direkt `Basin.Height`, das Biom folgt der Höhe statt umgekehrt.
 - Bodenbild: Weit vom Ursprung reicht die Genauigkeit der Grafikkarte nicht für das Rauschen (Streifen). In neuen Welten
   wiederholt es sich deshalb alle 289 Zellen, gleich in `WorldGround.gdshader` (`hash`) und `WaterMap.Hash`.

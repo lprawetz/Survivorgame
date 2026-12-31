@@ -22,7 +22,8 @@ namespace SurvivorGame.Generation
         private const int KeepPages = 1000;
 
         /// <summary>Teilstück eines Laufs in Zellkoordinaten; A == B ist ein runder Fleck.</summary>
-        private readonly record struct Seg(Vector2 A, Vector2 B, float WideA, float WideB, BiomeType Kind);
+        /// Brook: Wasserlauf, der viel schmaler gezeichnet wird als seine Kacheln (<see cref="BrookField"/>). Spring: Quelle, beginnt spitz.
+        private readonly record struct Seg(Vector2 A, Vector2 B, float WideA, float WideB, BiomeType Kind, bool Brook = false, bool Spring = false);
 
         private sealed class Page
         {
@@ -143,6 +144,7 @@ namespace SurvivorGame.Generation
             bool ice = (BiomeType)b.Biome[i] is BiomeType.IceWaste or BiomeType.IceMountain or BiomeType.FrozenWater;
             var kind = ice ? BiomeType.FrozenWater : shallow ? BiomeType.Shallows : BiomeType.Water;
 
+            bool brook = b.Water[i] == WaterKind.Stream;
             var list = new List<Seg>();
             for (int k = 0; k < 8; k++)
             {
@@ -159,11 +161,11 @@ namespace SurvivorGame.Generation
                     float t = s / (float)steps;
                     Vector2 q = from.Lerp(mid, t).Lerp(mid.Lerp(end, t), t);
                     float wq = BasinWorld.Lerp(wideFrom, wideEnd, t);
-                    list.Add(new Seg(a, q, wa, wq, kind));
+                    list.Add(new Seg(a, q, wa, wq, kind, brook));
                     a = q; wa = wq;
                 }
             }
-            if (list.Count == 0) list.Add(new Seg(mid, end, wide, wideEnd, kind));    // Quelle
+            if (list.Count == 0) list.Add(new Seg(mid, end, wide, wideEnd, kind, brook, brook));    // Quelle
             return list.ToArray();
         }
 
@@ -261,14 +263,73 @@ namespace SurvivorGame.Generation
             return false;
         }
 
-        /// <summary>Biom einer Kachel.</summary>
-        public BiomeType Tile(int tx, int ty)
+        // ─── Gezeichnete Bäche ────────────────────────────────────────────
+
+        /// <summary>Halbe gezeichnete Breite in px; vor der Mündung in einen Fluss werden Bäche breiter.</summary>
+        private static float BrookHalf(float wide) => Math.Clamp(13f + (wide * CellPx - 48f) * 0.6f, 11f, 30f);
+
+        private List<Seg> BrooksIn(Rect2 area)
         {
+            List<Seg> found = null;
+            Vector2 lo = area.Position / CellPx, hi = area.End / CellPx;
+            for (int y = Mathf.FloorToInt(lo.Y) - 1; y <= Mathf.CeilToInt(hi.Y) + 1; y++)
+                for (int x = Mathf.FloorToInt(lo.X) - 1; x <= Mathf.CeilToInt(hi.X) + 1; x++)
+                    if (At(x, y, out int at).Runs[at] is { } runs)
+                        foreach (var s in runs) if (s.Brook) (found ??= new()).Add(s);
+            return found;
+        }
+
+        private static float BrookEdge(in Seg s, Vector2 p)
+        {
+            Vector2 a = s.A * CellPx, ab = (s.B - s.A) * CellPx;
+            float t = ab == Vector2.Zero ? 0f : Math.Clamp((p - a).Dot(ab) / ab.LengthSquared(), 0f, 1f);
+            return BasinWorld.Lerp(s.Spring ? 3f : BrookHalf(s.WideA), BrookHalf(s.WideB), t) - (p - a - ab * t).Length();
+        }
+
+        /// <summary>
+        /// Abstand zum gezeichneten Bachufer in px (innen positiv, höchstens ±BrookReach) an side × side Punkten. null = hier fließt keiner.
+        /// </summary>
+        public float[] BrookField(Vector2 origin, float step, int side)
+        {
+            if (BrooksIn(new Rect2(origin, Vector2.One * step * side).Grow(BrookReach)) is not { } brooks) return null;
+            var field = new float[side * side];
+            Array.Fill(field, -BrookReach);
+            foreach (var s in brooks)
+            {
+                Vector2 a = (s.A * CellPx - origin) / step, b = (s.B * CellPx - origin) / step;
+                float r = (BrookReach + 32f) / step;
+                int x0 = Math.Max(0, Mathf.FloorToInt(MathF.Min(a.X, b.X) - r)), x1 = Math.Min(side - 1, Mathf.CeilToInt(MathF.Max(a.X, b.X) + r));
+                int y0 = Math.Max(0, Mathf.FloorToInt(MathF.Min(a.Y, b.Y) - r)), y1 = Math.Min(side - 1, Mathf.CeilToInt(MathF.Max(a.Y, b.Y) + r));
+                for (int y = y0; y <= y1; y++)
+                    for (int x = x0; x <= x1; x++)
+                        field[y * side + x] = MathF.Max(field[y * side + x], MathF.Min(BrookReach, BrookEdge(s, origin + new Vector2(x, y) * step)));
+            }
+            return field;
+        }
+        public const float BrookReach = 48f;
+
+        /// <summary>Fließt näher als gap (px) an diesem Punkt ein Bach?</summary>
+        public bool NearBrook(Vector2 p, float gap)
+        {
+            if (BrooksIn(new Rect2(p, Vector2.Zero)) is { } brooks)
+                foreach (var s in brooks) if (BrookEdge(s, p) > -gap) return true;
+            return false;
+        }
+
+        /// <summary>Boden einer Kachel für die Grafik: unter Bächen das Biom daneben, sonst wie <see cref="Tile"/>.</summary>
+        public BiomeType Ground(int tx, int ty) { var b = Look(tx, ty, out var ground, out bool brook); return brook ? ground : b; }
+
+        /// <summary>Biom einer Kachel.</summary>
+        public BiomeType Tile(int tx, int ty) => Look(tx, ty, out _, out _);
+
+        private BiomeType Look(int tx, int ty, out BiomeType ground, out bool brook)
+        {
+            brook = false;
             const float cell = BasinWorld.CellTiles;
             var p = new Vector2((tx + 0.5f) / cell, (ty + 0.5f) / cell);
             // Grenzen leicht wellig
             var q = new Vector2(p.X + 0.55f * _world.Noise(p.X / 2.7f, p.Y / 2.7f, 93), p.Y + 0.55f * _world.Noise(p.X / 2.7f, p.Y / 2.7f, 94));
-            var ground = Vote(q);
+            ground = Vote(q);
             if (ground is BiomeType.Water or BiomeType.FrozenWater) return ground;
 
             var page = At((int)MathF.Floor(p.X + 0.5f), (int)MathF.Floor(p.Y + 0.5f), out int at);
@@ -282,11 +343,11 @@ namespace SurvivorGame.Generation
                     foreach (var s in runs)
                     {
                         int rank = Rank(s.Kind);
-                        if (rank <= best) continue;
+                        if (rank < best || (rank == best && !(brook && !s.Brook))) continue;   // seichte Stellen von Flüssen gehen vor Bächen
                         Vector2 ab = s.B - s.A;
                         float t = ab == Vector2.Zero ? 0f : Math.Clamp((p - s.A).Dot(ab) / ab.LengthSquared(), 0f, 1f);
                         float wide = BasinWorld.Lerp(s.WideA, s.WideB, t);
-                        if ((p - s.A - ab * t).LengthSquared() < wide * wide) { best = rank; result = s.Kind; }
+                        if ((p - s.A - ab * t).LengthSquared() < wide * wide) { best = rank; result = s.Kind; brook = s.Brook; }
                     }
                 }
             if (result == BiomeType.Lava)
