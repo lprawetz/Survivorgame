@@ -16,15 +16,17 @@ Seit Dezember 2026 fest in der Spielwelt (Option „Neue Weltgrafik“). Entstan
 - **Wald:** Bäume, Büsche, einzelne Felsen und kleine Lichtungen (gut drei Viertel der Zellen zu 1050 px haben eine).
 - **Wege** verbinden benachbarte Dörfer von Tor zu Tor, meiden Wasser und steile Hänge und bleiben auf voller Breite frei.
   Ist kein trockener Weg möglich, gibt es keinen.
-- **Legendäre Schmieden** liegen in neuen Welten (Generation 3) in einem nach Süden offenen Felskessel hoch im Gebirge.
+- **Legendäre Schmieden** liegen ab Generation 3 in einem nach Süden offenen Felskessel hoch im Gebirge.
   Ältere Welten behalten ihre Schmieden am Fuß der Berge, damit entdeckte Orte stimmen. Dorthin führt absichtlich kein Weg.
 
-## Neue Weltgenerierung (Generation 4, Vorschau)
+## Neue Weltgenerierung (Generation 4)
 
-Welten mit dem Häkchen „Neue Weltgenerierung“ (`WorldList.PreviewGeneration`) entstehen aus berechneten Flussgebieten. Regeln:
-[Generierungsregeln.md](Generierungsregeln.md). Fertig sind Schritt 1 (Gelände), Schritt 2 (Orte) und Schritt 3 (Wege).
+Seit dem 31.12.2026 entstehen alle neu erzeugten Welten aus berechneten Flussgebieten (`WorldList.CurrentGeneration`). Schon
+bekannte Welten behalten ihre Regeln (`gen` in `user://worlds.cfg`). Wer jetzt noch etwas an der Lage von Gelände, Orten oder
+Wegen ändert, verschiebt sie auch in begonnenen Welten: Das braucht eine neue Generation. Regeln:
+[Generierungsregeln.md](Generierungsregeln.md).
 
-**Orte** (Schritt 2):
+**Orte**:
 - **Dörfer** (`VillageManager.ComputeSpaced`): 14 Versuche je Zelle, die Hälfte davon rückt ans nächste Seeufer. Gewählt wird
   der flachste Platz, am liebsten am See. Den Abstand von 80 Kacheln sichert ein fester Rang der Zellen (Muster 2 × 2): Jede
   Zelle richtet sich nur nach Nachbarn mit kleinerem Rang. So hängt die Lage nicht davon ab, wohin man zuerst läuft.
@@ -32,7 +34,7 @@ Welten mit dem Häkchen „Neue Weltgenerierung“ (`WorldList.PreviewGeneration
   Dorf, Fahrrinne und Insel liegen in derselben Grabzelle. Zusätzliche Fährdörfer gibt es nicht mehr.
 - **Legendäre Schmieden** (`ForgeManager.TryRange`): nur im Inneren großer Gebirgszüge, ab Höhe 480, abseits von Wasser und Lava.
 
-**Wege und Übergänge** (Schritt 3):
+**Wege und Übergänge**:
 - Die Wegsuche (`RoadMap.Leap`) darf geradeaus über Flüsse und Lavaströme springen, nur waagerecht oder senkrecht und nur auf
   jeder vierten Rasterlinie. So teilen sich Wege eine Brücke. Furten durch Flüsse sind teuer, Furten durch Bäche nicht.
 - Übergänge abseits der Wege kommen aus `BasinMap.Crossings`: überall, wo `Basin.Open` eine Lavazelle öffnet. An ihren Enden
@@ -111,7 +113,7 @@ Godot_console.exe --headless --path . res://Scenes/World/GameWorld.tscn -- --ter
 | `--ranges` | sucht Schmieden in den drei nächsten großen Gebirgszügen, `--forges=12` prüft den Zugang zu so vielen |
 | `--crossings[=10]` | überquert Brücken, Steinbrücken und Trittsteine in beiden Richtungen (so viele je Art) und prüft ihren Anschluss |
 | `--walk` | läuft alle Wege der Umgebung ab und meldet Hindernisse |
-| `--gen=4` | neue Weltgenerierung; prüft dann Läufe in Startnähe und den nächsten vulkanischen und vereisten Gebirgszug |
+| `--gen=N` | Regeln einer bestimmten Generation erproben (ohne Angabe: die der Welt, neue Welten 4). Ab 4 prüft das Spiel Läufe in Startnähe und den nächsten vulkanischen und vereisten Gebirgszug |
 | `--only=Fluss,Lava` | nur Messorte, deren Name so beginnt |
 | `--ride[=30]` | rennt 900 Bilder geradeaus (px je Bild, sonst 9), misst Ruckler und nennt, was dabei entstand |
 | `--fight` | prüft, ob Gegner durch das Gelände zur Figur finden |

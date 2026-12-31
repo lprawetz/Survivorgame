@@ -43,12 +43,11 @@ Code: `Scripts/Equipment/` · `Scripts/UI/VillageUI.cs` · `Scripts/World/Villag
       Levelup-Upgrades in die Werte ein, erklärt sie aber nur mit Punkten (z. B. Geschosse „höchstens +2“).
       **Offen**: welche Texte sind noch aufgefallen?
 
-## Neue Weltgenerierung (Vorschau)
+## Neue Weltgenerierung
 
-Code: `Scripts/World/Generation/` · Regeln: `Docs/Generierungsregeln.md` · Technik: `Docs/Gelaende.md`. Schritt 1 (Gelände, Flüsse,
-Lava), Schritt 2 (Dörfer, Schmieden, Gräber) und Schritt 3 (Wege, Brücken, Trittsteine) sind im Spiel, wählbar über das Häkchen in der Weltwahl.
+Code: `Scripts/World/Generation/` · Regeln: `Docs/Generierungsregeln.md` · Technik: `Docs/Gelaende.md`. Gilt für alle neu
+erzeugten Welten.
 
-- [ ] **Einschalten**: für alle neuen Welten einschalten (`WorldList.CurrentGeneration`), Häkchen entfernen
 - [ ] **Gegner an Uferecken**: Einzelne Gegner bleiben an Ecken von Ufern und Lavarändern hängen, obwohl das Wegfeld einen Weg kennt
       (Code: `Scripts/Combat/NavField.cs`, Prüfung: `--crossings --fight`)
 
@@ -56,7 +55,7 @@ Lava), Schritt 2 (Dörfer, Schmieden, Gräber) und Schritt 3 (Wege, Brücken, Tr
 
 Code: `Scripts/World/Village/VillageManager.cs` · Karte: `Scripts/UI/WorldMapScreen.cs`, `Scripts/UI/Menus/SpawnSelect.cs`
 
-Der Mindestabstand von 80 Kacheln zwischen Dörfern gilt in Welten der neuen Generierung (Vorschau); in älteren Welten können
+Der Mindestabstand von 80 Kacheln zwischen Dörfern gilt in Welten der neuen Generierung; in älteren Welten können
 sie näher beieinander liegen.
 
 - [ ] **Wegpunkt in jedem Dorf**: antik wirkende Steinplatte mit Verzierungen und Runen. Die Runen leuchten erst, wenn alle

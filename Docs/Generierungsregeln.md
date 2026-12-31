@@ -5,8 +5,8 @@ das Gelände „lesen“ können (Wasser fließt bergab, oben wird es kahl, hint
 Zufall entscheidet nur innerhalb dieser Regeln.
 
 Status: **umgesetzt** (in der Gebirgsprobe `Scripts/World/Mountains/MountainProbe.cs`) · **Hauptspiel** (dort umgesetzt,
-Technik in [Gelaende.md](Gelaende.md)) · **Vorschau** (neue Weltgenerierung, im Spiel
-über das Häkchen „Neue Weltgenerierung“ in der Weltwahl; Übersicht als Karte: `Scenes/Probe/MapProbe.tscn`) · *geplant*
+Technik in [Gelaende.md](Gelaende.md)) · **Neue Welten** (gilt für jede Welt,
+die seit dem 31.12.2026 neu erzeugt wird, ältere behalten ihr Gelände; Übersicht als Karte: `Scenes/Probe/MapProbe.tscn`) · *geplant*
 
 **Pflege:** Jeder neue Entschluss zu Gelände oder Biomen wird hier gleich mit eingetragen, auch wenn er erst geplant ist.
 
@@ -19,7 +19,7 @@ Jede Stufe darf nur auf die vorherigen reagieren:
 Wege kommen nach dem Wasser: Die Wegsuche weicht Seen aus und kreuzt Bäche nur, wo es sich lohnt. Am Ende muss jeder Ort
 zu Fuß erreichbar und jeder Weg ablaufbar sein, sonst wird der Seed verworfen.
 
-*Geplant für die Hauptwelt* (Wasser wird berechnet, siehe 3a; Biome folgen daraus, siehe 4a):
+In **neuen Welten** (Wasser wird berechnet, siehe 3a; Biome folgen daraus, siehe 4a):
 
 **Höhe → Niederschlag → Wasser → Biome → Orte → Wege mit Furten und Brücken → Bewuchs**
 
@@ -29,22 +29,22 @@ Entschluss vom 30.12.2026.
 
 | Regel | Status |
 |---|---|
-| Die Welt ist **endlos** und besteht aus unregelmäßig geformten **Flussgebieten**, im Mittel etwa 1.000 Kacheln breit. | **Vorschau** |
-| Grenzen zwischen Flussgebieten sind **Wasserscheiden**: Bergkämme oder sanfte Schwellen. Kein Wasser überquert sie. | **Vorschau** |
-| Jedes Flussgebiet hat ein **eigenes Ziel fürs Wasser** (großer See oder Meer) und lässt sich allein aus dem Seed berechnen, egal in welcher Reihenfolge. | **Vorschau** |
-| Berechnet wird **im Hintergrund und mit Vorlauf**. Weit entfernte Gebiete werden gelöscht und bei der Rückkehr exakt gleich neu berechnet. | **Vorschau** |
-| Bestehende Welten behalten ihr Gelände, das neue gilt nur für neu erzeugte. | **Vorschau** |
+| Die Welt ist **endlos** und besteht aus unregelmäßig geformten **Flussgebieten**, im Mittel etwa 1.000 Kacheln breit. | **Neue Welten** |
+| Grenzen zwischen Flussgebieten sind **Wasserscheiden**: Bergkämme oder sanfte Schwellen. Kein Wasser überquert sie. | **Neue Welten** |
+| Jedes Flussgebiet hat ein **eigenes Ziel fürs Wasser** (großer See oder Meer) und lässt sich allein aus dem Seed berechnen, egal in welcher Reihenfolge. | **Neue Welten** |
+| Berechnet wird **im Hintergrund und mit Vorlauf**. Weit entfernte Gebiete werden gelöscht und bei der Rückkehr exakt gleich neu berechnet. | **Neue Welten** |
+| Bestehende Welten behalten ihr Gelände, das neue gilt nur für neu erzeugte. | **Neue Welten** |
 
 ### Ruhe in der Landschaft
 
 | Regel | Status |
 |---|---|
-| **Groß vor klein:** Wenige große Formen, mehrere Bildschirme breit, geben die Landschaft vor. Kleine verändern sie nur leicht. | **Vorschau** |
-| **Unten ruhig, oben rau:** Je höher das Gelände, desto stärker das Auf und Ab. | **Vorschau** |
-| **Viel Tiefland, wenig Gipfel.** | **Vorschau** |
-| **Klima ändert sich langsam:** Feuchtigkeit und Temperatur wechseln nur über weite Strecken. | **Vorschau** |
-| **Eine Senke, ein Charakter:** Jede Senke wird als Ganzes See, Sumpf oder üppiger Bewuchs. | **Vorschau** |
-| **Keine Schnipsel:** Zu kleine Biomflecken gehen im Nachbarn auf. | **Vorschau** |
+| **Groß vor klein:** Wenige große Formen, mehrere Bildschirme breit, geben die Landschaft vor. Kleine verändern sie nur leicht. | **Neue Welten** |
+| **Unten ruhig, oben rau:** Je höher das Gelände, desto stärker das Auf und Ab. | **Neue Welten** |
+| **Viel Tiefland, wenig Gipfel.** | **Neue Welten** |
+| **Klima ändert sich langsam:** Feuchtigkeit und Temperatur wechseln nur über weite Strecken. | **Neue Welten** |
+| **Eine Senke, ein Charakter:** Jede Senke wird als Ganzes See, Sumpf oder üppiger Bewuchs. | **Neue Welten** |
+| **Keine Schnipsel:** Zu kleine Biomflecken gehen im Nachbarn auf. | **Neue Welten** |
 
 ---
 
@@ -62,26 +62,26 @@ Entschluss vom 30.12.2026.
 
 | Regel | Status |
 |---|---|
-| In großen Abständen gibt es **große Gebirgszüge** mit **Hochebenen** auf etwa 400 Höhe und Gipfeln bis etwa 900. Nie direkt am Start. | **Vorschau** |
-| Dazwischen liegen nur kleinere, niedrigere Gebirge ohne Eis und Vulkane. | **Vorschau** |
-| **Eis- und Vulkangebiete gibt es nur in großen Gebirgszügen**, und nur weiter draußen in der Welt. | **Vorschau** |
-| Jeder Gebirgszug ist als Ganzes entweder vereist oder vulkanisch, nie beides. Der Rest ist normales Gebirge mit Hochweiden. | **Vorschau** |
-| Kaltes Tiefland ist Kältesteppe, nicht Eiswüste. | **Vorschau** |
-| **Legendäre Schmieden** entstehen in der neuen Welt nur in großen Gebirgszügen, oberhalb der Hochebenen (ab Höhe 480) und abseits von Wasser und Lava. | **Vorschau** |
+| In großen Abständen gibt es **große Gebirgszüge** mit **Hochebenen** auf etwa 400 Höhe und Gipfeln bis etwa 900. Nie direkt am Start. | **Neue Welten** |
+| Dazwischen liegen nur kleinere, niedrigere Gebirge ohne Eis und Vulkane. | **Neue Welten** |
+| **Eis- und Vulkangebiete gibt es nur in großen Gebirgszügen**, und nur weiter draußen in der Welt. | **Neue Welten** |
+| Jeder Gebirgszug ist als Ganzes entweder vereist oder vulkanisch, nie beides. Der Rest ist normales Gebirge mit Hochweiden. | **Neue Welten** |
+| Kaltes Tiefland ist Kältesteppe, nicht Eiswüste. | **Neue Welten** |
+| **Legendäre Schmieden** entstehen in neuen Welten nur in großen Gebirgszügen, oberhalb der Hochebenen (ab Höhe 480) und abseits von Wasser und Lava. | **Neue Welten** |
 
 ### Lava
 
 | Regel | Status |
 |---|---|
-| Lava läuft aus den Gipfeln der Vulkane **auf denselben Wegen bergab wie Wasser**, je Gipfel mehrere Ströme. | **Vorschau** |
-| Sie **kühlt unterwegs ab**: erst glühend, dann erstarrt. Danach endet der Strom, er kommt also nur eine begrenzte Strecke weit. Im Flachen kühlt sie schneller ab als am Steilhang. | **Vorschau** |
-| Am Wasser erstarrt sie sofort. In einer Mulde bleibt ein kleiner Lavasee. | **Vorschau** |
-| Der Boden daneben ist verbrannt (Vernarbte Hänge). | **Vorschau** |
-| **Glühende Lava ist nicht passierbar**, erstarrte ist normal begehbar. | **Vorschau** |
-| **Nur echte Lava glüht:** Risse im Vulkanboden sind dunkel, damit man sie nicht mit Lava verwechselt. | **Vorschau** |
-| Auch abseits der Wege führen an manchen Stellen Trittsteine oder Steinbrücken über den Strom. Kein Stück Land ist ringsum von Lava eingeschlossen. | **Vorschau** |
-| Weg trifft großen Lavastrom: **behelfsmäßige Steinbrücke**, sichtbar einfacher als die ausgebauten Brücken über Flüsse. Nahe am Krater sind die Ströme breit, weiter unten schmal. | **Vorschau** |
-| Weg trifft kleinen Lavalauf: **Trittsteine**. Wie eine Furt, aber die Charaktere springen sichtbar von Fels zu Fels und treten nie in die Lava. | **Vorschau** |
+| Lava läuft aus den Gipfeln der Vulkane **auf denselben Wegen bergab wie Wasser**, je Gipfel mehrere Ströme. | **Neue Welten** |
+| Sie **kühlt unterwegs ab**: erst glühend, dann erstarrt. Danach endet der Strom, er kommt also nur eine begrenzte Strecke weit. Im Flachen kühlt sie schneller ab als am Steilhang. | **Neue Welten** |
+| Am Wasser erstarrt sie sofort. In einer Mulde bleibt ein kleiner Lavasee. | **Neue Welten** |
+| Der Boden daneben ist verbrannt (Vernarbte Hänge). | **Neue Welten** |
+| **Glühende Lava ist nicht passierbar**, erstarrte ist normal begehbar. | **Neue Welten** |
+| **Nur echte Lava glüht:** Risse im Vulkanboden sind dunkel, damit man sie nicht mit Lava verwechselt. | **Neue Welten** |
+| Auch abseits der Wege führen an manchen Stellen Trittsteine oder Steinbrücken über den Strom. Kein Stück Land ist ringsum von Lava eingeschlossen. | **Neue Welten** |
+| Weg trifft großen Lavastrom: **behelfsmäßige Steinbrücke**, sichtbar einfacher als die ausgebauten Brücken über Flüsse. Nahe am Krater sind die Ströme breit, weiter unten schmal. | **Neue Welten** |
+| Weg trifft kleinen Lavalauf: **Trittsteine**. Wie eine Furt, aber die Charaktere springen sichtbar von Fels zu Fels und treten nie in die Lava. | **Neue Welten** |
 
 ### Hügel und Dünen
 
@@ -103,7 +103,7 @@ Entschluss vom 30.12.2026.
 | Das Licht kommt immer von links oben. Felsen werfen lange Schatten, Mulden sind dunkler. | **Hauptspiel** |
 | Die Kamera zoomt ab Höhe 150 sanft heraus, ab 420 auf 75 %. | **Hauptspiel** |
 | **Nebel** gibt es nur hoch oben: ab Höhe 250, voll ab 400. Kleine Erhebungen lösen nie Nebel aus. | **Hauptspiel** |
-| In der neuen Welt sind die Höhenunterschiede größer: Dort liegt Schnee im Gebirge erst ab 680, und im Nebel verschwindet erst, was etwa 120 bis 370 tiefer liegt. | **Vorschau** |
+| In neuen Welten sind die Höhenunterschiede größer: Dort liegt Schnee im Gebirge erst ab 680, und im Nebel verschwindet erst, was etwa 120 bis 370 tiefer liegt. | **Neue Welten** |
 | Im Nebel liegt nur, was deutlich tiefer ist als die Gruppe. Gegner, Geschosse und Beute bleiben immer klar. | **Hauptspiel** |
 
 ## 2. Wege
@@ -115,8 +115,8 @@ Entschluss vom 30.12.2026.
 | Neue Wege nutzen vorhandene mit; so entstehen Kreuzungen. | **umgesetzt** |
 | Besondere Orte (Schmiede, Bergsee, Arena) liegen an schmaleren Abzweigungen. | **umgesetzt** |
 | Ein Weg kreuzt einen Bach als **Furt**; ein See liegt nie auf einem Weg. | **umgesetzt** |
-| Über Flüsse führen gemauerte Brücken, zu Grabinseln Fähren. Wege in der Nähe teilen sich eine Brücke. | **Vorschau** (Hauptwelt: Fährdörfer gibt es schon) |
-| Im Gebirge winden sich Wege zwischen den Felskuppen hindurch, statt sie zu durchschneiden. | **Vorschau** |
+| Über Flüsse führen gemauerte Brücken, zu Grabinseln Fähren. Wege in der Nähe teilen sich eine Brücke. | **Neue Welten** (Fähren auch in älteren) |
+| Im Gebirge winden sich Wege zwischen den Felskuppen hindurch, statt sie zu durchschneiden. | **Neue Welten** |
 
 ## 3. Wasser folgt der Schwerkraft
 
@@ -133,18 +133,18 @@ Entschluss vom 30.12.2026: Niederschlag fällt auf das Gelände und läuft rechn
 
 | Regel | Status |
 |---|---|
-| Je Gegend gibt es einen festen **Niederschlag**. Er richtet sich nach dem Klima, nicht nach dem fertigen Biom, weil das Biom selbst vom Wasser abhängt. | **Vorschau** |
-| Für jedes Gewässer steht fest, **wohin es fließt**. | **Vorschau** |
-| Die **Wassermenge** entscheidet: wenig = Sumpf oder üppiger Bewuchs, mehr = Wasserlauf, mehrere Wasserläufe zusammen = Fluss. | **Vorschau** |
-| Ein See steht nie höher als das Gelände, aus dem sein Wasser kommt. Tiefe Bergsenken laufen nicht bis zum Rand voll, dort liegt ein kleiner See im Talgrund. | **Vorschau** |
-| Wasser gräbt Täler. Ein Lauf steigt flussabwärts nie an. | **Vorschau** |
-| In der **Wüste** fällt fast kein Niederschlag. Dort entspringen keine Flüsse, sie fließen nur aus feuchteren Gegenden hindurch. An ihren Ufern liegt ein schmaler **Grünstreifen**, der über Halbwüste nach und nach in Wüste übergeht. | **Vorschau** |
-| **Oasen** können in tiefen Wüstensenken entstehen: ein kleiner Teich mit Grün darum. Sie sind selten und kein Muss. | **Vorschau** |
-| **Über der Bewuchsgrenze** (250) gibt es nur Wasserläufe, keinen Sumpf und keinen üppigen Bewuchs. | **Vorschau** |
-| **Wasserläufe** sind seicht und überall begehbar, **Flüsse** sperren. | **Vorschau** |
-| Flüsse haben in Abständen (im Mittel alle 30 bis 60 Kacheln) **seichte Stellen**, an denen man hinüberkommt. Kein Stück Land ist ringsum von Flüssen eingeschlossen. | **Vorschau** |
-| Wo ein Wasserlauf über eine Felskante fällt, ist er ein kleiner Wasserfall. | **Vorschau** |
-| Weg trifft Wasserlauf: **Furt**. Weg trifft Fluss: **Brücke**, nur im Ausnahmefall eine seichte Stelle. | **Vorschau** |
+| Je Gegend gibt es einen festen **Niederschlag**. Er richtet sich nach dem Klima, nicht nach dem fertigen Biom, weil das Biom selbst vom Wasser abhängt. | **Neue Welten** |
+| Für jedes Gewässer steht fest, **wohin es fließt**. | **Neue Welten** |
+| Die **Wassermenge** entscheidet: wenig = Sumpf oder üppiger Bewuchs, mehr = Wasserlauf, mehrere Wasserläufe zusammen = Fluss. | **Neue Welten** |
+| Ein See steht nie höher als das Gelände, aus dem sein Wasser kommt. Tiefe Bergsenken laufen nicht bis zum Rand voll, dort liegt ein kleiner See im Talgrund. | **Neue Welten** |
+| Wasser gräbt Täler. Ein Lauf steigt flussabwärts nie an. | **Neue Welten** |
+| In der **Wüste** fällt fast kein Niederschlag. Dort entspringen keine Flüsse, sie fließen nur aus feuchteren Gegenden hindurch. An ihren Ufern liegt ein schmaler **Grünstreifen**, der über Halbwüste nach und nach in Wüste übergeht. | **Neue Welten** |
+| **Oasen** können in tiefen Wüstensenken entstehen: ein kleiner Teich mit Grün darum. Sie sind selten und kein Muss. | **Neue Welten** |
+| **Über der Bewuchsgrenze** (250) gibt es nur Wasserläufe, keinen Sumpf und keinen üppigen Bewuchs. | **Neue Welten** |
+| **Wasserläufe** sind seicht und überall begehbar, **Flüsse** sperren. | **Neue Welten** |
+| Flüsse haben in Abständen (im Mittel alle 30 bis 60 Kacheln) **seichte Stellen**, an denen man hinüberkommt. Kein Stück Land ist ringsum von Flüssen eingeschlossen. | **Neue Welten** |
+| Wo ein Wasserlauf über eine Felskante fällt, ist er ein kleiner Wasserfall. | **Neue Welten** |
+| Weg trifft Wasserlauf: **Furt**. Weg trifft Fluss: **Brücke**, nur im Ausnahmefall eine seichte Stelle. | **Neue Welten** |
 
 ## 4. Höhenstufen
 
@@ -173,10 +173,10 @@ Höhenbild, danach bekommt jede Stelle das Biom, das zu Höhe, Lage und Nachbarn
 
 | Regel | Status |
 |---|---|
-| Höhen gelten wie **über Normalnull**: 0 ist der Meeresspiegel. | **Vorschau** |
-| Gelände hat keine feste Höhe, sondern verläuft in einem **Höhenbereich**: Ufer und Sumpf 0–20, Wüste 0–120, Wiese und Wald 0–150, Gebirge 150–800, einzelne Gipfel bis etwa 900. | **Vorschau** |
-| **Ufer und Küstensumpf** liegen knapp über 0 und sind fast eben. Eine Erhebung im Sumpf wird zu Wiese. | **Vorschau** |
-| In **Senken** sammelt sich Wasser. Dort entsteht Sumpf oder üppiger Bewuchs (Wald, Wiese mit vielen Sträuchern). | **Vorschau** |
+| Höhen gelten wie **über Normalnull**: 0 ist der Meeresspiegel. | **Neue Welten** |
+| Gelände hat keine feste Höhe, sondern verläuft in einem **Höhenbereich**: Ufer und Sumpf 0–20, Wüste 0–120, Wiese und Wald 0–150, Gebirge 150–800, einzelne Gipfel bis etwa 900. | **Neue Welten** |
+| **Ufer und Küstensumpf** liegen knapp über 0 und sind fast eben. Eine Erhebung im Sumpf wird zu Wiese. | **Neue Welten** |
+| In **Senken** sammelt sich Wasser. Dort entsteht Sumpf oder üppiger Bewuchs (Wald, Wiese mit vielen Sträuchern). | **Neue Welten** |
 
 ---
 
@@ -199,8 +199,8 @@ Höhenbild, danach bekommt jede Stelle das Biom, das zu Höhe, Lage und Nachbarn
 - **Schwemmkegel**, wo ein Tal oder Pass in die Ebene mündet: Kies, flache Bäche.
 
 ### 8. Orte
-- **Dörfer:** Zwischen zwei Dörfern liegen mindestens **80 Kacheln** (von Dorfmitte zu Dorfmitte), auch bei Fährdörfern (Entschluss vom 30.12.2026, **Vorschau**). Sie stehen auf flachem Boden, gern am Seeufer, aber nicht im Sumpf (**Vorschau**). Bevorzugt liegen sie an Kreuzungen, Furten oder Pass-Ausgängen.
-- **Sonderorte** haben Lageregeln: Schmieden liegen an hohen Felsmassiven (in der neuen Welt nur in großen Gebirgszügen), Gräber auf Inseln in großen Gewässern. In der neuen Welt liegt die Grabinsel vor dem Steg eines gewöhnlichen Seedorfs, das dadurch zum Fährdorf wird (**Vorschau**).
+- **Dörfer:** Zwischen zwei Dörfern liegen mindestens **80 Kacheln** (von Dorfmitte zu Dorfmitte), auch bei Fährdörfern (Entschluss vom 30.12.2026, **Neue Welten**). Sie stehen auf flachem Boden, gern am Seeufer, aber nicht im Sumpf (**Neue Welten**). Bevorzugt liegen sie an Kreuzungen, Furten oder Pass-Ausgängen.
+- **Sonderorte** haben Lageregeln: Schmieden liegen an hohen Felsmassiven (in neuen Welten nur in großen Gebirgszügen), Gräber auf Inseln in großen Gewässern. In neuen Welten liegt die Grabinsel vor dem Steg eines gewöhnlichen Seedorfs, das dadurch zum Fährdorf wird (**Neue Welten**).
 
 ---
 

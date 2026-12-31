@@ -21,7 +21,6 @@ namespace SurvivorGame.Core
             public string Label;      // eingegebener Text oder die Zahl
             public long   LastPlayed; // Unix-Zeit (Sekunden), 0 = unbekannt
             public bool   HasMap;     // es gibt schon eine aufgedeckte Karte
-            public bool   Preview;    // Welt mit der neuen, noch unfertigen Weltgenerierung
         }
 
         private static string Section(int seed) => $"w{(uint)seed}";
@@ -41,7 +40,6 @@ namespace SurvivorGame.Core
                         Seed       = seed,
                         Label      = (string)cfg.GetValue(section, "label", seed.ToString()),
                         LastPlayed = (long)cfg.GetValue(section, "last", 0L),
-                        Preview    = (int)cfg.GetValue(section, "gen", 0) > CurrentGeneration,
                     };
                 }
 
@@ -65,17 +63,11 @@ namespace SurvivorGame.Core
 
         /// <summary>
         /// Regeln der Weltentstehung. 1 = bis Dezember 2026, 2 = Klimazonen (kein Eis neben Wüste),
-        /// 3 = Legendäre Schmieden nur noch oben in hohen Felsmassiven.
+        /// 3 = Legendäre Schmieden nur noch oben in hohen Felsmassiven, 4 = endlose Welt aus Flussgebieten (Generation.BasinMap).
         /// Jede Welt behält die Regeln, mit denen sie begonnen wurde – sonst passten aufgedeckte Karte,
         /// Dörfer und Schmieden nicht mehr zum Boden.
         /// </summary>
-        public const int CurrentGeneration = 3;
-
-        /// <summary>
-        /// 4 = endlose Welt aus Flussgebieten (Generation.BasinMap). Noch im Einbau und deshalb nur auf Wunsch (Häkchen in der
-        /// Weltwahl): Orte und Wege solcher Welten können sich bis zur Fertigstellung noch verschieben.
-        /// </summary>
-        public const int PreviewGeneration = 4;
+        public const int CurrentGeneration = 4;
 
         /// <summary>Entstehungsregeln einer Welt. Schon bekannte Welten ohne Eintrag stammen aus der Zeit davor.</summary>
         public static int Generation(int seed)
@@ -94,15 +86,13 @@ namespace SurvivorGame.Core
         }
 
         /// <summary>Welt eintragen bzw. als zuletzt gespielt markieren (Anzeigename optional).</summary>
-        /// <param name="preview">Neue Welt mit der Vorschau-Generierung beginnen; bekannte Welten behalten ihre Regeln.</param>
-        public static void Touch(int seed, string label = null, bool preview = false)
+        public static void Touch(int seed, string label = null)
         {
             if (seed == 0) return;
             var cfg = new ConfigFile();
             cfg.Load(FilePath); // andere Welten erhalten
             string s = Section(seed);
-            bool fresh = !cfg.HasSection(s) && !FileAccess.FileExists($"user://world_{(uint)seed}.dat");
-            cfg.SetValue(s, "gen", fresh && preview ? PreviewGeneration : Generation(cfg, seed)); // vor dem ersten Eintrag bestimmen
+            cfg.SetValue(s, "gen", Generation(cfg, seed)); // vor dem ersten Eintrag bestimmen
             cfg.SetValue(s, "seed", seed);
             if (!string.IsNullOrWhiteSpace(label)) cfg.SetValue(s, "label", label.Trim());
             else if (!cfg.HasSectionKey(s, "label")) cfg.SetValue(s, "label", seed.ToString());
