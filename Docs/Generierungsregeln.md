@@ -4,7 +4,7 @@ Regeln, nach denen Welten pro Seed erzeugt werden. Vorbild ist die Natur: Wer di
 das Gelände „lesen“ können (Wasser fließt bergab, oben wird es kahl, hinter dem Gebirge trocken).
 Zufall entscheidet nur innerhalb dieser Regeln.
 
-Status: **umgesetzt** (in der Gebirgsprobe `Scripts/World/Mountains/MountainProbe.cs`) · **Hauptspiel** (dort umgesetzt,
+Status: **umgesetzt** (nur in der früheren Gebirgsprobe erprobt, sie ist seit dem 31.12.2026 gelöscht) · **Hauptspiel** (dort umgesetzt,
 Technik in [Gelaende.md](Gelaende.md)) · **Neue Welten** (gilt für jede Welt,
 die seit dem 31.12.2026 neu erzeugt wird, ältere behalten ihr Gelände; Übersicht als Karte: `Scenes/Probe/MapProbe.tscn`) · *geplant*
 
@@ -191,7 +191,7 @@ Höhenbild, danach bekommt jede Stelle das Biom, das zu Höhe, Lage und Nachbarn
 ### 6. Übergänge zwischen Biomen
 - **Nachbarschaft:** Zwei Biome dürfen nur angrenzen, wenn sie klimatisch nah beieinander liegen. Sonst muss das passende Übergangsbiom dazwischen (`SemiDesert`, `Highland`, `WetMeadow`, `ColdSteppe` …). Die Übergänge werden damit zur Pflicht.
 - **Verbote:** Wüste direkt an Eis; Sumpf direkt an Wüste; Vulkan direkt an Sumpf ohne Ascheebene.
-- **Inseln** richten sich nach ihrer Umgebung: Im Eisgebiet und direkt daneben gibt es keine grünen Inseln mit Palmen, auch nicht in gefrorenem Wasser. *(noch offen, siehe [TODO.md](TODO.md))*
+- **Inseln** richten sich nach ihrer Umgebung: Im Eisgebiet und direkt daneben gibt es keine grünen Inseln mit Palmen, auch nicht in gefrorenem Wasser (**Neue Welten**; dort sind natürliche Inseln überhaupt selten).
 - **Breite:** In flachem Gelände sind Übergänge breit, am steilen Hang schmal.
 - **Vulkan:** Asche liegt in Windrichtung (Ascheebene), Lavafelder liegen in Gefällerichtung (Vernarbte Hänge).
 
@@ -202,17 +202,11 @@ Höhenbild, danach bekommt jede Stelle das Biom, das zu Höhe, Lage und Nachbarn
 ### 8. Orte
 - **Dörfer:** Zwischen zwei Dörfern liegen mindestens **80 Kacheln** (von Dorfmitte zu Dorfmitte), auch bei Fährdörfern (Entschluss vom 30.12.2026, **Neue Welten**). Sie stehen auf flachem Boden, gern am Seeufer, aber nicht im Sumpf (**Neue Welten**). Bevorzugt liegen sie an Kreuzungen, Furten oder Pass-Ausgängen.
 - **Sonderorte** haben Lageregeln: Schmieden liegen an hohen Felsmassiven (in neuen Welten nur in großen Gebirgszügen), Gräber auf Inseln in großen Gewässern. In neuen Welten liegt die Grabinsel vor dem Steg eines gewöhnlichen Seedorfs, das dadurch zum Fährdorf wird (**Neue Welten**).
+- **Horte** der Legendären Gegner liegen im Biom ihres Gegners. Die **Gezeitenmutter** haust an den Ufern von Seen und Meer, nicht an Flüssen und nicht am Eis (Entschluss vom 31.12.2026, **Neue Welten**). Kein Hort liegt näher als 500 px an einem Dorf oder auf einem abgeschnittenen Flecken Land unter 3000 Kacheln (**Neue Welten**).
 
 ---
 
 ## Prüfen
-
-```
-Godot_console.exe --headless --path . Scenes/Probe/MountainProbe.tscn -- --check=100,200,300
-```
-
-Plant die Seeds ohne Bilder, läuft jeden Weg ab und meldet Länge, höchsten Punkt, Steigung und Reisezeit je Weg.
-Einzelheiten: [Gebirge_Technik.md](Gebirge_Technik.md).
 
 ```
 Godot_console.exe --headless --path . Scenes/Probe/MapProbe.tscn -- --check=7,21,99

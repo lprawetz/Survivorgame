@@ -1,7 +1,7 @@
 # Gelände im Hauptspiel: Berge, Dichte, Wege
 
-Seit Dezember 2026 fest in der Spielwelt (Option „Neue Weltgrafik“). Entstanden aus der Geländeprobe
-([Gebirge_Technik.md](Gebirge_Technik.md)); allgemeine Lageregeln stehen in [Generierungsregeln.md](Generierungsregeln.md).
+Seit Dezember 2026 fest in der Spielwelt. Entstanden aus einer inzwischen gelöschten
+Geländeprobe ([Gebirge_Technik.md](Gebirge_Technik.md)); allgemeine Lageregeln stehen in [Generierungsregeln.md](Generierungsregeln.md).
 
 ## Was entsteht
 

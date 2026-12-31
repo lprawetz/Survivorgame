@@ -14,14 +14,12 @@ Claude sortiert die Punkte bei der nächsten Arbeit in die Abschnitte unten ein 
 - [ ] **Upgrade „Fläche“ soll auch Projektile größer machen**
 - [ ] **Fliegende Gegner: Protokoll wieder entfernen**, wenn beim Spielen keine mehr auftauchen
       (`Scripts/Combat/EnemyMotionLog.cs`, Aufruf in `GameWorld._Ready`, `EnemyBase.DescribePush`; schreibt nach
-      `user://enemy_motion.log`). Behobene Ursache: genau aufeinander stehende Gegner (`EnemyBase.SeparateFromTwin`)
-- [ ] **Kurze Ruckler von etwa 0,1 s**, wenn ein Dorf oder Heldengrab in der Ferne entsteht. Der große (0,4 s, Friedhofsboden) ist behoben.
+      `user://enemy_motion.log`). Behobene Ursache: genau aufeinander stehende Gegner (`EnemyBase.SeparateFromTwin`).
+      Am 31.12.2026 wieder 16 Einträge, 15 davon außerhalb des Bildes. Verdacht: Wellen entstehen im Wasser und werden ans
+      Ufer geschoben
+- [ ] **Kurze Ruckler von etwa 0,1 s**, wenn ein Dorf, ein Heldengrab oder eine Fähre in der Ferne entsteht. Der große (0,4 s,
+      Friedhofsboden) ist behoben.
       Messen: `--terrain-check --seed=21 --ride=30` (`Docs/Gelaende.md`), nennt, was im jeweiligen Bild entstanden ist
-- [ ] **Palmeninsel im Eis**: Im Eisbiom nahe am Wasser gab es einen kleinen grünen Fleck mit Palme. Grüne Inseln darf es
-      im Eisgebiet und in dessen direkter Umgebung nicht geben. Wahrscheinliche Ursache: `MapGenerator.NaturalBiome` macht auch aus
-      gefrorenem Wasser das Biom `Island` (Palmen, Büsche), und Inseln sind von den Übergangsregeln ausgenommen
-      (`IsExemptFromMinSize`). Grabinseln (`TryForcedBiome`) mitprüfen. Die Regel steht schon in
-      `Docs/Generierungsregeln.md` (Abschnitt 6), dort danach den Status anpassen
 - [ ] **Verwerten beim Schmied: Liste rutscht weg**: Bei vielen Gegenständen wandert die Scrollleiste mit jedem Verwerten
       weiter nach unten, bis der nächste Gegenstand oben aus dem Bild ist. Der markierte Eintrag muss sichtbar bleiben
       (Code: `Scripts/UI/VillageUI.cs`, `Refresh`/`RestoreScroll`)
@@ -55,9 +53,6 @@ erzeugten Welten.
 
 Code: `Scripts/World/Village/VillageManager.cs` · Karte: `Scripts/UI/WorldMapScreen.cs`, `Scripts/UI/Menus/SpawnSelect.cs`
 
-Der Mindestabstand von 80 Kacheln zwischen Dörfern gilt in Welten der neuen Generierung; in älteren Welten können
-sie näher beieinander liegen.
-
 - [ ] **Wegpunkt in jedem Dorf**: antik wirkende Steinplatte mit Verzierungen und Runen. Die Runen leuchten erst, wenn alle
       Spieler:innen auf der Platte stehen
 - [ ] **Teleport**: Leuchten die Runen, öffnet die Aktionstaste die Karte wie bei der Auswahl des Spawnpunkts. Zur Wahl stehen
@@ -69,6 +64,9 @@ sie näher beieinander liegen.
 
 ## Großprojekt: Mehr zu tun in der Welt
 
+- [ ] **Später: Drachenfriedhof** – in neuen Welten gibt es ihn nicht mehr (früher ein Inselbiom, `BiomeType.DragonGraveyard`).
+      **Offen**: welche Rolle er im Spiel bekommt und wo er liegt. Danach anpassen: Der Knochenfürst haust so lange nur im Wald,
+      und das Bruchstück „Mondsichel“ (`letzteernte_1`) nennt den Drachenfriedhof als Fundort (`LegendaryCatalog.cs`)
 - [ ] **Mehr Aktivitäten in der Welt** – es ist noch zu wenig zu tun. **Erst gemeinsam diskutieren**
 - [ ] **Obelisken** (wie im Hauptmenübild) stehen in der Welt und verlängern aktiviert die Rundenzeit; eine Runde endet
       fest mit dem Tod des Bosses. **Offen**: wie viel Zeit je Obelisk, was das Aktivieren kostet (Prüfung wie bei den
@@ -80,7 +78,7 @@ sie näher beieinander liegen.
 ## Grafik und Animationen
 
 - [ ] **Morvaines Seelenleiste** etwas dicker, mit aktueller und maximaler Anzahl als Zahl
-- [ ] **Wege auf Karte und Minimap** anzeigen (`Scripts/UI/Minimap.cs`, `WorldMapScreen.cs`, Wege aus `RoadMap`)
+- [ ] **Wege auf Karte und Minimap** anzeigen, mit Brücken und Furten (`Scripts/UI/Minimap.cs`, `WorldMapScreen.cs`, Wege aus `RoadMap`)
 - [ ] **Bestandsaufnahme Fähigkeiten-Animationen**: Welche Fähigkeiten haben noch keine Animation, welche nur eine frühe
       mit wenig Details? Liste erstellen, dann nach Wichtigkeit nacharbeiten (Code: `Scripts/Abilities/`)
 - [ ] **Charaktersprites mit Seiten- und Rückenansicht und sichtbaren Bewegungen** (Laufen, Angreifen) – **erst Weg
@@ -91,9 +89,10 @@ sie näher beieinander liegen.
 
 Code: `Scripts/World/Tombs/` · Hinweis: `Scripts/UI/TombGlowHint.cs`
 
-Stand heute: Feste Grabplätze – die Welt ist in Zellen von 220 Kacheln geteilt, jede hat höchstens ein Grab (natürlicher
-Platz, sonst mit 80 % eine Grabinsel mitten in einem See). Gräber liegen nur in offenem Wasser auf einer Insel in
-Friedhofsgröße; zu jedem gehört ein Fährdorf am Ufer mit Fähre (`FerryRoute`, `Ferry`), sonst gibt es dort kein Grab.
+Stand heute: Feste Grabplätze – die Welt ist in Zellen von 220 Kacheln geteilt, jede hat höchstens ein Grab. Es liegt auf
+einer Insel in Friedhofsgröße vor dem Steg eines gewöhnlichen Seedorfs, das dadurch zum Fährdorf wird
+(`TombManager.ComputeAtVillage`, `FerryRoute`, `Ferry`). Ohne passendes Seedorf gibt es in der Zelle kein Grab. (Ältere
+Welten: Grabinsel mitten im See, dazu ein eigenes Fährdorf.)
 Gräber gibt es ab Rundenbeginn, mehrere pro Runde, jedes mit eigenem Helden bzw. Bruchstück. Das Randleuchten zeigt das
 nächste Grab mit totem Helden im Umkreis von 170 Kacheln.
 
@@ -112,9 +111,9 @@ Krypta öffnen.
 Code: `Scripts/World/WaterMap.cs` · Stege: `WaterMap.AddPassage` · Inseln: `Scripts/World/Tombs/IslandManager.cs` ·
 Rettung: `Scripts/World/WaterGuard.cs` · Fährmann: `Tools/WorldArt/CampGen.cs` (Ferryman)
 
-Offenes Wasser sperrt überall (Spieler und laufende Gegner, nur mit neuer Weltgrafik), nur Stege und Fähren führen
-hinein. Eis bleibt begehbar, fliegende Gegner (`EnemyBase.Flying`, z. B. die Gewitterschwinge) dürfen drüber. Natürliche
-Inseln (auch Drachenfriedhöfe) bekommen bei schmaler Wasserstraße einen langen Steg, sonst eine Fähre mit bloßem Ufersteg.
+Offenes Wasser sperrt überall (Spieler und laufende Gegner), nur Stege, Brücken und Fähren führen
+hinüber. Bäche und Furten sind begehbar, Eis auch; fliegende Gegner (`EnemyBase.Flying`, z. B. die Gewitterschwinge) dürfen drüber. Natürliche
+Inseln (in neuen Welten selten) bekommen bei schmaler Wasserstraße einen langen Steg, sonst eine Fähre mit bloßem Ufersteg.
 Inseln, zu denen keins passt, bleiben unerreichbar – dort entstehen keine Verstecke, Türme oder Horte. Wer trotzdem im
 Wasser steht (Laden, Teleport, Stoß), kommt ans nächste freie Ufer.
 
@@ -143,12 +142,9 @@ Code: `Scripts/Legendary/` · Entwurf: `Docs/Legendaere_Waffen.md`
 
 ## Milestone: Welt im Stilprobe-Stil
 
-Neue Weltgrafik (Option „Neue Weltgrafik (Probe)“): Boden-Shader aus der Biomkarte, Sprites aus `Tools/WorldArt`.
+Boden-Shader aus der Biomkarte, Sprites aus `Tools/WorldArt` (Code: `Scripts/World/WorldArt/`).
 
-- [ ] **Geländeprobe entfernen?** `Scenes/Probe/MountainProbe.tscn` samt `Scripts/World/Mountains/` und `Shaders/Mountain*`:
-      Das Gelände ist im Hauptspiel (`Docs/Gelaende.md`). **Offen**: Probe behalten oder löschen
 - [ ] **Nebel auf Gebäuden**: Dörfer, Türme und andere Orte bleiben im Nebel klar (nur Boden und Bewuchs verblassen)
-- [ ] Danach: alte Kachelgrafik entfernen, neue Welt als Standard
 
 ## Gegner-Synergien
 
