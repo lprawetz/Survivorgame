@@ -34,6 +34,7 @@ namespace SurvivorGame.Generation
         public LavaKind[]  Lava;
         public byte[]      Down;                  // Nachbar 0 … 7, 255 = Ziel
         public byte[]      Wide;                  // Wassermenge der Läufe: 32 · log2(Menge / StreamFlow); Lava: 1 = großer Strom
+        public float[]     CoreGain, HillGain;    // Anteil von Massiv und Kuppe (BasinWorld.CoreShape, HillShape)
         public bool[]      Open;                  // Fluss: seichte Stelle, glühende Lava: Trittsteine oder Steinbrücke (BasinMap.Crossings) – hier kommt man hinüber
         public byte[]      Links;                 // Lava: Bit k = Strom führt weiter zu Nachbar k
 
@@ -82,6 +83,7 @@ namespace SurvivorGame.Generation
             Mine = new bool[W * H]; Height = new float[W * H];
             Biome = new byte[W * H]; Water = new WaterKind[W * H]; Down = new byte[W * H]; Lava = new LavaKind[W * H];
             Wide = new byte[W * H]; Links = new byte[W * H]; Open = new bool[W * H];
+            CoreGain = new float[W * H]; HillGain = new float[W * H];
             int count = 0;
             Parallel.For(1, H - 1, new ParallelOptions { MaxDegreeOfParallelism = threads }, y =>
             {
@@ -93,6 +95,7 @@ namespace SurvivorGame.Generation
                     s[i] = world.At(Origin.X + x, Origin.Y + y, Id, near, edge);
                     Mine[i] = true; row++;
                     Height[i] = s[i].Height;
+                    CoreGain[i] = s[i].CoreGain; HillGain[i] = s[i].HillGain;
                     if (s[i].Sea) Water[i] = WaterKind.Sea;
                 }
                 Interlocked.Add(ref count, row);

@@ -92,6 +92,7 @@ namespace SurvivorGame.Abilities
                 Move(dt);
                 if (_done) return;
             }
+            if (!Returning && Terrain.Elevation.Blocks(GlobalPosition)) { Finish(); return; }   // Felswände halten Geschosse auf
 
             CheckHits();
             UpdateBending(dt);

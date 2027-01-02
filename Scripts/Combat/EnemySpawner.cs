@@ -308,7 +308,7 @@ namespace SurvivorGame.Combat
             _waveCount++;
 
             var     camera = GetViewport().GetCamera2D();
-            Vector2 center = camera?.GetScreenCenterPosition() ?? anchor.GlobalPosition;
+            Vector2 center = PlaneCenter(anchor.GlobalPosition);
             float   radius = GetViewport().GetVisibleRect().Size.Length() * 0.5f / Mathf.Max(0.1f, camera?.Zoom.X ?? 1f) + SpawnMargin;
 
             int fronts = RunTime >= 900f ? 2 : 1;
@@ -341,7 +341,7 @@ namespace SurvivorGame.Combat
             if (count < 8) return;
 
             var     camera = GetViewport().GetCamera2D();
-            Vector2 center = camera?.GetScreenCenterPosition() ?? anchor.GlobalPosition;
+            Vector2 center = PlaneCenter(anchor.GlobalPosition);
             float   radius = GetViewport().GetVisibleRect().Size.Length() * 0.5f / Mathf.Max(0.1f, camera?.Zoom.X ?? 1f) + SpawnMargin * 0.5f;
 
             // Alle aus einem Biom-Pool, damit der Ring einheitlich aussieht
@@ -457,6 +457,12 @@ namespace SurvivorGame.Combat
         {
             if (scene == null) return null;
             pos = NavField.Instance?.ReachableNear(pos) ?? pos; // nicht in Felsen oder auf abgeschnittenen Höhen
+            if (Terrain.Elevation.Active)
+            {
+                // Schrägsicht: erreichbar, kurzer Weg, nicht im Bild (auch nicht sichtbar hinter einem Kamm)
+                if (FindSpawn(pos, PlaneCenter(pos)) is not Vector2 ok) return null;
+                pos = ok;
+            }
             if (InWater(pos)) return null;                      // Wasser ist nicht begehbar
 
             var enemy = scene.Instantiate<EnemyBase>();
@@ -649,12 +655,60 @@ namespace SurvivorGame.Combat
             var     camera   = GetViewport().GetCamera2D();
             float   zoom     = camera?.Zoom.X ?? 1f;
             float   radius   = viewport.Length() * 0.5f / Mathf.Max(0.1f, zoom) + SpawnMargin;
-            Vector2 center   = camera?.GetScreenCenterPosition() ?? around;
+            Vector2 center   = PlaneCenter(around);
 
             float angle = _rng.RandfRange(0f, Mathf.Tau);
             float dist  = radius * _rng.RandfRange(1f, maxFactor);
             // Um die Kameramitte spawnen, damit es für alle Spieler außerhalb des Bildes ist
             return center + Vector2.FromAngle(angle) * dist;
+        }
+
+        // ─── Schrägsicht ──────────────────────────────────────────────────
+
+        [Export] public float MaxSpawnPath { get; set; } = 2000f;   // so lang darf der Weg zum Spieler höchstens sein
+
+        /// <summary>
+        /// Bildmitte auf der Spielebene: Die Kamera zeigt die angehobenen Figuren, gespawnt wird aber auf der flachen Ebene
+        /// (Terrain.Elevation). Ohne Schrägsicht die Bildmitte selbst.
+        /// </summary>
+        private Vector2 PlaneCenter(Vector2 fallback)
+        {
+            var camera = GetViewport().GetCamera2D();
+            Vector2 center = camera?.GetScreenCenterPosition() ?? fallback;
+            if (!Terrain.Elevation.Active) return center;
+            Vector2 sum = Vector2.Zero; int n = 0;
+            foreach (Node node in GetTree().GetNodesInGroup("player"))
+                if (node is Player p && !p.IsDead) { sum += new Vector2(0f, Terrain.Elevation.LiftAt(p.GlobalPosition)); n++; }
+            return n == 0 ? center : center + sum / n;
+        }
+
+        /// <summary>
+        /// Darf hier ein Gegner entstehen? Nur auf freiem Boden, der über das Gelände höchstens MaxSpawnPath px vom Spieler
+        /// entfernt ist (Combat.TerrainNav), und nur außerhalb des Bildes – gemessen an der angehobenen Figur.
+        /// </summary>
+        private bool SpawnOk(Vector2 pos)
+        {
+            if (!Terrain.Elevation.Active) return true;
+            var foot = pos + new Vector2(0f, Terrain.Elevation.FootLift);
+            if (GameWorld.Instance.Terrain.IsWall(foot)) return false;
+            if ((TerrainNav.Instance?.PathLength(foot) ?? 0f) > MaxSpawnPath) return false;
+            var drawn = pos - new Vector2(0f, Terrain.Elevation.LiftAt(pos));
+            var view = GetViewport().GetCanvasTransform().AffineInverse() * GetViewport().GetVisibleRect();
+            return !view.Grow(80f).HasPoint(drawn);
+        }
+
+        /// <summary>Spawnpunkt prüfen, sonst vom Mittelpunkt aus weiter nach außen und seitlich suchen. null = keiner.</summary>
+        private Vector2? FindSpawn(Vector2 pos, Vector2 center)
+        {
+            if (SpawnOk(pos)) return pos;
+            Vector2 d = pos - center;
+            for (int k = 1; k <= 8; k++)
+            {
+                var c = center + d.Rotated((k % 2 == 0 ? 1f : -1f) * 0.12f * k) * (1f + 0.08f * k);
+                c = NavField.Instance?.ReachableNear(c) ?? c;
+                if (SpawnOk(c) && !InWater(c)) return c;
+            }
+            return null;
         }
     }
 }

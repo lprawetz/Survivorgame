@@ -9,9 +9,9 @@ namespace SurvivorGame.Tombs
     ///
     ///   • Schmale Wasserstraße (bis <see cref="BridgeMaxGap"/>): ein langer Steg vom Ufer bis auf die Insel.
     ///   • Breiterer See: eine Fähre wie bei den Grabinseln, nur ohne Fährdorf – am Ufer liegt ein bloßer Steg.
-    ///   • Insel in Eis (FrozenWater ist begehbar) oder mit einem Grab samt eigener Fähre: nichts zu tun.
+    ///   • Insel in Eis (FrozenWater ist begehbar): nichts zu tun. Grabinseln haben ihre eigene Fähre (TombManager).
     ///
-    /// Inseln werden über eine billige Rauschabfrage gefunden (MapGenerator.IsNaturalIsland) und auf einem
+    /// Inseln werden über eine billige Abfrage gefunden (MapGenerator.IsNaturalIsland) und auf einem
     /// groben Raster (<see cref="Grid"/> Kacheln) ausgefüllt; Schlüssel einer Insel ist ihr erster Rasterpunkt.
     /// Gesucht wird in den vier Himmelsrichtungen (je drei Bahnen), gewählt der kürzeste Steg, sonst die
     /// kürzeste Überfahrt. Alles folgt aus der Karte – in jeder Runde dieselben Stege.
@@ -41,7 +41,6 @@ namespace SurvivorGame.Tombs
             public int        BridgeSegments;
             public Rect2      BridgeRect;
             public bool       Other;                 // anders erreichbar (Eis, Grab mit eigener Fähre)
-            public bool       TombCandidate;         // enthält ein natürliches Grab der Helden
             public bool       Planned;
             public Node       Node;
 
@@ -175,13 +174,7 @@ namespace SurvivorGame.Tombs
             float radius = 0f;
             foreach (var n in nodes) radius = Mathf.Max(radius, map.TileToWorld(n * Grid).DistanceTo(center));
             radius += Grid * map.TileSizePx;
-            return new Link { Key = key, Center = center, Radius = radius, TombCandidate = HasTomb(map, nodes) };
-        }
-
-        private static bool HasTomb(MapGenerator map, List<Vector2I> nodes)
-        {
-            foreach (var n in nodes) if (map.IsNaturalHeroTomb(n.X * Grid, n.Y * Grid)) return true;
-            return false;
+            return new Link { Key = key, Center = center, Radius = radius };
         }
 
         /// <summary>Verbindung einer Insel (beim ersten Mal geplant).</summary>
@@ -190,8 +183,6 @@ namespace SurvivorGame.Tombs
             var link = _links[key];
             if (link.Planned) return link;
             link.Planned = true;
-            // Ein natürliches Grab bringt seine eigene Fähre mit – sonst braucht die Insel eine Verbindung
-            if (link.TombCandidate && GameWorld.Instance?.HeroTombs?.IsTombSite(link.Center, link.Radius + 1500f) == true) { link.Other = true; return link; }
             Plan(map, link);
             return link;
         }
@@ -209,8 +200,6 @@ namespace SurvivorGame.Tombs
                     var node = c + new Vector2I(dx, dy);
                     if (!IsIsland(map, node)) continue;
                     var link = _links[KeyOf(map, node)];
-                    // Grabinseln nicht hier klären: Die Grabsuche fragt selbst nach Orten und Horten (Kreis)
-                    if (link.TombCandidate && !link.Planned) return false;
                     return !LinkOf(map, link.Key).Reachable;
                 }
             return false;

@@ -18,7 +18,7 @@ namespace SurvivorGame.Combat
             if (figure == null || sprite == null) return;
             if (figure.GetNodeOrNull("GroundShade") != null) return; // schon eingerichtet
             _outline ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://Shaders/SpriteOutline.gdshader") };
-            if (sprite.Material == null) sprite.Material = _outline;
+            if (sprite.Material == null || Terrain.Elevation.IsDefault(sprite.Material)) sprite.Material = _outline;
 
             Rect2 rect = sprite.GetRect();
             Vector2 scale = sprite.Scale.Abs();

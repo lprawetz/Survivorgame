@@ -100,52 +100,6 @@ public static partial class SceneGen
                 return VFinish(b, 1, 2);
             }
 
-            // ── Legendäre Schmiede: Esse mit Kamin, Pfeiler mit Glutschale, großer Amboss ──
-            case "forge_hearth":
-            {
-                b = new VBuf(130, 150, 65, 124);
-                PBox(b, -48, 48, -20, 0, 0, 44, PStone, 0.5, seed, 7);
-                // Mündung der Esse: dunkle Öffnung mit Glutbett (das Spiel lässt sie flackern)
-                VFrontRect(b, -32, 32, 0.5, 6, 28, delegate(double u, double v)
-                {
-                    double arch = 22 + 6 * Math.Sqrt(Math.Max(0, 1 - (u / 32) * (u / 32)));
-                    if (v > arch) return null;
-                    if (v < 12) return Ramp(PEmber, Clamp01(0.55 + (Hash((int)(u / 3), (int)(v / 3), seed) - 0.5) * 0.5 - (v - 6) * 0.03));
-                    return Ramp(PVoid, 0.2);
-                });
-                VFrontRect(b, -36, 36, 1, 28, 33, delegate(double u, double v) { return Ramp(PStone, 0.3); });   // Sturz
-                // Kamin
-                PBox(b, -15, 15, -18, -4, 44, 104, PStone, 0.55, seed + 1, 7);
-                PBox(b, -18, 18, -20, -2, 104, 110, PStone, 0.6, seed + 2, 0);
-                VTop(b, -11, 11, -15, -7, 110.5, delegate(double u, double v) { return Ramp(PVoid, 0.1); });
-                return VFinish(b, 1, 2);
-            }
-            case "forge_pillar":
-            {
-                b = new VBuf(50, 90, 25, 76);
-                PBox(b, -10, 10, -10, 8, 0, 6, PStone, 0.45, seed, 0);
-                PBox(b, -8, 8, -8, 6, 6, 40, PStone, 0.58, seed + 1, 7);
-                PBox(b, -11, 11, -10, 8, 40, 46, PStone, 0.64, seed + 2, 0);
-                VTop(b, -7, 7, -6, 4, 46.5, delegate(double u, double v) { return Ramp(PEmber, Clamp01(0.35 + Hash((int)u, (int)v, seed) * 0.3)); });
-                return VFinish(b, 1, 1);
-            }
-            case "forge_anvil":
-            {
-                b = new VBuf(130, 80, 65, 60);
-                PBox(b, -24, 24, -12, 10, 0, 8, PStone, 0.45, seed, 0);              // Steinsockel
-                PBox(b, -14, 14, -7, 5, 8, 24, PIron, 0.55, seed + 1, 0);             // Fuß
-                PBox(b, -40, 34, -9, 7, 24, 34, PIron, 0.62, seed + 2, 0);            // Bahn
-                // Horn: verjüngt nach rechts
-                for (double x = 34; x <= 56; x += 0.5)
-                {
-                    double t = (x - 34) / 22, hh = 10 * (1 - t), ww = 8 * (1 - t * 0.8);
-                    for (double y = -ww; y <= ww; y += 0.5) b.P3(x, y - 1, 24 + (10 - hh) * 0.5 + hh, Ramp(PIron, Clamp01(0.75 - t * 0.2)));
-                    VFrontRect(b, x, x + 0.5, 7 - (8 - ww), 24 + (10 - hh) * 0.5, 24 + (10 - hh) * 0.5 + hh, delegate(double u, double v) { return Ramp(PIron, 0.45); });
-                }
-                VTop(b, -40, 34, -9, 7, 34.2, delegate(double u, double v) { return Ramp(PIron, Clamp01(0.8 - (u + 40) / 74 * 0.15 + (Math.Abs(v + 1) < 1 ? 0.1 : 0))); });
-                return VFinish(b, 1, 1);
-            }
-
             // ── Türme ──
             case "tower_watch":
             {

@@ -59,7 +59,7 @@ namespace SurvivorGame.Combat
 			Position          += motion;
 			_distanceTraveled += motion.Length();
 
-			if (_distanceTraveled >= MaxRange)
+			if (_distanceTraveled >= MaxRange || Terrain.Elevation.Blocks(GlobalPosition))   // Felswände halten Geschosse auf
 				QueueFree();
 		}
 

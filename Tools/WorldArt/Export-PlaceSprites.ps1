@@ -15,9 +15,6 @@ $Out = (Resolve-Path $Out).Path
 $entries = New-Object System.Collections.ArrayList
 $list = [ordered]@{
     "Shrine"        = "shrine"
-    "Forge_Hearth"  = "forge_hearth"
-    "Forge_Pillar"  = "forge_pillar"
-    "Forge_Anvil"   = "forge_anvil"
     "Tower_Watch"   = "tower_watch"
     "Tower_Light"   = "tower_light"
     "Tower_Lookout" = "tower_lookout"
@@ -34,6 +31,7 @@ $list = [ordered]@{
 $seed = 500
 foreach ($name in $list.Keys) {
     $seed++
+    if ($name -eq "Tower_Watch") { $seed += 3 }   # früher Forge_Hearth, _Pillar, _Anvil: die Seeds der folgenden Bilder bleiben gleich
     $sprite = [SceneGen]::Place($list[$name], $seed)
     $bmp = [SceneGen]::SpriteToBitmap($sprite)
     $bmp.Save("$Out\$name.png", [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
@@ -47,7 +45,6 @@ foreach ($name in $list.Keys) {
     "{0,-16} {1}x{2}" -f $name, $sprite.W, $sprite.H
 }
 # Legendäre Schmiede: Hochofen, Bodenplatte, Amboss, Blasebalg und Runenhammer (Bildfolgen nebeneinander).
-# Forge_Hearth, _Pillar und _Anvil oben sind die alte Fassung und werden nicht mehr benutzt.
 $forge = [ordered]@{ "Forge_Titan" = "titan"; "Forge_Floor" = "floor"; "Forge_RuneAnvil" = "anvil"; "Forge_Bellows" = "bellows"; "Forge_Hammer" = "hammer" }
 foreach ($name in $forge.Keys) {
     $part = [SceneGen]::Forge($forge[$name], 731)

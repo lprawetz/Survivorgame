@@ -33,7 +33,7 @@ namespace SurvivorGame
         DragonGraveyard,
         HeroTomb,
 
-        // Läufe in Welten aus Flussgebieten (ab Generation 4)
+        // Läufe der Flussgebiete
         Shallows,       // Wasserlauf, Furt: seicht und begehbar
         Lava,           // glühend, sperrt
         CooledLava,     // erstarrt, begehbar

@@ -10,21 +10,20 @@ namespace SurvivorGame.Generation
 {
     /// <summary>
     /// Kartenprobe der neuen Weltgenerierung (Scenes/Probe/MapProbe.tscn, mit F6 starten). Ändert nichts am Spiel.
-    /// Ziehen = verschieben, Mausrad = Zoom, 1–4 = Biome, Höhe, Wasser, heutige Welt, R = neuer Seed, Pos1 = Start.
+    /// Ziehen = verschieben, Mausrad = Zoom, 1–3 = Biome, Höhe, Wasser, R = neuer Seed, Pos1 = Start.
     ///
     ///   -- --check=7,21,99            Regeln, Rechenzeit und Speicher ohne Bild prüfen
     ///   -- --maps=Ordner --seeds=7,21 Karten als PNG speichern
     /// </summary>
     public partial class MapProbe : Node2D
     {
-        private enum Layer { Biome, Height, Water, Today }
+        private enum Layer { Biome, Height, Water }
 
         private const int Tile = 64, Scale2 = 2;                  // Zellen je Kartenstück, Bildpunkte je Zelle
         private const int KeepBasins = 30, KeepTiles = 700;
 
         /// <summary>Hält die nahen Flussgebiete; jedes wird genau einmal berechnet, auch wenn mehrere Threads fragen.</summary>
         private BasinStore _store;
-        private MapGenerator _old;
         private Layer _layer;
         private int _run;
         private Vector2 _center;
@@ -67,19 +66,8 @@ namespace SurvivorGame.Generation
         {
             _run++;
             _store = new BasinStore(seed);
-            _old?.QueueFree();
-            _old = Today(seed);
             _tiles.Clear(); _busy.Clear();
             QueueRedraw();
-        }
-
-        /// <summary>Generator des Hauptspiels, nur für den Vergleich.</summary>
-        private MapGenerator Today(int seed)
-        {
-            var map = new MapGenerator { WorldSeed = seed, Generation = 3, Visible = false };
-            AddChild(map);
-            map.SetProcess(false);
-            return map;
         }
 
         // ─── Ansicht ──────────────────────────────────────────────────────
@@ -96,7 +84,7 @@ namespace SurvivorGame.Generation
             }
             else if (e is InputEventKey { Pressed: true, Echo: false } k)
             {
-                if (k.Keycode is >= Key.Key1 and <= Key.Key4) _layer = (Layer)(k.Keycode - Key.Key1);
+                if (k.Keycode is >= Key.Key1 and <= Key.Key3) _layer = (Layer)(k.Keycode - Key.Key1);
                 else if (k.Keycode == Key.R) Start((int)(GD.Randi() % 100000));
                 else if (k.Keycode == Key.Home) _center = Vector2.Zero;
                 else return;
@@ -117,9 +105,9 @@ namespace SurvivorGame.Generation
             if (_info == null) return;
             var cell = _center + (GetGlobalMousePosition() - GetViewportRect().Size * 0.5f) / (_zoom * Scale2);
             var s = _store.World.At(Mathf.FloorToInt(cell.X), Mathf.FloorToInt(cell.Y));
-            string layer = _layer switch { Layer.Biome => "Biome", Layer.Height => "Höhe", Layer.Water => "Wasser und Niederschlag", _ => "heutige Welt" };
+            string layer = _layer switch { Layer.Biome => "Biome", Layer.Height => "Höhe", _ => "Wasser und Niederschlag" };
             _info.Text = $"Seed {_store.World.Seed} · {layer} · Maus: Kachel ({cell.X * 4:0}, {cell.Y * 4:0}), Rohhöhe {s.Height:0}, Regen {s.Rain:0.00}, Wärme {s.Heat:0.00}{(s.Range > 0.3f ? s.Plateau > 0.5f ? ", Hochebene" : ", großer Gebirgszug" : "")}\n" +
-                         "Ziehen: verschieben · Mausrad: Zoom · 1 Biome · 2 Höhe · 3 Wasser · 4 heutige Welt · R: neuer Seed · Pos1: Start" +
+                         "Ziehen: verschieben · Mausrad: Zoom · 1 Biome · 2 Höhe · 3 Wasser · R: neuer Seed · Pos1: Start" +
                          (_busy.Count > 0 ? $"\nBerechne … ({_busy.Count})" : "");
         }
 
@@ -142,9 +130,8 @@ namespace SurvivorGame.Generation
                         DrawTextureRect(tex, new Rect2((new Vector2(x, y) * Tile - _center) * _zoom * Scale2 + size * 0.5f, new Vector2(px + 0.5f, px + 0.5f)), false);
                     else if (_busy.Add(key))
                     {
-                        var (run, layer, store, old) = (_run, _layer, _store, _old);
-                        if (layer == Layer.Today) _ready.Enqueue((run, layer, key.Item2, Paint(store, old, layer, key.Item2 * Tile, Tile, Scale2)));
-                        else Task.Run(() => _ready.Enqueue((run, layer, key.Item2, Paint(store, old, layer, key.Item2 * Tile, Tile, Scale2))));
+                        var (run, layer, store) = (_run, _layer, _store);
+                        Task.Run(() => _ready.Enqueue((run, layer, key.Item2, Paint(store, layer, key.Item2 * Tile, Tile, Scale2))));
                     }
                 }
             // Startpunkt
@@ -183,7 +170,7 @@ namespace SurvivorGame.Generation
         }
 
         /// <summary>Malt ein quadratisches Stück der Karte (from und size in Zellen, scale Bildpunkte je Zelle).</summary>
-        private static Image Paint(BasinStore store, MapGenerator old, Layer layer, Vector2I from, int size, int scale)
+        private static Image Paint(BasinStore store, Layer layer, Vector2I from, int size, int scale)
         {
             int side = size * scale;
             var data = new byte[side * side * 3];
@@ -191,15 +178,6 @@ namespace SurvivorGame.Generation
             {
                 int o = (py * side + px) * 3;
                 data[o] = (byte)Mathf.Clamp(c.R * 255f, 0f, 255f); data[o + 1] = (byte)Mathf.Clamp(c.G * 255f, 0f, 255f); data[o + 2] = (byte)Mathf.Clamp(c.B * 255f, 0f, 255f);
-            }
-
-            if (layer == Layer.Today)
-            {
-                int t = BasinWorld.CellTiles / scale;
-                for (int py = 0; py < side; py++)
-                    for (int px = 0; px < side; px++)
-                        Put(px, py, Colors8[(int)old.NaturalBiome((from.X * scale + px) * t, (from.Y * scale + py) * t)]);
-                return Image.CreateFromData(side, side, false, Image.Format.Rgb8, data);
             }
 
             // Zellen mit Rand einlesen
@@ -285,21 +263,19 @@ namespace SurvivorGame.Generation
         private void SaveMaps(int seed, string dir)
         {
             var store = new BasinStore(seed);
-            var old = Today(seed);
             DirAccess.MakeDirRecursiveAbsolute(dir);
             foreach (var layer in Enum.GetValues<Layer>())
-                Paint(store, old, layer, new Vector2I(-640, -640), 1280, 1).SavePng($"{dir}/seed{seed}_{layer}.png");
-            Paint(store, old, Layer.Biome, new Vector2I(-120, -120), 240, 5).SavePng($"{dir}/seed{seed}_Start.png");
-            Paint(store, old, Layer.Height, new Vector2I(-120, -120), 240, 5).SavePng($"{dir}/seed{seed}_StartHoehe.png");
+                Paint(store, layer, new Vector2I(-640, -640), 1280, 1).SavePng($"{dir}/seed{seed}_{layer}.png");
+            Paint(store, Layer.Biome, new Vector2I(-120, -120), 240, 5).SavePng($"{dir}/seed{seed}_Start.png");
+            Paint(store, Layer.Height, new Vector2I(-120, -120), 240, 5).SavePng($"{dir}/seed{seed}_StartHoehe.png");
             // Nahaufnahmen: zwei Vulkane und zwei Oasen in Startnähe
             var found = Enumerable.Range(0, 25).Select(i => store.Get(new Vector2I(i % 5 - 2, i / 5 - 2))).ToList();
             foreach (var (name, spots) in new[] { ("Vulkan", found.SelectMany(b => b.Vents)), ("Oase", found.SelectMany(b => b.Oases)) })
             {
                 int k = 0;
                 foreach (var at in spots.OrderBy(p => p.LengthSquared()).Where((_, i) => i % 4 == 0).Take(2))
-                    Paint(store, old, Layer.Biome, at - new Vector2I(50, 50), 100, 7).SavePng($"{dir}/seed{seed}_{name}{++k}.png");
+                    Paint(store, Layer.Biome, at - new Vector2I(50, 50), 100, 7).SavePng($"{dir}/seed{seed}_{name}{++k}.png");
             }
-            old.QueueFree();
         }
 
         private bool Check(int seed)
@@ -405,8 +381,8 @@ namespace SurvivorGame.Generation
             GD.Print($"  Große Gebirgszüge {P(range):0.0} %, davon Hochebene {100f * flat / Math.Max(1, range):0} % · höchster Punkt {top:0} · nächster vom Start {first:0} Kacheln");
             GD.Print($"  Eis oder Vulkan außerhalb davon: {wild} · Wasserläufe in der Wüste {100f * dryRuns / Math.Max(1, dryCells):0.00} % der Fläche");
             GD.Print($"  Lava: {vents} Krater, glühend {molten} und erstarrt {solid} Zellen, davon im Wasser {steam} · Oasen {oases} · eingeschlossenes Land {enclosed}");
-            var (oldPatches, newPatches) = Patches(seed, basins, world);
-            GD.Print($"  Ruhe – Biomflecken je 1000×1000 Kacheln: heute {oldPatches:0}, neu {newPatches:0}");
+            float patches = Patches(basins, world);
+            GD.Print($"  Ruhe – Biomflecken je 1000×1000 Kacheln: {patches:0}");
             return enclosed == 0 && differ == 0 && uphill == 0 && lost == 0 && highSwamp == 0 && wild == 0 && steam == 0 && clash == 0 && cut == 0 && jumpEdge < 25f && holes == 0;
         }
 
@@ -418,18 +394,16 @@ namespace SurvivorGame.Generation
             return Pair(a, b) || Pair(b, a);
         }
 
-        /// <summary>Zusammenhängende Biomflecken im selben Ausschnitt, heute und neu (gleiches Raster).</summary>
-        private (float Old, float New) Patches(int seed, Dictionary<Vector2I, Basin> basins, BasinWorld world)
+        /// <summary>Zusammenhängende Biomflecken in einem Ausschnitt von 4000×4000 Kacheln um den Start.</summary>
+        private static float Patches(Dictionary<Vector2I, Basin> basins, BasinWorld world)
         {
             const int n = 1000;                                           // Zellen = 4000 Kacheln
-            var old = Today(seed);
-            var a = new byte[n * n]; var b = new byte[n * n];
+            var b = new byte[n * n];
             Basin near = null;
             for (int y = 0; y < n; y++)
                 for (int x = 0; x < n; x++)
                 {
                     int cx = x - n / 2, cy = y - n / 2, i = 0;
-                    a[y * n + x] = (byte)old.NaturalBiome(cx * 4, cy * 4);
                     if (near == null || !near.Has(cx, cy, out i))
                     {
                         var id = world.OwnerAt(cx, cy, out _, out _);
@@ -438,7 +412,6 @@ namespace SurvivorGame.Generation
                     }
                     b[y * n + x] = near.Biome[i];
                 }
-            old.QueueFree();
             static float Count(byte[] m)
             {
                 var seen = new bool[n * n]; var stack = new Stack<int>(); int count = 0;
@@ -455,7 +428,7 @@ namespace SurvivorGame.Generation
                 }
                 return count / 16f;
             }
-            return (Count(a), Count(b));
+            return Count(b);
         }
     }
 }

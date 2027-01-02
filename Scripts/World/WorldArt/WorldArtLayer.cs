@@ -28,10 +28,10 @@ namespace SurvivorGame.WorldArt
         private const string ShadowPath  = "res://Shaders/PaletteShadow.gdshader";
         private const string WindPath    = "res://Shaders/WindSway.gdshader";
         private const string ObjectPath  = "res://Shaders/WorldObject.gdshader";
-        private const float  FogFrom = 250f, FogFull = 400f;   // Nebel in der Tiefe erst ab dieser Höhe der Gruppe
         private const int    BiomeSize   = 128;  // Kacheln je Seite der Biomtextur (128 × 64 px = 8192 px)
         private const int    Recenter    = 16;   // ab so vielen Kacheln Abstand wird die Textur neu ausgerichtet
         private const float  SortLift    = 40f;  // Spieler-Ursprung liegt mittig im Sprite, die Füße ~40 px tiefer
+        public const float   TreeScale   = 1.25f; // Bäume größer (Maßstab zu den Massiven)
         public  const uint   SolidLayer  = 1u << 5; // Physik-Ebene 6: Stämme und Felsen
         private const float  PlaceCell   = 72f;
 
@@ -70,6 +70,7 @@ namespace SurvivorGame.WorldArt
         private MapGenerator _map;
         private Terrain.TerrainMap _terrain;   // Höhe, Felswände, Wege
         private Texture2DArray _terrainTex;    // je Chunk eine Lage: R Höhe, G Wegnähe, B Fels, A 1 = Gelände
+        private Texture2DArray _groundTex;     // dasselbe je Bodenpunkt (Shaders/Lift.gdshaderinc)
         private const int    TerrainSlots = 10;  // Lagen je Achse (mehr als gleichzeitig geladen sein können)
         private readonly bool[] _slotUsed = new bool[TerrainSlots * TerrainSlots];
         private Image        _flatLayer;
@@ -147,6 +148,7 @@ namespace SurvivorGame.WorldArt
             // 1. Boden (unterste Ebene)
             _groundMat = new ShaderMaterial { Shader = GD.Load<Shader>(GroundPath) };
             _ground = new Node2D { Name = "Ground", ZIndex = -9, ZAsRelative = false, Material = _groundMat, TextureFilter = TextureFilterEnum.Nearest };
+            _ground.SetMeta("no_lift", true);
             _ground.Draw += DrawGround;
             AddChild(_ground);
             _biomeBuf = new byte[BiomeSize * BiomeSize * 4];
@@ -155,14 +157,15 @@ namespace SurvivorGame.WorldArt
             _groundMat.SetShaderParameter("biome_soft", _biomeTex);
             _groundMat.SetShaderParameter("biome_size", (float)BiomeSize);
             _groundMat.SetShaderParameter("tile_px", (float)_map.TileSizePx);
-            _groundMat.SetShaderParameter("basins", _map.Basins != null);
-            _groundMat.SetShaderParameter("snow_line", _map.Basins != null ? 680f : 455f);
+            _groundMat.SetShaderParameter("snow_line", 680f);
 
             _flatLayer = Image.CreateEmpty(Terrain.TerrainMap.Side, Terrain.TerrainMap.Side, false, Image.Format.Rgbaf);
             var layers = new Godot.Collections.Array<Image>();
             for (int i = 0; i < TerrainSlots * TerrainSlots; i++) layers.Add(_flatLayer);
             _terrainTex = new Texture2DArray();
             _terrainTex.CreateFromImages(layers);
+            _groundTex = new Texture2DArray();
+            _groundTex.CreateFromImages(layers);
 
             // 3. Schatten (über dem Boden, unter Dörfern und Figuren)
             _shadowMat = new ShaderMaterial { Shader = GD.Load<Shader>(ShadowPath) };
@@ -187,10 +190,14 @@ namespace SurvivorGame.WorldArt
             {
                 mat.SetShaderParameter("terrain_tex", _terrainTex);
                 mat.SetShaderParameter("terrain_slots", TerrainSlots);
-                mat.SetShaderParameter("fog_reach", _map.Basins != null ? 1.7f : 1f);   // dort sind die Höhenunterschiede größer
+                mat.SetShaderParameter("fog_reach", 1.7f);
                 mat.SetShaderParameter("chunk_px", (float)(_map.ChunkSize * _map.TileSizePx));
             }
             AddChild(_shadowRoot);
+            var elevation = new Terrain.Elevation { Name = "Elevation" };
+            elevation.Setup(_terrain, _terrainTex, _groundTex, TerrainSlots, _map.ChunkSize * _map.TileSizePx, TerrainMaterials);
+            AddChild(elevation);
+            AddChild(new Terrain.Lookouts { Name = "Lookouts" });
 
             // 2. Objekte: in den y-sortierten Entities, damit Figuren davor und dahinter laufen
             _objRoot = new Node2D { Name = "WorldArtObjects", YSortEnabled = true };
@@ -302,19 +309,25 @@ namespace SurvivorGame.WorldArt
         private float _fogEye = -1f;
 
         /// <summary>
-        /// Hoch oben im Gebirge verschwindet im Dunst, was deutlich tiefer liegt. Betrifft nur Boden und Bewuchs:
-        /// Gegner, Geschosse und Beute bleiben klar.
+        /// Dunst (Docs/Gelaende_Zielbild.md): immer leichter Dunst nach Entfernung zur Bildmitte, dazu Talnebel
+        /// nur für das, was tiefer liegt als alle Spieler (Höhe des tiefsten). Gegner, Geschosse und Beute bleiben klar.
         /// </summary>
         private void UpdateFog()
         {
-            float eye = GetViewport().GetCamera2D() is CoopCamera cam ? cam.Altitude : 0f;
-            if (Mathf.Abs(eye - _fogEye) < 0.5f) return;
-            _fogEye = eye;
-            float strength = Terrain.TerrainMap.Smooth(FogFrom, FogFull, eye);
+            float eye = float.MaxValue;
+            foreach (Node n in GetTree().GetNodesInGroup("player"))
+                if (n is Player p && !p.IsDead) eye = Mathf.Min(eye, Terrain.Elevation.LiftAt(p.GlobalPosition));
+            if (eye == float.MaxValue) eye = 0f;
+            Vector2 center = GetViewport().GetCamera2D()?.GetScreenCenterPosition() ?? Vector2.Zero;
+            // Gleitend nachziehen (Bildraten-unabhängig); nach einem Sprung (Fähre, Teleport) sofort
+            float k = 1f - Mathf.Exp(-3f * (float)GetProcessDeltaTime());
+            _fogEye = _fogEye < 0f || Mathf.Abs(eye - _fogEye) > 200f ? eye : Mathf.Lerp(_fogEye, eye, k);
             foreach (var mat in TerrainMaterials)
             {
-                mat.SetShaderParameter("fog_eye", eye);
-                mat.SetShaderParameter("fog_strength", strength);
+                mat.SetShaderParameter("haze_on", true);
+                mat.SetShaderParameter("haze_center", center);
+                mat.SetShaderParameter("fog_eye", _fogEye);
+                mat.SetShaderParameter("fog_strength", 1f);
             }
         }
 
@@ -361,7 +374,7 @@ namespace SurvivorGame.WorldArt
                             if (tx < 0 || tx >= BiomeSize) continue;
                             var b = (BiomeType)data[ly * cs + lx];
                             // Bäche zeichnet der Shader als feine Linie (UploadTerrain), die Kachel bekommt den Boden daneben
-                            if (_map.Basins != null && b is BiomeType.Shallows or BiomeType.FrozenWater) b = _map.Basins.Ground(cx * cs + lx, cy * cs + ly);
+                            if (b is BiomeType.Shallows or BiomeType.FrozenWater) b = _map.Basins.Ground(cx * cs + lx, cy * cs + ly);
                             if (b == BiomeType.Forest)
                             {
                                 var mid = new Vector2(cx * cs + lx + 0.5f, cy * cs + ly + 0.5f) * _map.TileSizePx;
@@ -386,20 +399,20 @@ namespace SurvivorGame.WorldArt
             int slot = Mathf.PosMod(chunk.Y, TerrainSlots) * TerrainSlots + Mathf.PosMod(chunk.X, TerrainSlots);
             var t = _terrain.Get(chunk);
             const int side = Terrain.TerrainMap.Side; const float step = Terrain.TerrainMap.Step;
-            var brook = _map.Basins?.BrookField((Vector2)chunk * _map.ChunkSize * _map.TileSizePx - Vector2.One * step * 0.5f, step, side);
-            if (t.Empty && brook == null)
-            {
-                if (_slotUsed[slot]) _terrainTex.UpdateLayer(_flatLayer, slot);
-                _slotUsed[slot] = false;
-                return;
-            }
+            // Bäche liegen am Bodenpunkt, bis zu South Texel südlich des Bildpunkts (größeres Feld lesen)
+            const int bside = side + Terrain.TerrainMap.South + 8;
+            var brook = _map.Basins.BrookField((Vector2)chunk * _map.ChunkSize * _map.TileSizePx - Vector2.One * step * 0.5f, step, bside);
             // Volle Genauigkeit: Aus der Höhe wird das Gefälle abgeleitet, halbe reicht dafür nicht (Schraffurmuster)
             var data = new float[side * side * 4];
             for (int i = 0; i < side * side; i++)
             {
                 // Bach: Abstand zum Ufer, 0 = keiner in der Nähe (WorldGround.gdshader, brookAt)
-                if (brook != null) data[i * 4 + 3] = 0.4f * (0.5f + 0.5f * brook[i] / Generation.BasinMap.BrookReach);
-                if (t.Empty) continue;
+                if (brook != null)
+                {
+                    int x = i % side, y = i / side;
+                    int bi = Math.Min(bside - 1, y + Mathf.RoundToInt(t.Height[i] / step)) * bside + x;
+                    data[i * 4 + 3] = 0.4f * (0.5f + 0.5f * brook[bi] / Generation.BasinMap.BrookReach);
+                }
                 data[i * 4]     = t.Height[i] / 1024f;
                 data[i * 4 + 1] = 1f - t.Road[i] / Terrain.TerrainMap.RoadReach;
                 data[i * 4 + 2] = t.Rock[i];
@@ -408,6 +421,27 @@ namespace SurvivorGame.WorldArt
             var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(data.AsSpan()).ToArray();
             _terrainTex.UpdateLayer(Image.CreateFromData(Terrain.TerrainMap.Side, Terrain.TerrainMap.Side, false, Image.Format.Rgbaf, bytes), slot);
             _slotUsed[slot] = true;
+
+            // Dasselbe je Bodenpunkt: Licht, Fels, Wege und Bäche richten sich danach, Figuren werden um
+            // diese Höhe angehoben (Shaders/Lift.gdshaderinc)
+            var g = new float[side * side * 4];
+            for (int i = 0; i < side * side; i++)
+            {
+                int x = i % side, y = i / side;
+                g[i * 4]     = t.Ground[i] / 1024f;
+                g[i * 4 + 1] = 1f - t.GroundRoad[i] / Terrain.TerrainMap.RoadReach;
+                g[i * 4 + 2] = t.GroundRock[i];
+                g[i * 4 + 3] = 1f + (brook != null ? 0.4f * (0.5f + 0.5f * brook[y * bside + x] / Generation.BasinMap.BrookReach) : 0f);
+            }
+            bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(g.AsSpan()).ToArray();
+            _groundTex.UpdateLayer(Image.CreateFromData(side, side, false, Image.Format.Rgbaf, bytes), slot);
+        }
+
+        /// <summary>Bewuchs und Schatten ein-/ausblenden (Terrain.TerrainCheck, Bilder nur vom Boden).</summary>
+        public static void ShowObjects(bool on)
+        {
+            var w = GameWorld.Instance.GetNode<WorldArtLayer>("WorldArt");
+            w._objRoot.Visible = on; w._shadowRoot.Visible = on;
         }
 
         /// <summary>Stimmen die Lagen auf der Grafikkarte mit dem Gelände der geladenen Chunks überein? (Terrain.TerrainCheck)</summary>
@@ -420,7 +454,7 @@ namespace SurvivorGame.WorldArt
                 int slot = Mathf.PosMod(c.Y, TerrainSlots) * TerrainSlots + Mathf.PosMod(c.X, TerrainSlots);
                 var img = w._terrainTex.GetLayerData(slot);
                 var t = w._terrain.Get(c);
-                float want = t.Empty ? 0f : t.Height[65 * Terrain.TerrainMap.Side + 65], have = img.GetPixel(65, 65).R * 1024f;
+                float want = t.Height[65 * Terrain.TerrainMap.Side + 65], have = img.GetPixel(65, 65).R * 1024f;
                 if (Mathf.Abs(want - have) < 6f) ok++; else bad += $" {c}:{want:0}/{have:0}";
             }
             return $"richtig={ok} falsch={bad}";
@@ -596,10 +630,10 @@ namespace SurvivorGame.WorldArt
                     else continue;
                     if (pool == null || pool.Count == 0) continue;
                     // Nichts ins Wasser oder in die Lava stellen (die gezeichnete Uferlinie weicht von den Kacheln ab)
-                    if (_map.Basins != null && _water.Drawn(pos) is BiomeType.Water or BiomeType.Shallows or BiomeType.Lava) continue;
+                    if (_water.Drawn(pos) is BiomeType.Water or BiomeType.Shallows or BiomeType.Lava) continue;
                     ObjDef def = pool[(int)(pick % (uint)pool.Count)];
                     float solid = SolidRadius(def);
-                    if (_map.Basins != null && _map.Basins.NearBrook(pos, solid + 14f)) continue;
+                    if (_map.Basins.NearBrook(pos, solid + 14f)) continue;
 
                     // Wege bleiben auf voller Breite frei, an Felswänden wächst nichts
                     if (_terrain.RoadDistance(pos) < Terrain.RoadMap.HalfWidth + Mathf.Max(solid, 16f)) continue;
@@ -625,12 +659,15 @@ namespace SurvivorGame.WorldArt
                     if (blocked) continue;
                     taken.Add(new Vector3(pos.X, pos.Y, rad));
 
+                    // Bäume sind etwa 25 % größer (Maßstab Figur 1 : Baum 4, Docs/Gelaende_Zielbild.md)
+                    float grow = def.Kind == "tree" ? TreeScale : 1f;
                     var sprite = new Sprite2D
                     {
                         Texture       = def.Tex,
                         Centered      = false,
                         Position      = pos - new Vector2(0f, SortLift),
-                        Offset        = new Vector2(-def.Base.X, -def.Base.Y + SortLift), // nicht spiegeln: Licht kommt immer von oben links
+                        Scale         = new Vector2(grow, grow),
+                        Offset        = new Vector2(-def.Base.X, -def.Base.Y + SortLift / grow), // nicht spiegeln: Licht kommt immer von oben links
                         TextureFilter = TextureFilterEnum.Nearest,
                         Material      = def.Kind == "tree" ? _windTree : def.Kind == "bush" ? _windBush : _stillMat,
                     };
@@ -642,7 +679,8 @@ namespace SurvivorGame.WorldArt
                         {
                             Texture       = def.Shadow,
                             Centered      = false,
-                            Position      = pos + def.ShadowOffset,
+                            Position      = pos + def.ShadowOffset * grow,
+                            Scale         = new Vector2(grow, grow),
                             Material      = _shadowMat,
                             TextureFilter = TextureFilterEnum.Nearest,
                         });

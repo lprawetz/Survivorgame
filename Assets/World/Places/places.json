@@ -11,39 +11,6 @@
         "shY":  -37
     },
     {
-        "name":  "Forge_Hearth",
-        "kind":  "place",
-        "w":  130,
-        "h":  150,
-        "baseX":  65,
-        "baseY":  124,
-        "shadow":  true,
-        "shX":  -53,
-        "shY":  -12
-    },
-    {
-        "name":  "Forge_Pillar",
-        "kind":  "place",
-        "w":  50,
-        "h":  90,
-        "baseX":  25,
-        "baseY":  76,
-        "shadow":  true,
-        "shX":  -14,
-        "shY":  -12
-    },
-    {
-        "name":  "Forge_Anvil",
-        "kind":  "place",
-        "w":  130,
-        "h":  80,
-        "baseX":  65,
-        "baseY":  60,
-        "shadow":  true,
-        "shX":  -35,
-        "shY":  -14
-    },
-    {
         "name":  "Tower_Watch",
         "kind":  "place",
         "w":  90,

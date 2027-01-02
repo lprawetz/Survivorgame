@@ -61,12 +61,12 @@ namespace SurvivorGame.Core
         }
 
         /// <summary>
-        /// Regeln der Weltentstehung. 1 = bis Dezember 2026, 2 = Klimazonen (kein Eis neben Wüste),
-        /// 3 = Legendäre Schmieden nur noch oben in hohen Felsmassiven, 4 = endlose Welt aus Flussgebieten (Generation.BasinMap).
-        /// Jede Welt behält die Regeln, mit denen sie begonnen wurde – sonst passten aufgedeckte Karte,
-        /// Dörfer und Schmieden nicht mehr zum Boden.
+        /// Regeln der Weltentstehung, je Welt gespeichert. Der Code kennt nur die aktuellen Regeln (5 = Welt aus
+        /// Flussgebieten mit Massiven, Graten und Sätteln, Schrägsicht; Docs/Generierungsregeln.md). Welten mit einer
+        /// kleineren Nummer waren Testwelten und entstehen mit den aktuellen Regeln neu. Der Eintrag bleibt, damit spätere
+        /// Regeländerungen alte Welten erkennen können.
         /// </summary>
-        public const int CurrentGeneration = 4;
+        public const int CurrentGeneration = 5;
 
         /// <summary>Entstehungsregeln einer Welt. Schon bekannte Welten ohne Eintrag stammen aus der Zeit davor.</summary>
         public static int Generation(int seed)

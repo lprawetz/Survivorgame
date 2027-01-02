@@ -10,8 +10,7 @@ namespace SurvivorGame.Forge
     ///
     /// Platzierung wie bei den Dörfern, aber viel seltener: Die Welt ist in große Zellen geteilt,
     /// jede Zelle prüft aus dem Weltseed mehrere Kandidatenpunkte. Eine Schmiede steht nur an
-    /// besonderen Orten: in einem Felskessel hoch oben in einem Gebirge, weit weg vom Start (Welten vor
-    /// Generation 3 behalten ihre Plätze am Fuß von Gebirge, Vulkan oder Eisberg). Bei gleichem Seed
+    /// besonderen Orten: in einem Felskessel hoch oben in einem großen Gebirgszug. Bei gleichem Seed
     /// immer an derselben Stelle.
     ///
     /// Den Namen bekommt sie erst beim Entdecken (Zufallsgenerator, danach im WorldAtlas fest).
@@ -22,7 +21,6 @@ namespace SurvivorGame.Forge
         // Selten: Eine Schmiede zu finden soll eine echte Aufgabe sein. Nur die erste Zufallszahl der
         // Zelle entscheidet, darum bleiben die übrigen Schmieden bei gleichem Seed am selben Ort.
         [Export] public float CellChance     { get; set; } = 0.2f;
-        [Export] public float StartClearance { get; set; } = 4500f;
         [Export] public float LoadRange      { get; set; } = 4200f;
         [Export] public float UnloadRange    { get; set; } = 7000f;
         [Export] public float DiscoverRange  { get; set; } = 420f;
@@ -33,13 +31,6 @@ namespace SurvivorGame.Forge
         private readonly Dictionary<Vector2I, LegendaryForge> _loaded = new();
         private float _scanTimer;
         private int   _seed;
-
-        private static readonly BiomeType[] Feature = { BiomeType.Mountains, BiomeType.Volcano, BiomeType.IceMountain };
-        private static readonly BiomeType[] Blocked =
-        {
-            BiomeType.Water, BiomeType.FrozenWater, BiomeType.Mountains, BiomeType.IceMountain,
-            BiomeType.Volcano, BiomeType.HeroTomb, BiomeType.Island, BiomeType.DragonGraveyard, BiomeType.Shallows, BiomeType.Lava,
-        };
 
         public override void _Ready()
         {
@@ -134,59 +125,11 @@ namespace SurvivorGame.Forge
             var rng = new RandomNumberGenerator { Seed = (ulong)(uint)CellHash(cell) };
             pos = Vector2.Zero;
             if (rng.Randf() > CellChance) return false;
-            if (map.Basins != null) return TryRange(map, cell, cellPx, rng, out pos);
-            if (map.Generation >= 3) return TryPeak(map, cell, cellPx, rng, out pos);
-
-            for (int attempt = 0; attempt < 14; attempt++)
-            {
-                var p = new Vector2((cell.X + rng.RandfRange(0.15f, 0.85f)) * cellPx, (cell.Y + rng.RandfRange(0.15f, 0.85f)) * cellPx);
-                if (p.Length() < StartClearance) continue;
-                if (IsBlocked(map.GetBiomeAt(p))) continue;
-
-                // Platz für die Schmiede selbst
-                bool free = true;
-                for (int i = 0; i < 8 && free; i++)
-                    free = !IsBlocked(map.GetBiomeAt(p + Vector2.FromAngle(Mathf.Tau * i / 8f) * LegendaryForge.Radius));
-                if (!free) continue;
-
-                // Besonderer Ort: ein Berg/Vulkan/Eisberg ganz in der Nähe
-                bool feature = false;
-                for (int i = 0; i < 12 && !feature; i++)
-                    for (float d = 380f; d <= 760f && !feature; d += 190f)
-                        feature = System.Array.IndexOf(Feature, map.GetBiomeAt(p + Vector2.FromAngle(Mathf.Tau * i / 12f) * d)) >= 0;
-                if (!feature) continue;
-
-                pos = p;
-                return true;
-            }
-            return false;
-        }
-
-        /// <summary>Höchster von vielen Kandidatenpunkten – steht dort kein hohes Massiv, bekommt die Zelle keine Schmiede.</summary>
-        private bool TryPeak(MapGenerator map, Vector2I cell, float cellPx, RandomNumberGenerator rng, out Vector2 pos)
-        {
-            pos = Vector2.Zero;
-            var terrain = GameWorld.Instance?.Terrain;
-            if (terrain == null) return false;
-            float best = PeakMin;
-            for (int attempt = 0; attempt < 160; attempt++)
-            {
-                var p = new Vector2((cell.X + rng.RandfRange(0.08f, 0.92f)) * cellPx, (cell.Y + rng.RandfRange(0.08f, 0.92f)) * cellPx);
-                if (p.Length() < StartClearance) continue;
-                var t = map.WorldToTile(p);
-                if (map.NaturalBiome(t.X, t.Y) is not (BiomeType.Mountains or BiomeType.IceMountain)) continue;   // schnelle Vorprüfung
-                float h = terrain.BaseHeight(p);
-                if (h <= best) continue;
-                if (map.GetBiomeAt(p) is not (BiomeType.Mountains or BiomeType.IceMountain)) continue;
-                if (Villages.VillageManager.Instance?.IsVillageSite(p, 900f) == true) continue;
-                if (Legendary.LegendaryManager.Instance?.IsLairSite(p, 900f) == true) continue;
-                best = h; pos = p;
-            }
-            return best > PeakMin;
+            return TryRange(map, cell, cellPx, rng, out pos);
         }
 
         /// <summary>
-        /// Ab Generation 4: nur mitten in einem großen Gebirgszug (vulkanisch oder vereist), an der höchsten freien Stelle
+        /// Nur mitten in einem großen Gebirgszug (vulkanisch oder vereist), an der höchsten freien Stelle
         /// der Zelle. Die Vorauswahl braucht nur die Formel der Landschaft; Flussgebiete werden erst für die besten Plätze geladen.
         /// </summary>
         private static bool TryRange(MapGenerator map, Vector2I cell, float cellPx, RandomNumberGenerator rng, out Vector2 pos)
@@ -231,11 +174,6 @@ namespace SurvivorGame.Forge
 
         /// <summary>Mindesthöhe im großen Gebirgszug: über den Hochebenen, die bei etwa 400 liegen.</summary>
         private const float RangePeakMin = 480f;
-
-        /// <summary>So hoch muss das Massiv an der Stelle mindestens sein (TerrainMap.BaseHeight).</summary>
-        private const float PeakMin = 260f;
-
-        private static bool IsBlocked(BiomeType b) => System.Array.IndexOf(Blocked, b) >= 0;
 
         private void CheckDiscoveries()
         {

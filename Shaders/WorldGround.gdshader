@@ -10,9 +10,9 @@ uniform sampler2D biome_soft : filter_linear, repeat_disable;
 uniform vec2 biome_origin;      // erste Kachel der Textur
 uniform float biome_size = 96.0; // Kacheln je Seite
 uniform float tile_px = 64.0;
-uniform bool  basins = false;       // Welt aus Flussgebieten (ab Generation 4): echte Lava, genaues Rauschen auch weit draußen
-uniform float snow_line = 455.0;   // Höhe, ab der im Gebirge Schnee liegt
+uniform float snow_line = 680.0;   // Höhe, ab der im Gebirge Schnee liegt
 #include "res://Shaders/HeightFog.gdshaderinc"
+#include "res://Shaders/Lift.gdshaderinc"
 
 varying vec2 world_pos;
 
@@ -174,7 +174,7 @@ const int FLOWERS[4] = int[4](6, 29, 42, 62); // Neutral_7, Bernstein_5, Haut_4,
 
 // Weit vom Ursprung reicht die Genauigkeit nicht (Streifen im Boden): dort wiederholt sich das Rauschen alle 289 Zellen.
 // Dasselbe in WaterMap.Hash.
-float hash(vec2 p) { if (basins) p = mod(p, 289.0); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float hash(vec2 p) { p = mod(p, 289.0); p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p)
 {
 	vec2 i = floor(p), f = fract(p);
@@ -212,17 +212,6 @@ bool crack(vec2 p, float freq, float seed, float w) { return ridge(p, freq, seed
 
 const float TREE_LINE = 150.0;    // Höhenstufen wie im Bewuchs (TerrainMap.TreeLine, ShrubLine)
 const float SHRUB_LINE = 250.0;
-const float ROAD_FREE = 76.0;     // so nah am Weg gilt kein Hang als Wand (TerrainMap.RoadFree)
-
-float heightAt(vec2 q) { return terrain(q).r; }
-vec2 slopeAt(vec2 q)
-{
-	return vec2(heightAt(q + vec2(8.0, 0.0)) - heightAt(q - vec2(8.0, 0.0)), heightAt(q + vec2(0.0, 8.0)) - heightAt(q - vec2(0.0, 8.0))) / 16.0;
-}
-// Felswand (Grenzen wie TerrainMap.Steep): 1 = nach Süden abfallend, 2 = Seite, 3 = Nordkante, 0 = begehbar
-int wallKind(vec2 g) { return g.y < -0.62 ? 1 : g.y > 1.0 ? 3 : abs(g.x) > 0.8 ? 2 : 0; }
-
-int wallAt(vec2 q) { return wallKind(slopeAt(q)); }
 
 // Grobe Abdunkelung auf die nächste Palettenfarbe (nur für schmale Säume)
 vec3 darker(vec3 c)
@@ -261,24 +250,35 @@ void vertex()
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
 }
 
-void fragment()
+// ─── Fels wie in der Gebirgsprobe ─────────────────────────────────────────
+
+const vec3  SUN = vec3(-0.6178, 0.1196, 0.7772);   // Licht aus Westen und von oben (Südhänge bleiben hell)
+const vec2  SUN_DIR = vec2(-0.9818, 0.1901);       // Richtung zur Sonne am Boden
+const float SUN_RISE = 1.235;                      // Steigung des Sonnenstrahls
+const float STRATA = 46.0;                         // Felsschichten: ein Band je so viel Höhe
+
+// Gesperrt (Felswand oder Massiv) am Bildpunkt q?
+bool cliffAt(vec2 q) { return groundAt(q + vec2(0.0, terrain(q).r)).b >= 1.5; }
+
+// Farbe des sichtbaren Bodens. p = Bildpunkt (Muster), g = Bodenpunkt (Biom, Licht), ter = Höhe, Weg, Fels, Bach.
+// a = 0: hier ist noch nichts geladen.
+vec4 paint(vec2 p, vec2 g, vec4 ter)
 {
-	vec2 p = floor(world_pos) + 0.5;                       // ganze Weltpixel
-	float sa = 0.9394;                                     // cos(-0.35): Strichrichtung leicht schräg
+	float sa = 0.9394;                                    // cos(-0.35): Strichrichtung leicht schräg
 	float sb = -0.3429;                                    // sin(-0.35)
 	vec2 uv = vec2(p.x * sa - p.y * sb, p.x * sb + p.y * sa);
 	float t6 = floor(TIME * 6.0) / 6.0;                    // Animation in Stufen (Pixel-Look)
 
 	// Biomgrenze: Kachel an einer mit Rauschen verschobenen Position
 	vec2 warp = vec2(fbm(uv * vec2(0.010, 0.05), 3), fbm(uv * vec2(0.010, 0.05) + 31.7, 3)) - 0.5;
-	vec2 bp = p + warp * 70.0 + (vec2(fbm(uv * vec2(0.035, 0.18), 2), fbm(uv * vec2(0.035, 0.18) + 7.3, 2)) - 0.5) * 14.0;
+	vec2 bp = g + warp * 70.0 + (vec2(fbm(uv * vec2(0.035, 0.18), 2), fbm(uv * vec2(0.035, 0.18) + 7.3, 2)) - 0.5) * 14.0;
 	vec2 tile = floor(bp / tile_px) - biome_origin;
-	if (tile.x < 0.0 || tile.y < 0.0 || tile.x >= biome_size || tile.y >= biome_size) discard;
+	if (tile.x < 0.0 || tile.y < 0.0 || tile.x >= biome_size || tile.y >= biome_size) return vec4(0.0);
 	vec4 b = texture(biome_tex, (tile + 0.5) / biome_size);
 	int id = int(round(b.r * 255.0)) - 1;
-	if (id < 0) discard;                                   // Chunk noch nicht geladen
+	if (id < 0) return vec4(0.0);                          // Chunk noch nicht geladen
 	vec4 soft = texture(biome_soft, (bp / tile_px - biome_origin) / biome_size);
-	float forest_w = texture(biome_soft, (p / tile_px - biome_origin) / biome_size).g; // weicher Waldanteil
+	float forest_w = texture(biome_soft, (g / tile_px - biome_origin) / biome_size).g; // weicher Waldanteil
 	float water_w = soft.b;                                // weicher Wasseranteil an der Grenze
 	float glow_w = soft.a;                                 // weicher Anteil glühender Lava
 
@@ -289,37 +289,37 @@ void fragment()
 
 	// Gelände: Licht von links oben auf Hänge und Kuppen, dazu Schlagschatten nach rechts. Alles verschiebt nur
 	// die Rampenstufe, es bleiben also Palettenfarben
-	vec4 ter = terrain(p);
 	// Bäche: feine Linie über dem Boden daneben, Ufer leicht unregelmäßig
 	float brook = brookAt(ter);
 	if (brook > -40.0) brook += (fbm(p * 0.028 + 60.0, 2) - 0.5) * 14.0 + (fine - 0.5) * 6.0;
 	bool land = id != B_WATER && id != B_LAVA && id != B_SHALLOWS && id != B_FROZEN;
 	if (land && brook > 0.0) id = id == B_ICEWASTE || id == B_ICEMOUNT || id == B_FROSTCOAST || id == B_GLACIER ? B_FROZEN : B_SHALLOWS;
 	if (ter.a > 0.5) s -= (big - 0.5) * 0.20;              // wo das Gelände Licht und Schatten macht, weniger aufgemalte Flächen
+	if (ter.a > 0.5) s = mix(s, 0.5, 0.3);                 // das Licht der Hänge trägt, aufgemalte Flächen leiser
 	vec2 grad = vec2(0.0);
 	int wall = 0;
 	float relief = 0.0;
 	bool shaded = false;
+	bool cliff = false;       // gesperrt (Felswand, Massiv)
 	float lit = 0.0;          // Licht und Schatten des Geländes in Rampenanteilen
 	if (ter.a > 0.5)
 	{
-		vec2 gp = p + (vec2(vnoise(p * 0.11), vnoise(p * 0.11 + 40.0)) - 0.5) * 7.0;   // Kanten leicht ausgefranst
-		grad = slopeAt(gp);
-		wall = (1.0 - ter.g) * 256.0 > ROAD_FREE ? wallKind(grad) : 0;
-		float fy = max(grad.y, -0.75);
-		vec3 n = normalize(vec3(-grad.x, -fy, 1.0) * vec3(1.0 / (1.0 + fy), 1.0 / (1.0 + fy), 1.0));
-		relief = dot(n, vec3(-0.620, -0.08, 0.780)) - 0.78;
-		// Schlagschatten: Schritte werden mit der Entfernung größer (bis gut 500 px, damit Felsen und Gipfel lange Schatten werfen)
-		for (int i = 1; i <= 14; i++)
+		// Licht aus der Steigung am Boden, Schlagschatten am Boden Richtung Sonne (wie die Gebirgsprobe)
+		vec2 gg = g + (vec2(vnoise(p * 0.11), vnoise(p * 0.11 + 40.0)) - 0.5) * 5.0;
+		grad = vec2(groundH(gg + vec2(14.0, 0.0)) - groundH(gg - vec2(14.0, 0.0)), groundH(gg + vec2(0.0, 14.0)) - groundH(gg - vec2(0.0, 14.0))) / 28.0;
+		cliff = ter.b >= 1.5;
+		wall = cliff ? (grad.y < -0.3 ? 1 : 2) : 0;
+		vec3 n = normalize(vec3(-grad.x, -grad.y, 1.0));
+		relief = dot(n, SUN) - SUN.z + (vnoise(p * 0.03) - 0.5) * 0.04;
+		for (int i = 1; i <= 16; i++)
 		{
-			float d = float(i) * (14.0 + 1.7 * float(i));
-			if (heightAt(p + vec2(-d, -d * 0.12)) > ter.r + d * 0.62 + 7.0) { shaded = true; break; }
+			float d = float(i) * (14.0 + 2.2 * float(i));
+			if (groundH(g + SUN_DIR * d) > ter.r + d * SUN_RISE + 6.0) { shaded = true; break; }
 		}
-		// Mulden und Wandfüße dunkler, Kuppen heller
-		float around = 0.25 * (heightAt(p + vec2(80.0, 0.0)) + heightAt(p - vec2(80.0, 0.0)) + heightAt(p + vec2(0.0, 80.0)) + heightAt(p - vec2(0.0, 80.0)));
-		float hollow = clamp((around - ter.r) / 90.0, -0.10, 0.22);
-		relief += (vnoise(p * 0.03) - 0.5) * 0.04;
-		lit = clamp(relief * 2.1, -0.42, 0.32) - hollow - (shaded ? 0.26 : 0.0);
+		float around = 0.25 * (groundH(g + vec2(80.0, 0.0)) + groundH(g - vec2(80.0, 0.0)) + groundH(g + vec2(0.0, 80.0)) + groundH(g - vec2(0.0, 80.0)));
+		float hollow = clamp((around - ter.r) / 150.0, -0.10, 0.22);
+		lit = clamp(relief * 2.4, -0.5, 0.36) - hollow - (shaded ? 0.28 : 0.0);
+		if (lit < 0.0) lit = -0.5 * (1.0 - exp(lit / 0.5));     // Schatten weich begrenzt: dunkle Hänge behalten Struktur
 	}
 	// Wolkenschatten ziehen langsam über alles
 	if (fbm(p * 0.0013 + vec2(TIME * 0.012, TIME * 0.005), 4) + (strokes - 0.5) * 0.10 > 0.64) lit -= 0.12;
@@ -483,7 +483,7 @@ void fragment()
 	{
 		// Höhenstufen: Bergwald und Weide – Sträucher und lückige Matten – Geröll und Fels – Schnee
 		bool ice = id == B_ICEMOUNT;
-		float t = ter.r + (fbm(p * 0.009 + 12.0, 3) - 0.5) * 90.0 + ter.b * 55.0;
+		float t = ter.r + (fbm(p * 0.009 + 12.0, 3) - 0.5) * 90.0 + min(ter.b, 1.0) * 55.0;
 		float gaps = fbm(uv * vec2(0.022, 0.06) + 3.0, 3);
 		float bare = smoothstep(TREE_LINE - 30.0, SHRUB_LINE + 40.0, t);        // Anteil offener Boden
 		bool grass = gaps > 0.26 + bare * 0.48;
@@ -521,10 +521,7 @@ void fragment()
 		float vein = ridge(p, scar ? 0.008 : 0.005, 7.0);
 		float width = scar ? 0.010 : 0.022 + 0.01 * fbm(p * 0.01, 2);
 		float flow = fbm(vec2(p.x * 0.03 - t6 * 0.6, p.y * 0.03), 2);
-		if (basins) { if (vein < width * 0.30) col = PAL[64]; else if (vein < width * 0.5) col = rp(scar ? R_SCAR : R_BASALT, s - 0.25); }   // nur Risse: was glüht, sperrt auch
-		else if (vein < width * 0.55) col = rp(R_LAVA, 0.55 + (flow - 0.5) * 1.4 + (width * 0.55 - vein) / width * 0.8);
-		else if (vein < width) col = rp(R_LAVA, 0.05 + (flow - 0.5) * 0.4);
-		else if (vein < width * 1.6 && !scar) col = PAL[20];                                                     // Glutsaum
+		if (vein < width * 0.30) col = PAL[64]; else if (vein < width * 0.5) col = rp(scar ? R_SCAR : R_BASALT, s - 0.25);   // nur Risse: was glüht, sperrt auch
 		vec2 ec = floor(p / 30.0);                                                                          // Funken
 		vec2 ep = ec * 30.0 + floor(vec2(hash(ec + 0.2), hash(ec + 0.8)) * 28.0) + 0.5 - vec2(0.0, mod(floor(TIME * 8.0 + hash(ec) * 40.0), 40.0));
 		if (!scar && hash(ec + 6.0) < 0.12 && at(p, ep)) col = PAL[28];
@@ -593,6 +590,15 @@ void fragment()
 	}
 	else col = rp(R_MEADOW, s);
 
+	// Wasserfall, wo Fluss oder Bach eine Stufe zur Kamera hin hinabfällt (gestreckt gezeichnet),
+	// weiße Gischt am Fuß
+	if ((id == B_WATER || id == B_SHALLOWS) && grad.y < -0.45)
+	{
+		float run = fbm(vec2(p.x * 0.16, p.y * 0.018 - t6 * 1.3), 2);
+		col = run > 0.60 ? PAL[6] : run > 0.48 ? PAL[48] : run > 0.36 ? PAL[47] : PAL[46];
+		if (groundH(g + vec2(0.0, 10.0)) > ter.r - 8.0 && fbm(p * 0.12 + vec2(0.0, t6), 2) > 0.45) col = PAL[6];
+	}
+
 	// Ufer: Land neben Wasser bekommt einen Sandsaum, nasser Sand direkt an der Kante
 	if (!wet && !frozen && water_w > 0.20)
 	{
@@ -617,47 +623,44 @@ void fragment()
 		blades = -1; flowers = false;
 	}
 
-	// Felswände
-	if (wall > 0 && !wet)
+	// Fels wie in der Gebirgsprobe – Schichten alle STRATA px Höhe, unten warmes, oben kühles Grau,
+	// Schnee auf flachen Gipfeln. Steile Wände werden gestreckt gezeichnet, ihr Muster läuft deshalb über die Höhe.
+	if (cliff && !wet)
 	{
-		bool ice = frozen;
-		int off = ice ? R_TOMB : ter.r > SHRUB_LINE + 110.0 ? R_PEAK : R_ROCK;
-		// Eine Bildsprache für alles, was sperrt: heller Grat oben, dunkle Wandfläche, schwarze Linie am Fuß
-		vec2 up = normalize(grad + vec2(0.0001));                                  // bergauf
-		bool crest = wallAt(p + up * 9.0) == 0;
-		bool foot  = !crest && wallAt(p - up * 5.0) == 0;
-		if (wall == 1)
+		float t = ter.r;
+		float slope = length(grad);
+		bool steep = slope > 1.3;
+		vec2 tex = steep ? vec2(p.x + g.y * 0.4, t * 2.0) : p;
+		bool high = t > SHRUB_LINE + 110.0 + (fbm(tex * 0.005, 2) - 0.5) * 160.0;
+		int off = frozen ? R_TOMB : high ? R_PEAK : R_ROCK;
+		bool snow = (t > snow_line && slope < 1.0) || (t > snow_line + 250.0 && slope < 1.6);
+		float face = 0.5 + lit * 1.1;
+		float strata = fract(t / STRATA + (fbm(tex * vec2(0.004, 0.002), 2) - 0.5) * 1.1);
+		float part = fbm(tex * 0.02 + 7.0, 2);
+		bool face_up = slope > 0.6;                                                  // Wand (sonst Kuppe des Massivs)
+		if (!snow)
 		{
-			// Blick auf die Wand: Schichten quer, Risse senkrecht, nach unten dunkler
-			float band = fract((ter.r + 9.0 * fbm(vec2(p.x * 0.03, ter.r * 0.01), 2)) / 13.0);
-			float face = 0.44 + (fbm(vec2(p.x * 0.07, p.y * 0.05), 2) - 0.5) * 0.50 + clamp(-grad.x, -0.5, 0.5) * 0.45 - (shaded ? 0.18 : 0.0);
-			float below = heightAt(p + vec2(0.0, 26.0));
-			if (ter.r - below < 14.0) face -= 0.18;                                // Fuß der Wand
-			col = rp(off, face);
-			if (band < 0.12) col = rp(off, face - 0.24);
-			if (ridge(vec2(p.x, p.y * 0.16), 0.055, 5.0) < 0.013) col = rp(off, face - 0.45);
-			float above = ter.r - heightAt(p - vec2(0.0, 7.0));                    // oben angekommen: Lichtkante
-			if (above > -3.5) col = ice ? PAL[6] : rp(off, 0.95);
-			else if (ice && above > -5.5 && hash(vec2(floor(p.x / 3.0), 1.0)) > 0.4) col = rp(R_SNOW, 0.8);
-			else if (foot) col = off == R_ROCK ? PAL[14] : rp(off, 0.0);
+			if (face_up && strata < 0.09) face -= 0.22;                               // Felsschichten machen die Höhe an Wänden ablesbar
+			face += part > 0.66 ? 0.08 : part < 0.34 ? -0.08 : 0.0;                   // Felspartien, leise
+			if (steep && vnoise(tex * vec2(0.11, 0.012)) > 0.84) face -= 0.2;        // senkrechte Risse in Wänden
 		}
-		else
+		col = snow ? rp(R_SNOW, 0.62 + lit * 1.2) : rp(off, face);
+		if (!snow && !face_up)
 		{
-			// Seite und Rückseite: dieselben Schichten (Bänder folgen der Höhe), links mehr Licht als rechts
-			float band = fract((ter.r + 7.0 * fbm(p * 0.03, 2)) / 15.0);
-			float face = (wall == 3 ? 0.20 : grad.x > 0.0 ? 0.42 : 0.16) + (fbm(p * 0.07, 2) - 0.5) * 0.40;
-			col = rp(off, face - (band < 0.2 ? 0.22 : 0.0));
-			if (crest) col = ice ? PAL[6] : rp(off, 0.95);
-			else if (foot) col = off == R_ROCK ? PAL[14] : rp(off, 0.0);
+			// Kuppe: Geröll mit einzelnen hellen Steinen und Schattenkante, dezente Risse statt Schichten
+			if (crack(p, 0.007, 1.0, 0.005)) col = rp(off, face - 0.12);
+			vec2 gc = floor(p / 10.0);
+			vec2 gpx = gc * 10.0 + floor(vec2(hash(gc + 0.5), hash(gc + 1.5)) * 7.0) + 0.5;
+			if (hash(gc + 2.5) < 0.22)
+			{
+				if (at(p, gpx) || at(p, gpx + vec2(1.0, 0.0)) || at(p, gpx + vec2(2.0, 0.0))) col = rp(off, face + 0.3);
+				else if (at(p, gpx + vec2(0.0, 1.0)) || at(p, gpx + vec2(1.0, 1.0)) || at(p, gpx + vec2(2.0, 1.0))) col = rp(off, face - 0.28);
+			}
 		}
+		// Eine Bildsprache für alles, was sperrt: heller Grat oben, dunkle Linie am Fuß
+		if (!cliffAt(p + vec2(0.0, 3.0))) col = off == R_ROCK ? PAL[14] : rp(off, 0.0);
+		else if (!cliffAt(p - vec2(0.0, 4.0))) col = snow || frozen ? PAL[6] : rp(off, 0.95);
 		blades = -1; flowers = false;
-	}
-
-	// Schattensaum rund um Wände: hebt sie vom Boden davor ab
-	else if (ter.a > 0.5 && !wet && ter.r > 20.0 && (1.0 - ter.g) * 256.0 > ROAD_FREE)
-	{
-		float rise = max(max(heightAt(p - vec2(0.0, 13.0)), heightAt(p + vec2(0.0, 13.0))), max(heightAt(p - vec2(13.0, 0.0)), heightAt(p + vec2(13.0, 0.0)))) - ter.r;
-		if (rise > 10.5) { col = darker(col); blades = -1; flowers = false; }
 	}
 
 	// Wege zwischen den Dörfern: ausgetretene Erde mit unregelmäßigem Rand, Kieseln und Fahrspuren
@@ -668,6 +671,7 @@ void fragment()
 		float ford = id == B_SHALLOWS ? (land ? min(brook, 12.0) : 12.0) : frozen ? -99.0 : brook;
 		int off = frozen ? R_GRAVEL : R_ROAD;
 		float rs = s + 0.08 + (fine - 0.5) * 0.25;
+		rs -= lit * 0.45;                                                        // Weg nur halb so stark beleuchtet: Spur und Rand bleiben lesbar
 		if (path > 34.0) rs -= 0.26;                                              // Rand
 		else if (abs(path - 15.0) < 3.5 && strokes > 0.42) rs -= 0.20;          // Spur
 		if (ford > -14.0) rs -= 0.35;                                             // nasse Erde
@@ -722,6 +726,93 @@ void fragment()
 				if (at(p, fp) || (wide && at(p, fp + vec2(1.0, 0.0)))) col = fc;
 				else if (at(p, fp + vec2(0.0, 1.0))) col = PAL[8];
 			}
+		}
+	}
+	// Tunnel (TerrainMap, TunnelMap): Gangboden vor der Öffnung, dunkle Öffnung in der Felswand darüber
+	float tf = tunnelFloor(g);
+	if (tf >= 0.0)
+	{
+		float above = ter.r - tf;
+			if (above <= 24.0) col = rp(R_GRAVEL, 0.25 + (fine - 0.5) * 0.6 + lit * 0.5);
+			else if (above < 110.0) col = above > 100.0 ? rp(R_ROCK, 0.05) : PAL[0];
+	}
+	return vec4(col, 1.0);
+}
+
+// Sichtkreis: sichtbare Höhe am Bildpunkt s, wenn das Gelände südlich des Spielers (Fuß f) auf lim gekappt ist.
+// Von der ungekappten Höhe top abwärts suchen, dann genau eingrenzen.
+float hcap(vec2 q, vec4 f, float lim) { float h = groundH(q); return q.y > f.y + 6.0 ? min(h, lim) : h; }
+float hiddenHit(vec2 s, vec4 f, float lim, float top)
+{
+	const int N = 40;
+	float dt = max(top, 1.0) / float(N);
+	for (int i = 0; i <= N; i++)
+	{
+		float t = top - float(i) * dt;
+		if (hcap(s + vec2(0.0, t), f, lim) >= t)
+		{
+			float lo = t, up = min(t + dt, top);
+			for (int k = 0; k < 5; k++)
+			{
+				float m = 0.5 * (lo + up);
+				if (hcap(s + vec2(0.0, m), f, lim) >= m) lo = m; else up = m;
+			}
+			return lo;
+		}
+	}
+	return 0.0;
+}
+
+void fragment()
+{
+	vec2 p = floor(world_pos) + 0.5;                       // ganze Weltpixel
+	vec4 ter = terrain(p);
+	vec2 g = vec2(p.x, p.y + ter.r);                       // Bodenpunkt: um die sichtbare Höhe weiter südlich
+	ter = vec4(ter.r, groundAt(g).gba);
+	vec4 c = paint(p, g, ter);
+	if (c.a < 0.5) discard;
+	vec3 col = c.rgb;
+	if (lift_on)
+	{
+		// Sichtkreis: Gelände vor einem Spieler (südlich und höher als sein Fuß) wird durchsichtig. Darunter ein waagerechter
+		// Schnitt auf Höhe der Figur (einfarbig, dunkle Randlinie, liegt fest in der Welt), daneben der Boden dahinter.
+		float see = 0.0; int who = 0;
+		for (int i = 0; i < 4; i++)
+			if (g.y > see_foot[i].y + 6.0 && ter.r > see_foot[i].z + 40.0)
+			{
+				float v = seeCircle(i, p);
+				if (v > see) { see = v; who = i; }
+			}
+		if (see > 0.01)
+		{
+			vec4 f = see_foot[who];
+			float lim = f.z + 24.0;
+			vec2 q = p + vec2(0.0, lim);
+			vec3 under;
+			float tq = tunnelFloor(q);
+			if (tq >= 0.0 && tq < lim)
+			{
+				// Im Tunnel: dunkler Gang, um den Spieler Fackelschein (warme Erdtöne, nach außen dunkler)
+				float d = distance(q, f.xy);
+				bool wallEdge = tunnelFloor(q + vec2(4.0, 0.0)) < 0.0 || tunnelFloor(q - vec2(4.0, 0.0)) < 0.0 || tunnelFloor(q + vec2(0.0, 4.0)) < 0.0 || tunnelFloor(q - vec2(0.0, 4.0)) < 0.0;
+				float torch = 1.0 - smoothstep(40.0, 190.0, d + (hash(floor(p / 3.0) + floor(TIME * 8.0)) - 0.5) * 18.0);
+				under = wallEdge ? PAL[14] : torch > 0.05 ? rp(R_ROAD, torch * 0.75 - 0.1) : PAL[0];
+			}
+			else if (q.y > f.y + 6.0 && groundH(q) > lim)
+			{
+				const float W = 3.0;
+				bool rim = groundH(q + vec2(W, 0.0)) <= lim || groundH(q - vec2(W, 0.0)) <= lim || groundH(q + vec2(0.0, W)) <= lim || groundH(q - vec2(0.0, W)) <= lim;
+				bool high = ter.r > SHRUB_LINE + 110.0;
+				under = rim ? (high ? PAL[17] : PAL[14]) : (high ? PAL[18] : PAL[15]);
+			}
+			else
+			{
+				float t = hiddenHit(p, f, lim, ter.r);
+				vec2 g2 = p + vec2(0.0, t);
+				vec4 c2 = paint(p, g2, vec4(t, groundAt(g2).gba));
+				under = c2.a > 0.5 ? c2.rgb : col;
+			}
+			col = mix(col, under, see);
 		}
 	}
 	COLOR = vec4(mix(col, fog_color, heightFog(p, ter.r, TIME)), 1.0);

@@ -8,7 +8,7 @@ namespace SurvivorGame
     /// Zentriert sich auf den Mittelpunkt aller lebenden Spieler und zoomt automatisch
     /// heraus, damit alle im Bild bleiben (Minimum ZoomMin).
     ///
-    /// Im Gebirge zoomt sie mit der Höhe sanft weiter heraus (HeightZoom), unten merkt man davon nichts.
+    /// An Aussichtspunkten zoomt sie langsam heraus, wenn alle Spieler dort stehen (HeightZoom, Terrain.Lookouts).
     ///
     /// Gummiband: Spieler, die weiter als RubberbandRadius (Pixel) vom Gruppenmittelpunkt
     /// entfernt sind, werden sanft zurückgezogen. Der Sog wird als zusätzliche
@@ -22,10 +22,6 @@ namespace SurvivorGame
         /// <summary>Im Coop nie näher als dieser Zoom – auch wenn alle dicht beieinander stehen.</summary>
         [Export] public float CoopZoomMax      { get; set; } = 0.75f;
         [Export] public float ZoomSpeed        { get; set; } = 2.0f;   // Zoom-Glättung
-        /// <summary>Zoom-Faktor hoch oben im Gebirge (1 = kein Herauszoomen).</summary>
-        [Export] public float ZoomAtPeak       { get; set; } = 0.75f;
-        [Export] public float ZoomFromHeight   { get; set; } = 150f;   // ab der Baumgrenze …
-        [Export] public float ZoomToHeight     { get; set; } = 420f;   // … bis hier
         [Export] public float CameraLerpSpeed  { get; set; } = 5.0f;   // Positions-Glättung
         [Export] public float ScreenMargin     { get; set; } = 160f;   // Rand um die Spieler (px)
         [Export] public float RubberbandRadius { get; set; } = 600f;   // px bis Gummiband greift
@@ -47,23 +43,25 @@ namespace SurvivorGame
         private readonly List<Player> _players = new();
         private readonly List<Player> _alive   = new();
         private bool _snapped;
-        private Vector2 _lastCenter = Vector2.Inf;
 
         /// <summary>
-        /// Geglättete Geländehöhe der Gruppe (Grundform der Berge, ohne einzelne Felskuppen und Hügel) – für Zoom und Nebel.
+        /// Zoom-Faktor aus dem Gelände: nur an Aussichtspunkten, und nur wenn alle Spieler dort stehen (Terrain.Lookouts) – dann langsam.
         /// </summary>
-        public float Altitude { get; private set; }
+        public float HeightZoom => _lookoutZoom;
+        [Export] public float LookoutZoom { get; set; } = 0.62f;
+        private float _lookoutZoom = 1f;
+        private readonly List<Vector2> _feet = new();
 
-        public float HeightZoom => Mathf.Lerp(1f, ZoomAtPeak, Terrain.TerrainMap.Smooth(ZoomFromHeight, ZoomToHeight, Altitude));
-
-        private void UpdateAltitude(Vector2 center, float dt)
+        private void UpdateLookout(List<Player> focus, float dt)
         {
-            var terrain = GameWorld.Instance?.Terrain;
-            float h = terrain?.BaseHeight(center + new Vector2(0f, Villages.VillageArt.SortLift)) ?? 0f;
-            bool jumped = _lastCenter.DistanceSquaredTo(center) > 1500f * 1500f;   // Start, Laden, Teleport
-            _lastCenter = center;
-            Altitude = jumped ? h : Mathf.Lerp(Altitude, h, 1f - Mathf.Exp(-dt * 1.5f));
+            _feet.Clear();
+            foreach (var p in focus) _feet.Add(p.GlobalPosition + new Vector2(0f, Terrain.Elevation.FootLift));
+            float want = Terrain.Lookouts.AllAt(_feet) ? LookoutZoom : 1f;
+            _lookoutZoom = Mathf.Lerp(_lookoutZoom, want, 1f - Mathf.Exp(-dt * 0.8f));
         }
+
+        /// <summary>Wo eine Figur gezeichnet wird: um die Bodenhöhe angehoben (Terrain.Elevation).</summary>
+        private static Vector2 Drawn(Player p) => p.GlobalPosition - new Vector2(0f, Terrain.Elevation.LiftAt(p.GlobalPosition));
 
         public override void _Ready()
         {
@@ -79,7 +77,7 @@ namespace SurvivorGame
             if (focus.Count == 0) return;
 
             Vector2 center = ComputeCenter(focus);
-            UpdateAltitude(center, (float)delta);
+            if (Terrain.Elevation.Active) UpdateLookout(focus, (float)delta);
             float   target = ComputeTargetZoom(focus, center);
 
             if (!_snapped)
@@ -106,7 +104,9 @@ namespace SurvivorGame
                 return;
             }
 
-            Vector2 center = ComputeCenter(_alive);
+            Vector2 center = Vector2.Zero;   // Spielebene, nicht die gezeichnete Mitte
+            foreach (var p in _alive) center += p.GlobalPosition;
+            center /= _alive.Count;
             foreach (var p in _players)
             {
                 float dist = p.GlobalPosition.DistanceTo(center);
@@ -134,11 +134,12 @@ namespace SurvivorGame
             }
         }
 
+        /// <summary>Mitte der gezeichneten Figuren.</summary>
         private static Vector2 ComputeCenter(List<Player> list)
         {
             Vector2 sum = Vector2.Zero;
             foreach (var p in list)
-                sum += p.GlobalPosition;
+                sum += Drawn(p);
             return sum / list.Count;
         }
 
@@ -148,7 +149,7 @@ namespace SurvivorGame
             Vector2 extent = Vector2.Zero;
             foreach (var p in list)
             {
-                Vector2 d = (p.GlobalPosition - center).Abs();
+                Vector2 d = (Drawn(p) - center).Abs();
                 extent = new Vector2(Mathf.Max(extent.X, d.X), Mathf.Max(extent.Y, d.Y));
             }
 

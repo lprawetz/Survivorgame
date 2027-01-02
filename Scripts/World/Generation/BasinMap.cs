@@ -33,6 +33,8 @@ namespace SurvivorGame.Generation
             public readonly Seg[][]     Runs   = new Seg[Full * Full][];
             public readonly bool[]      Landing = new bool[Full * Full];   // Land am Ende eines Übergangs: dort bleibt die Mitte frei von Lava
             public readonly bool[]      Ford    = new bool[Full * Full];   // seichte Stelle eines Flusses
+            public readonly float[]     Core    = new float[Full * Full];  // Anteil von Massiv und Kuppe (0 bei Wasser)
+            public readonly float[]     Hill    = new float[Full * Full];
             public bool AnyRuns;
             public long Used;
         }
@@ -87,6 +89,11 @@ namespace SurvivorGame.Generation
         /// <summary>Biom des Gitterpunkts. Zellen mit einem Lauf gelten als Wasser (dort bleibt das Gelände eben).</summary>
         public BiomeType CellBiome(int x, int y) { var p = At(x, y, out int i); return p.Wet[i] ? BiomeType.Water : p.Biome[i]; }
 
+        /// <summary>Anteile von Massiv und Kuppe am Gitterpunkt (in Height schon enthalten, siehe BasinWorld.CoreShape).</summary>
+        public Vector2 Gains(int x, int y) { var p = At(x, y, out int i); return new Vector2(p.Core[i], p.Hill[i]); }
+
+        public BasinWorld World => _world;
+
         private Page Build(Vector2I key)
         {
             var page = new Page();
@@ -103,6 +110,7 @@ namespace SurvivorGame.Generation
                     page.Biome[at] = (BiomeType)_basin.Biome[i];
                     page.Wet[at] = _basin.Water[i] != WaterKind.None;
                     page.Ford[at] = _basin.Water[i] == WaterKind.River && _basin.Open[i];
+                    if (!page.Wet[at]) { page.Core[at] = _basin.CoreGain[i]; page.Hill[at] = _basin.HillGain[i]; }
                     if (_basin.Lava[i] != LavaKind.Molten && !_basin.Shut(i))
                         for (int k = 0; k < 4; k++) { int n = _basin.Neighbour(i, k); page.Landing[at] |= _basin.Lava[n] == LavaKind.Molten && _basin.Open[n]; }
                     var runs = Runs(_basin, i, x, y);

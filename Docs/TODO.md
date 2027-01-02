@@ -9,6 +9,10 @@ Claude sortiert die Punkte bei der nächsten Arbeit in die Abschnitte unten ein 
 
 ## Bugs
 
+- [ ] **Backspace beim Umbenennen einer Welt** funktioniert nicht (Code: `Scripts/UI/Menus/WorldDialog.cs`, `_Input`
+      fängt die Taste vermutlich vor dem Textfeld ab)
+- [ ] **Brücken ohne Kollision**: Man kann seitlich von der Brücke herunter bzw. durch ihre Brüstung laufen
+      (Code: `Scripts/World/Crossing.cs`, `RoadMap.Bridge`)
 - [ ] **Quest verschwindet nach dem Laden**: Quest im Wirtshaus angenommen, Gegner auf der Karte gefunden, gespeichert und
       verlassen. Nach dem Fortsetzen war der Gegner weg. Quest und Gegner müssen erhalten bleiben (`GameWorld.CaptureSession`/`ApplySession`)
 - [ ] **Upgrade „Fläche“ soll auch Projektile größer machen**
@@ -40,14 +44,33 @@ Code: `Scripts/Equipment/` · `Scripts/UI/VillageUI.cs` · `Scripts/World/Villag
       `Scripts/Characters/CharacterData.cs`, `InventoryPanel.ShowAttributeInfo`). Bekannt: Das Inventar rechnet
       Levelup-Upgrades in die Werte ein, erklärt sie aber nur mit Punkten (z. B. Geschosse „höchstens +2“).
       **Offen**: welche Texte sind noch aufgefallen?
+- [ ] **Preise der Wanderhändler staffeln**: Normale Gegenstände deutlich günstiger, mit der Seltenheit bis zu den heutigen
+      Preisen ansteigend (heute Grundpreis normal 120, magisch 200, selten 300, einzigartig 600, dazu −10 … +30 Gold;
+      Code: `Scripts/Combat/Merchant.cs`, Angebot erzeugen, `basePrice`)
 
 ## Neue Weltgenerierung
 
-Code: `Scripts/World/Generation/` · Regeln: `Docs/Generierungsregeln.md` · Technik: `Docs/Gelaende.md`. Gilt für alle neu
-erzeugten Welten.
+Code: `Scripts/World/Generation/` · Regeln: `Docs/Generierungsregeln.md` · Technik: `Docs/Gelaende.md`.
 
 - [ ] **Gegner an Uferecken**: Einzelne Gegner bleiben an Ecken von Ufern und Lavarändern hängen, obwohl das Wegfeld einen Weg kennt
       (Code: `Scripts/Combat/NavField.cs`, Prüfung: `--crossings --fight`)
+- [ ] **Kuppen im Flachland wirken unnatürlich**: Eine einzelne Erhebung wird als scharfer Grat mit Treppenkanten und
+      flacher grauer Felsfläche gezeichnet (Bild: `Docs/Visuelle Fehler/Geländeerhebung wird unnatürlich gezeichnet.png`;
+      Code: `BasinWorld.HillShape`, Fels in `WorldGround.gdshader`)
+- [ ] **Keine Brücke an einer Flussmündung**: Brücken entstehen dort, wo ein Bach in den Fluss mündet; sie sollen davor
+      oder dahinter queren (Bild: `Docs/Visuelle Fehler/Brücken sollten nicht an einem Flusszulauf entstehen.png`;
+      Code: `RoadMap.Leap`, `Span`)
+- [ ] **Furten ohne dunkelgraue Unterlage**: Am Wegübergang soll das Wasser sichtbar zwischen den Steinen hindurchfließen
+      (Bild: `Docs/Visuelle Fehler/Die dunkelgraue unterlegung beim Wegübergang …png`; Code: Furt im Wegabschnitt von
+      `WorldGround.gdshader`, `ford`)
+- [ ] **Gebäude und Aussichtstürme in den Maßstab aufnehmen**: Das Verhältnis Gebirge – Bäume – Figuren (Bäume
+      `TreeScale`, `Docs/Gelaende_Zielbild.md`) auch für Häuser und Türme festlegen und anpassen.
+      **Erst kurz gemeinsam beraten**
+- [ ] **Aussichtsturm am Gebirge umgestalten**, damit er erkennbar wie ein Turm aussieht. Heute ist es ein Felskegel mit
+      heller Spitze (`Assets/World/Places/Tower_Lookout.png`, erzeugt in `Tools/WorldArt/PlaceGen.cs`, Fall `tower_lookout`;
+      Platzierung: `PoiManager`, `TowerKind.Aussichtspunkt`)
+- [ ] **`Docs/Gebirge_Technik.md` löschen**, sobald die Weltgenerierung weitgehend fertig ist (Technik der gelöschten
+      Geländeprobe, nur noch zum Vergleich; dann auch den Verweis in `Docs/Gelaende.md`, Abschnitt Höhenwirkung, entfernen)
 
 ## Teleport zwischen Dörfern
 
@@ -64,9 +87,11 @@ Code: `Scripts/World/Village/VillageManager.cs` · Karte: `Scripts/UI/WorldMapSc
 
 ## Großprojekt: Mehr zu tun in der Welt
 
-- [ ] **Später: Drachenfriedhof** – in neuen Welten gibt es ihn nicht mehr (früher ein Inselbiom, `BiomeType.DragonGraveyard`).
+- [ ] **Später: Drachenfriedhof** – in der aktuellen Welt gibt es ihn nicht mehr (früher ein Inselbiom, `BiomeType.DragonGraveyard`).
       **Offen**: welche Rolle er im Spiel bekommt und wo er liegt. Danach anpassen: Der Knochenfürst haust so lange nur im Wald,
       und das Bruchstück „Mondsichel“ (`letzteernte_1`) nennt den Drachenfriedhof als Fundort (`LegendaryCatalog.cs`)
+- [ ] **Höhlen mit Innenleben** als eigene kleine Orte, mit Kammern, Gegnern und Schätzen. Baut auf den Tunneln durch
+      Massive auf (`Docs/Gelaende_Zielbild.md`)
 - [ ] **Mehr Aktivitäten in der Welt** – es ist noch zu wenig zu tun. **Erst gemeinsam diskutieren**
 - [ ] **Obelisken** (wie im Hauptmenübild) stehen in der Welt und verlängern aktiviert die Rundenzeit; eine Runde endet
       fest mit dem Tod des Bosses. **Offen**: wie viel Zeit je Obelisk, was das Aktivieren kostet (Prüfung wie bei den
@@ -84,6 +109,11 @@ Code: `Scripts/World/Village/VillageManager.cs` · Karte: `Scripts/UI/WorldMapSc
 - [ ] **Charaktersprites mit Seiten- und Rückenansicht und sichtbaren Bewegungen** (Laufen, Angreifen) – **erst Weg
       klären**: Retro Diffusion o. Ä. mit Porträt als Vorlage, dann `Convert-Sprite.ps1`, oder Sprites aus Teilen
       zusammensetzen und per Code animieren (wie die Weltgrafik in `Tools/WorldArt`)
+- [ ] **Rückstoß im Bogen**: Gegner fliegen bei Rückstoß ein Stück im Bogen durch die Luft. Flughöhe z als Parabel,
+      Sprite um z nach oben versetzt, Schatten bleibt am Fuß (macht den Flug lesbar); auf der Spielebene läuft die
+      Bewegung wie bisher. Kann den Höhenversatz der Schrägansicht nutzen (`Lift.gdshaderinc`, z. B. über `lift_air` wie bei
+      Fliegern; `Docs/Gelaende.md`, Schrägansicht). Offen: stößt
+      ein fliegender Gegner an Wand oder Wasser, prallt er ab oder fällt dort herunter? Bosse vermutlich ohne Bogen
 
 ## Gräber
 
@@ -91,8 +121,7 @@ Code: `Scripts/World/Tombs/` · Hinweis: `Scripts/UI/TombGlowHint.cs`
 
 Stand heute: Feste Grabplätze – die Welt ist in Zellen von 220 Kacheln geteilt, jede hat höchstens ein Grab. Es liegt auf
 einer Insel in Friedhofsgröße vor dem Steg eines gewöhnlichen Seedorfs, das dadurch zum Fährdorf wird
-(`TombManager.ComputeAtVillage`, `FerryRoute`, `Ferry`). Ohne passendes Seedorf gibt es in der Zelle kein Grab. (Ältere
-Welten: Grabinsel mitten im See, dazu ein eigenes Fährdorf.)
+(`TombManager.ComputeAtVillage`, `FerryRoute`, `Ferry`). Ohne passendes Seedorf gibt es in der Zelle kein Grab.
 Gräber gibt es ab Rundenbeginn, mehrere pro Runde, jedes mit eigenem Helden bzw. Bruchstück. Das Randleuchten zeigt das
 nächste Grab mit totem Helden im Umkreis von 170 Kacheln.
 
@@ -113,7 +142,7 @@ Rettung: `Scripts/World/WaterGuard.cs` · Fährmann: `Tools/WorldArt/CampGen.cs`
 
 Offenes Wasser sperrt überall (Spieler und laufende Gegner), nur Stege, Brücken und Fähren führen
 hinüber. Bäche und Furten sind begehbar, Eis auch; fliegende Gegner (`EnemyBase.Flying`, z. B. die Gewitterschwinge) dürfen drüber. Natürliche
-Inseln (in neuen Welten selten) bekommen bei schmaler Wasserstraße einen langen Steg, sonst eine Fähre mit bloßem Ufersteg.
+Inseln (selten) bekommen bei schmaler Wasserstraße einen langen Steg, sonst eine Fähre mit bloßem Ufersteg.
 Inseln, zu denen keins passt, bleiben unerreichbar – dort entstehen keine Verstecke, Türme oder Horte. Wer trotzdem im
 Wasser steht (Laden, Teleport, Stoß), kommt ans nächste freie Ufer.
 
@@ -140,12 +169,6 @@ Code: `Scripts/Legendary/` · Entwurf: `Docs/Legendaere_Waffen.md`
 - [ ] **Später: Questlines** – Bruchstücke und Legendäre Gegner in Questketten einbinden
   (Wirt erzählt schon Gerüchte über unentdeckte Horte; offen z. B.: Schmiede erzählt die Geschichte der Waffe, Aufträge mit Folgeschritten)
 
-## Milestone: Welt im Stilprobe-Stil
-
-Boden-Shader aus der Biomkarte, Sprites aus `Tools/WorldArt` (Code: `Scripts/World/WorldArt/`).
-
-- [ ] **Nebel auf Gebäuden**: Dörfer, Türme und andere Orte bleiben im Nebel klar (nur Boden und Bewuchs verblassen)
-
 ## Gegner-Synergien
 
 Vorschau: `Docs/Gegner/Gegner_Vorschau.png` · Code: `Scripts/Combat/Enemies/` · Sprites: `Tools/EnemyArt/Export-Enemies.ps1`
@@ -162,3 +185,5 @@ Vorschau: `Docs/Gegner/Gegner_Vorschau.png` · Code: `Scripts/Combat/Enemies/` �
 Alle Charaktere kämpfen mit Elementarbending (feste Formen je Element, Morvaine: Seelen). Details: `Docs/Elementarbending.md`.
 
 - [ ] Offene Punkte aus der Durchsicht entscheiden: Scherenschnitt (Papier → Wind?), Knochenspeer, Blutpakt (→ Seelenpakt?)
+- [ ] **Zielfähigkeiten visieren selbst an**: Fähigkeiten, für die man heute zielen muss, sollen auch einfach den nächsten
+      Gegner anvisieren (Code: `Scripts/Abilities/`)

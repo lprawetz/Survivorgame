@@ -1,4 +1,4 @@
-using Godot;
+﻿using Godot;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -34,7 +34,6 @@ namespace SurvivorGame.Terrain
         public static void Prepare(Node world)
         {
             if (int.TryParse(Arg("seed"), out int seed)) world.GetNodeOrNull<Core.SaveSystem>("/root/SaveSystem")?.SetWorldSeed(seed);
-            if (int.TryParse(Arg("gen"), out int gen)) world.GetNode<MapGenerator>("Map").Generation = gen;   // Regeln erproben, bevor sie für neue Welten gelten
         }
 
         public override void _Ready() => Run();
@@ -104,7 +103,7 @@ namespace SurvivorGame.Terrain
                 }
             }
             GD.Print($"WEGE im Gebirge: {bends.Count} Stücke, Umweg im Mittel {(bends.Count == 0 ? 0f : 100f * (bends.Average() - 1f)):0}%, Brücken {_terrain.Roads.BridgesNear(new Rect2(-2.4f * cellPx, -2.4f * cellPx, 4.8f * cellPx, 4.8f * cellPx)).Count}");
-            GD.Print($"WEGE regeln={_map.Generation} seed={_map.Seed} doerfer={sites} wege={routes.Count} laenge={len / 1000f:0}k hoechster={high:0} steilste={worst:0.00} suche={watch.ElapsedMilliseconds}ms");
+            GD.Print($"WEGE seed={_map.Seed} doerfer={sites} wege={routes.Count} laenge={len / 1000f:0}k hoechster={high:0} steilste={worst:0.00} suche={watch.ElapsedMilliseconds}ms");
 
             var shoreLairs = new List<Vector2>();
             if (Arg("places") != null) { CheckPlaces(world); shoreLairs = CheckLairs(world); }
@@ -116,7 +115,7 @@ namespace SurvivorGame.Terrain
             GD.Print($"SCHMIEDEN {forges.Count} im Umkreis von {far / 64f:0} Kacheln: " + string.Join(" ", forges.Select(f => $"({f.X:0},{f.Y:0}) h={_terrain.BaseHeight(f):0}")) + $" {watch.ElapsedMilliseconds}ms");
 
             // Neue Welt: Schmieden gibt es erst in den großen Gebirgszügen, also dort suchen
-            if (_map.Basins != null && Arg("ranges") != null)
+            if (Arg("ranges") != null)
                 foreach (var r in NearRanges(3))
                 {
                     watch.Restart();
@@ -130,39 +129,25 @@ namespace SurvivorGame.Terrain
 
             // Messorte: Gebirge, Wald und Wiese, möglichst mitten im Biom
             var spots = new List<(string Name, Vector2 Pos)>();
-            if (_map.Basins != null) BasinSpots(spots);
-            else foreach (var (name, want) in new[] { ("Gebirge", BiomeType.Mountains), ("Wald", BiomeType.Forest), ("Wiese", BiomeType.Meadow), ("Wueste", BiomeType.Desert) })
-            {
-                var found = new List<Vector2>();
-                for (int ring = 0; ring < (want == BiomeType.Desert ? 400 : 90) && found.Count < 3; ring++)
-                    for (int k = 0; k < 8 + ring * 2 && found.Count < 3; k++)
-                    {
-                        var p = Vector2.FromAngle(Mathf.Tau * k / (8 + ring * 2)) * (ring * 640f);
-                        bool inside = true;
-                        for (int i = 0; i < 8 && inside; i++)
-                        {
-                            var q = p + Vector2.FromAngle(i * Mathf.Pi / 4f) * 1100f;
-                            inside = _map.NaturalBiome((int)(q.X / 64f), (int)(q.Y / 64f)) == want;
-                        }
-                        if (!inside || _map.NaturalBiome((int)(p.X / 64f), (int)(p.Y / 64f)) != want) continue;
-                        if (found.Any(f => f.DistanceTo(p) < 3500f)) continue;
-                        found.Add(p);
-                    }
-                for (int i = 0; i < found.Count; i++) spots.Add(($"{name}{i}", found[i]));
-            }
-            // höchster Punkt der Umgebung (Zoom und Nebel)
-            var peak = Vector2.Zero;
-            if (_map.Basins == null)
-            for (float y = -16000f; y <= 16000f; y += 320f)
-                for (float x = -16000f; x <= 16000f; x += 320f)
-                    if (_terrain.BaseHeight(new Vector2(x, y)) > _terrain.BaseHeight(peak)) peak = new Vector2(x, y);
-            if (_map.Basins == null) spots.Add(("Gipfel", peak));
+            BasinSpots(spots);
             for (int i = 0; i < Math.Min(2, shoreLairs.Count); i++) spots.Add(($"Uferhort{i}", shoreLairs[i]));
             if (Arg("places") != null)   // Fährdorf: Dorf und Anleger
                 foreach (var g in world.HeroTombs.Places.OrderBy(g => g.Position.Length()).Take(1))
                 {
                     spots.Add(("Faehrdorf", g.Route.Village.Position)); spots.Add(("Anleger", g.Route.VillageDock));
                 }
+            // Tunnel: Eingang im Tal und Mitte des Gangs
+            {
+                var tunnels = _terrain.Tunnels.Near(new Rect2(-120000f, -120000f, 240000f, 240000f)).OrderBy(t => t.A.Length()).ToList();
+                GD.Print($"TUNNEL {tunnels.Count} im Umkreis 120000");
+                for (int i = 0; i < Math.Min(2, tunnels.Count); i++)
+                {
+                    var t = tunnels[i];
+                    GD.Print($"TUNNEL {i}: {t.A.Round()} h={t.HA:0} → {t.B.Round()} h={t.HB:0}, Länge {t.A.DistanceTo(t.B):0}");
+                    spots.Add(($"Tunnel{i}a", t.A + (t.A - t.B).Normalized() * 120f));
+                    spots.Add(($"Tunnel{i}m", (t.A + t.B) * 0.5f));
+                }
+            }
             if (Arg("crossings") != null) await CheckCrossings(player, spots);
             foreach (var f in forges.Take(int.TryParse(Arg("forges"), out int many) ? many : 2)) spots.Add(($"Schmiede{forges.IndexOf(f)}", f));
             // je Weg der höchste Punkt
@@ -170,11 +155,16 @@ namespace SurvivorGame.Terrain
             foreach (var r in routes.OrderByDescending(r => r.Max(p => _terrain.BaseHeight(p))).Take(3)) spots.Add(($"Weg{ri++}", r.MaxBy(p => _terrain.BaseHeight(p))));
             // Furten: wo ein Weg durch einen Bach oder die seichte Stelle eines Flusses führt
             int ford = 0;
-            if (_map.Basins != null)
-                foreach (var r in routes.OrderBy(r => r.Min(p => p.Length())))
-                    for (int i = 1; i < r.Length && ford < 5; i++)
-                        if (_map.GetBiomeAt(r[i]) == BiomeType.Shallows && _map.GetBiomeAt(r[i - 1]) != BiomeType.Shallows && spots.All(s => s.Pos.DistanceTo(r[i]) > 1500f))
-                            spots.Add(($"Wegfurt{ford++}", r[i] + new Vector2(130f, 0f)));
+            foreach (var r in routes.OrderBy(r => r.Min(p => p.Length())))
+                for (int i = 1; i < r.Length && ford < 5; i++)
+                    if (_map.GetBiomeAt(r[i]) == BiomeType.Shallows && _map.GetBiomeAt(r[i - 1]) != BiomeType.Shallows && spots.All(s => s.Pos.DistanceTo(r[i]) > 1500f))
+                        spots.Add(($"Wegfurt{ford++}", r[i] + new Vector2(130f, 0f)));
+            // --punkte=x,y;x,y: eigene Messorte (Punkt0, Punkt1 …), etwa für Bilder an einer bestimmten Stelle
+            if (Arg("punkte") is { } own)
+                foreach (var (part, k) in own.Split(';').Select((s, k) => (s.Split(','), k)))
+                    spots.Add(($"Punkt{k}", new Vector2(float.Parse(part[0], System.Globalization.CultureInfo.InvariantCulture), float.Parse(part[1], System.Globalization.CultureInfo.InvariantCulture))));
+            // --only=Name,Name: nur Orte, deren Name so beginnt
+            if (Arg("only") is { } only) spots.RemoveAll(s => !only.Split(',').Any(s.Name.StartsWith));
             foreach (var x in spots) GD.Print($"ORT {x.Name} ({x.Pos.X:0},{x.Pos.Y:0}) h={_terrain.BaseHeight(x.Pos):0}");
 
             var share = new SortedDictionary<string, (int Free, int Reach, int All)>();
@@ -182,6 +172,11 @@ namespace SurvivorGame.Terrain
             foreach (var (name, pos) in spots)
             {
                 await Visit(player, pos);
+                if (name.StartsWith("Punkt"))   // eigene Orte liegen oft weit draußen: Bodenbild und Gelände brauchen länger
+                {
+                    await ToSignal(GetTree().CreateTimer(5.0), SceneTreeTimer.SignalName.Timeout);
+                    CollectShapes(pos, 2300f);
+                }
                 Measure(pos, share);
                 if (name.StartsWith("Schmiede")) GD.Print($"ZUGANG {name}: {(ReachesEdge(pos) ? "ja" : "NEIN")}");
                 if (shots != null) GD.Print("LAGEN " + WorldArt.WorldArtLayer.CheckLayers());
@@ -235,7 +230,7 @@ namespace SurvivorGame.Terrain
                 var born = new List<string>();      // was im Bild des Aussetzers entstanden ist
                 GetTree().NodeAdded += n => { if (n.GetScript().VariantType != Variant.Type.Nil) born.Add(n.GetType().Name); };
                 float pace = float.TryParse(Arg("ride"), out float v) ? v : 9f;      // px je Bild, 9 = gut doppelte Laufgeschwindigkeit
-                int late = _map.Basins?.Store.Late ?? 0;
+                int late = _map.Basins.Store.Late;
                 for (int i = 0; i < 900; i++)
                 {
                     player.GlobalPosition += Vector2.FromAngle(0.6f) * pace;
@@ -246,7 +241,7 @@ namespace SurvivorGame.Terrain
                     if (times[^1] > 40) GD.Print($"RUCKLER {times[^1]:0} ms bei {player.GlobalPosition}: Gelände {_terrain.ComputeMs - terrain:0}, Bewuchs samt Gelände {WorldArt.WorldArtLayer.BuildMs - build:0}, Vorausrechnen {_terrain.PrepareMs - prep:0}, Speicherbereinigung {(GC.GetTotalPauseDuration() - gc).TotalMilliseconds:0} (Stufe 2: {GC.CollectionCount(2) - gen2}), Skripte je Bild {Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000:0}, Physik {Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000:0}, neu: {string.Join(" ", born.GroupBy(x => x).Select(g => $"{g.Count()}x{g.Key}"))}");
                 }
                 times.Sort();
-                if (_map.Basins != null) GD.Print($"FAHRT Strecke {900 * pace / 64f:0} Kacheln, Flussgebiete zu spät fertig: {_map.Basins.Store.Late - late}, geladen {_map.Basins.Store.Loaded}");
+                GD.Print($"FAHRT Strecke {900 * pace / 64f:0} Kacheln, Flussgebiete zu spät fertig: {_map.Basins.Store.Late - late}, geladen {_map.Basins.Store.Loaded}");
                 GD.Print($"FAHRT Bildzeit ms: Mitte {times[450]:0.0}, 95% {times[855]:0.0}, 99% {times[891]:0.0}, längste {string.Join(" ", times.TakeLast(6).Select(t => t.ToString("0")))}");
             }
 
@@ -256,7 +251,7 @@ namespace SurvivorGame.Terrain
                 {
                     Vector2 at = spot.Name == "Schmiede0" ? spot.Pos + new Vector2(0f, 60f) : spot.Pos;
                     await Visit(player, at);
-                    await ToSignal(GetTree().CreateTimer(0.6), SceneTreeTimer.SignalName.Timeout);   // Wegfeld aufbauen lassen
+                    await ToSignal(GetTree().CreateTimer(2.0), SceneTreeTimer.SignalName.Timeout);   // Wegfeld aufbauen lassen
                     var foes = new List<Combat.EnemyBase>();
                     for (int i = 0; i < 24; i++)
                     {
@@ -409,6 +404,38 @@ namespace SurvivorGame.Terrain
             return all.OrderBy(r => (r.A + r.B).Length()).Take(count).ToList();
         }
 
+        /// <summary>
+        /// Bergdörfer: Wie viele gibt es, und führen ihre Wege über einen Kamm? Über einen Kamm heißt: Der Weg
+        /// steigt mindestens 50 über das höhere seiner beiden Enden. Ein Sattel ist der höchste Punkt, wenn es quer zum Weg auf
+        /// beiden Seiten (bis 1400 px) noch mindestens 20 höher geht. Gezählt wird in 28 × 28 Dorfzellen um den Start.
+        /// </summary>
+        private void CheckValleys(Villages.VillageManager vm)
+        {
+            var valley = new List<Villages.VillageSite>();
+            for (int y = -14; y < 14; y++) for (int x = -14; x < 14; x++) if (vm.SiteAt(new Vector2I(x, y)) is { Valley: true } s) valley.Add(s);
+            int routes = 0, over = 0, saddle = 0;
+            var seen = new HashSet<Vector2[]>();
+            foreach (var v in valley)
+                foreach (var r in _terrain.Roads.RoutesNear(new Rect2(v.Position - new Vector2(900f, 900f), new Vector2(1800f, 1800f))))
+                {
+                    if (!seen.Add(r) || (r[0].DistanceTo(v.Position) > 1500f && r[^1].DistanceTo(v.Position) > 1500f)) continue;
+                    routes++;
+                    int top = 0;
+                    for (int i = 1; i < r.Length; i++) if (_terrain.BaseHeight(r[i]) > _terrain.BaseHeight(r[top])) top = i;
+                    float peak = _terrain.BaseHeight(r[top]);
+                    if (peak - Mathf.Max(_terrain.BaseHeight(r[0]), _terrain.BaseHeight(r[^1])) < 50f) continue;
+                    over++;
+                    Vector2 dir = (r[Math.Min(top + 1, r.Length - 1)] - r[Math.Max(top - 1, 0)]).Normalized(), side = new(-dir.Y, dir.X);
+                    float Rise(float s) => new[] { 300f, 700f, 1400f }.Max(d => _terrain.BaseHeight(r[top] + side * s * d)) - peak;
+                    bool pass = Rise(1f) > 20f && Rise(-1f) > 20f;
+                    if (pass) saddle++;
+                    string across = string.Join(" ", new[] { -1400f, -700f, -300f, 300f, 700f, 1400f }.Select(d => $"{_terrain.BaseHeight(r[top] + side * d):0}"));
+                    GD.Print($"BERGWEG {(pass ? "Sattel" : "Kamm")} bei {r[top].Round()} h={peak:0}, Enden h={_terrain.BaseHeight(r[0]):0}/{_terrain.BaseHeight(r[^1]):0}, quer {across}");
+                }
+            GD.Print($"BERGDOERFER {valley.Count} im Tal: {string.Join(" ", valley.Take(8).Select(s => $"{s.Position.Round()} h={_terrain.BaseHeight(s.Position):0}"))}");
+            GD.Print($"BERGDOERFER Wege {routes}, davon über einen Kamm {over}, dort am Sattel {saddle}");
+        }
+
         /// <summary>--places: Abstände aller Dörfer (auch Fährdörfer) und Zahl der Gräber im Umkreis von 660 Kacheln.</summary>
         private void CheckPlaces(GameWorld world)
         {
@@ -430,6 +457,7 @@ namespace SurvivorGame.Terrain
             GD.Print($"SEEDOERFER mit Platz für eine Grabinsel: {all.Count(s => s.Fetch > 4500f)}");
             var gaps = all.Select(a => all.Where(b => b != a).Min(b => b.Position.DistanceTo(a.Position)) / 64f).OrderBy(d => d).ToList();
             GD.Print($"DOERFER {all.Count} in {4 * n * n} Zellen, davon am See {all.Count(s => s.IsLake)}, Fährdörfer {all.Count(s => s.Ferry)}; nächster Nachbar in Kacheln: kleinster {gaps[0]:0.0}, Mitte {gaps[gaps.Count / 2]:0}, größter {gaps[^1]:0}; {watch.ElapsedMilliseconds}ms");
+            CheckValleys(vm);
             GD.Print("DOERFER Biome: " + string.Join(", ", all.GroupBy(s => _map.GetBiomeAt(s.Position)).OrderByDescending(g => g.Count()).Select(g => $"{g.Key} {g.Count()}")));
             GD.Print($"GRAEBER {graves.Count} in 36 Zellen, Überfahrt {string.Join(" ", graves.Select(g => $"{g.Route.Crossing:0}"))}; {graveMs}ms");
             // Lage prüfen: Dorf auf Land, ganze Fahrrinne im Wasser, Inseln überlappen sich nicht
@@ -458,7 +486,7 @@ namespace SurvivorGame.Terrain
             foreach (var l in lairs)
             {
                 var t = _map.WorldToTile(l.Position);
-                bool shore = l.Foe.Id == Legendary.LegendaryCatalog.ShoreFoe && _map.Basins != null;
+                bool shore = l.Foe.Id == Legendary.LegendaryCatalog.ShoreFoe;
                 int lake = 99;
                 if (shore)
                     for (int v = -8; v <= 8; v++) for (int u = -8; u <= 8; u++)
@@ -534,14 +562,12 @@ namespace SurvivorGame.Terrain
                 }
                 if (fire) Near("Weide", mids[0], 160, (x, y) => All(x, y, 3, BiomeType.Highland));
             }
-            // --only=Name,Name: nur diese Orte
-            if (Arg("only") is { } only) spots.RemoveAll(s => !only.Split(',').Any(s.Name.StartsWith));
         }
 
         private async Task Visit(Player player, Vector2 foot)
         {
             player.GlobalPosition = foot - new Vector2(0f, 40f);
-            for (int i = 0; i < 40; i++)
+            for (int i = 0; i < 400; i++)   // weit entfernte Orte: Flussgebiete müssen erst berechnet werden
             {
                 await Frames(1);
                 var c = _map.WorldToChunk(foot);
@@ -645,15 +671,17 @@ namespace SurvivorGame.Terrain
         private async Task Shot(string dir, string name)
         {
             foreach (var layer in GetTree().Root.FindChildren("*", "CanvasLayer", true, false)) ((CanvasLayer)layer).Visible = false;
+            if (Arg("nur-boden") != null) WorldArt.WorldArtLayer.ShowObjects(false);   // Geländevergleich ohne Bewuchs
             var cam = GetViewport().GetCamera2D();
             cam.ProcessMode = ProcessModeEnum.Disabled;
             float play = (cam as CoopCamera)?.HeightZoom ?? 1f;   // so weit zoomt das Spiel hier
             foreach (float zoom in new[] { play, 0.42f })
             {
                 cam.Zoom = new Vector2(zoom, zoom);
-                cam.GlobalPosition = ((Node2D)GetTree().GetFirstNodeInGroup("player")).GlobalPosition;
+                var pp = ((Node2D)GetTree().GetFirstNodeInGroup("player")).GlobalPosition;
+                cam.GlobalPosition = pp - new Vector2(0f, Elevation.LiftAt(pp));   // gezeichnete Figur in die Mitte
                 cam.ResetSmoothing();
-                await Frames(40);
+                await Frames(zoom == play ? 90 : 40);
                 double fps = Engine.GetFramesPerSecond();
                 await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
                 GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}_{(zoom == play ? "nah" : "weit")}.png");

@@ -312,18 +312,7 @@ namespace SurvivorGame.Legendary
             {
                 var p = new Vector2((cell.X + rng.RandfRange(0.12f, 0.88f)) * cellPx, (cell.Y + rng.RandfRange(0.12f, 0.88f)) * cellPx);
                 if (p.Length() < StartClearance) continue;
-                if (map.Basins != null)
-                {
-                    if (BasinFoe(map, ref p, rng) is { } here) return new Lair($"{here.Id}@{cell.X},{cell.Y}", here, cell, p);
-                    continue;
-                }
-                var foe = LegendaryCatalog.FoeForBiome(map.GetBiomeAt(p));
-                if (foe == null) continue;
-                // Gebirge, Eisberge und Wasser sind nicht begehbar: der Hort liegt dann am nächsten begehbaren Rand
-                if (!Walkable(map.GetBiomeAt(p)) && !TryShore(q => map.GetBiomeAt(q), ref p, rng)) continue;
-                if (Tombs.IslandManager.Instance?.IsUnreachableIsland(p) == true) continue;   // Insel ohne Steg und Fähre
-                if (map.NearForcedTomb(map.WorldToTile(p), 4)) continue;                         // nicht auf eine Grabinsel
-                return new Lair($"{foe.Id}@{cell.X},{cell.Y}", foe, cell, p);
+                if (BasinFoe(map, ref p, rng) is { } foe) return new Lair($"{foe.Id}@{cell.X},{cell.Y}", foe, cell, p);
             }
             return null;
         }
@@ -332,7 +321,7 @@ namespace SurvivorGame.Legendary
         private const int   MinLand    = 3000;   // Kacheln: kleinere Flecken gelten als Insel
 
         /// <summary>
-        /// Welten aus Flussgebieten: Gegner für den Punkt p, der dabei an den nächsten begehbaren Rand rückt; null = hier keiner.
+        /// Gegner für den Punkt p, der dabei an den nächsten begehbaren Rand rückt; null = hier keiner.
         /// Offenes Wasser gehört der Gezeitenmutter. Fragt nur das natürliche Gelände und die Dörfer, damit der Hort nicht davon
         /// abhängt, ob ein Grab schon berechnet ist (Grabinseln haben rundum offenes Wasser, ein Ufer liegt nie darauf).
         /// </summary>

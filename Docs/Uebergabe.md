@@ -1,70 +1,101 @@
-# Übergabe: Stand vom 31.12.2026
+# Übergabe: Stand vom 02.01.2027
 
-Zum Weiterarbeiten auf einem anderen Rechner. Offene Aufgaben stehen in [TODO.md](TODO.md), Regeln für das Gelände in
-[Generierungsregeln.md](Generierungsregeln.md), die Technik in [Gelaende.md](Gelaende.md).
-Für Claude auf dem neuen Rechner: „Lies `Docs/Uebergabe.md`“.
+Zum Weiterarbeiten auf einem anderen Rechner. Für Claude auf dem neuen Rechner: „Lies `Docs/Uebergabe.md`“.
+
+- Offene Aufgaben: [TODO.md](TODO.md)
+- Gelände, Vision und Arbeitsliste: [Gelaende_Zielbild.md](Gelaende_Zielbild.md) (zuerst lesen, bevor am Gelände gearbeitet wird)
+- Regeln der Weltgenerierung: [Generierungsregeln.md](Generierungsregeln.md)
+- Technik des Geländes: [Gelaende.md](Gelaende.md)
 
 ## Einrichten
 
-1. Branch `feature/gelaende-dorfwege` holen (nach dem Zusammenführen des Pull Requests: `main`).
+1. Branch `feature/projektion-sichttest` holen (nach dem Zusammenführen: `main`).
 2. Nötig sind **Godot 4.8 (.NET/Mono)** und das **.NET 10 SDK**.
-3. `dotnet build` ausführen, danach das Projekt einmal im Editor öffnen (importiert Bilder und Töne; `.godot/` ist nicht im Repo).
+3. `dotnet build` ausführen, danach das Projekt einmal im Editor öffnen. Das importiert Bilder und Töne, `.godot/` ist nicht im Repo.
+4. Renderer ist GL Compatibility. Die Schrägansicht braucht
+   `rendering/limits/global_shader_variables/buffer_size=1048576` in `project.godot`. Der Wert steht schon drin, ohne ihn
+   meldet Godot „Too many instances using shader instance variables“.
 
-**Spielstände sind nicht im Repo.** Sie liegen unter `%APPDATA%\Godot\app_userdata\Survivorgame`. Wer sie mitnehmen will,
-kopiert bei geschlossenem Spiel `game_save.json`, `worlds.cfg`, `settings.cfg` und, falls vorhanden, `session.json` (laufende
-Runde) und `world_*` (aufgedeckte Karte je Welt). Ohne `worlds.cfg` verliert eine Welt ihren Namen und die Angabe, nach
-welchen Regeln sie entstanden ist.
+**Spielstände sind nicht im Repo.** Sie liegen unter `%APPDATA%\Godot\app_userdata\Survivorgame`. Welten vor Generation 5
+waren Testwelten und können gelöscht werden. Wer eine Welt mitnehmen will, kopiert bei geschlossenem Spiel:
+- `game_save.json`, `worlds.cfg` und `settings.cfg`,
+- falls vorhanden `session.json` (laufende Runde) und `world_*` (aufgedeckte Karte je Welt).
 
 ## Was dieser Branch bringt
 
-- **Neue Weltgenerierung** für alle neu angelegten Welten („Generation 4“): Flussgebiete mit berechnetem Wasser, Biome nach
-  Höhe, große Gebirgszüge, Lava, Brücken, Steinbrücken, Trittsteine und Furten. Dörfer liegen mindestens 80 Kacheln
-  auseinander, Schmieden in großen Gebirgszügen, Grabinseln vor Seedörfern.
-- **Gelände im Spiel:** begehbare Berge, Dorfwege, Hügel und Dünen, Nebel in der Tiefe, Kamerazoom mit der Höhe.
-- **Bäche** sind schmal und geschwungen, Wege führen als steinige Furt hindurch.
-- **Weltverwaltung:** Welten benennen, umbenennen, löschen.
-- **Gezeitenmutter** haust an See- und Meeresufern. Kein Hort liegt mehr am Dorf oder auf einer kleinen Insel (neue Welten).
-- **Entfernt:** alte Kachelgrafik mit ihrer Option und die Geländeprobe (`MountainProbe`). `MapGenerator` ist jetzt ein
-  einfacher `Node2D` und berechnet nur noch Biome; gezeichnet wird alles von `WorldArtLayer`.
-- **Fliegende Gegner:** Hauptursache behoben, das Protokoll läuft noch mit (siehe TODO).
+**Generation 5 mit Schrägansicht**, umgesetzt als Ganzes nach dem Zielbild.
+- **Darstellung:**
+  - Das Gelände wird schräg von oben gezeichnet, ein Punkt der Höhe h liegt h px weiter oben.
+  - Figuren und Objekte werden mitgehoben. Die Spiellogik bleibt flach.
+  - Berge verdecken, was dahinter liegt. Verdeckte Gegner erscheinen als Silhouette, um jeden Spieler liegt ein
+    durchsichtiger Kreis.
+- **Gelände:**
+  - Begehbare Hänge und unbegehbare Massive bis 1.200, Pässe zwischen den Massiven.
+  - Seltene Flachlandhügel von 150 bis 300, auch als Tafelberge.
+  - Tunnel in eingeschlossene Täler, Wasserfälle, Felsbild wie in der Geländeprobe.
+- **Dörfer:** Form aus dem Gelände, Terrassen für Häuser und Dorfplatz, Bergdörfer im Tal.
+- **Kamera und Sicht:** kein Zoom nach Höhe mehr, dafür Aussichtspunkte mit Steinmann. Dazu Dunst und Talnebel.
+- **Gegner:**
+  - Wegfindung in zwei Stufen, gespawnt wird nur auf erreichbarem Boden.
+  - Abgeschnittene oder festsitzende Gegner werden ersetzt.
+  - Flieger schweben mit Schatten.
+- **Sonst:** bergauf bis 20 % langsamer, Bäume 25 % größer, Reliefkarte.
+
+Einzelheiten und alle offenen Punkte stehen in der Arbeitsliste und unter „Noch offen“ in
+[Gelaende_Zielbild.md](Gelaende_Zielbild.md).
 
 ## Wichtig beim Weiterbauen
 
-- **Begonnene Welten nicht verschieben.** Jede Welt merkt sich ihre Generation (`WorldList`, `MapGenerator.Generation`). Wer
-  die Lage von Gelände, Orten oder Wegen ändert, braucht dafür eigentlich eine neue Generation. Aussehen und Verhalten sind frei
-  änderbar. `map.Basins != null` bedeutet Generation 4 oder neuer. Die Generationen 1–3 sind Entstehungsregeln alter Welten
-  und müssen bleiben.
-  Ausnahme bisher: Die neue Hortregel gilt auch in schon begonnenen Welten der Generation 4. Dort können Horte umgezogen sein
-  und alte Kartenmarkierungen stehen bleiben.
+- **Begonnene Welten nicht verschieben.** Jede Welt merkt sich ihre Generation (`WorldList`, `gen` in `worlds.cfg`).
+  - Der Code kennt nur Generation 5. Die Zweige für die Testwelten 1–4 sind entfernt; solche Welten entstehen mit den
+    aktuellen Regeln neu.
+  - Wer später die Lage von Gelände, Orten oder Wegen ändert, braucht dafür eine neue Generation: `CurrentGeneration`
+    erhöhen und die Regeln über `WorldList.Generation(seed)` unterscheiden.
+  - Aussehen und Verhalten sind frei änderbar.
+- **Gelände als Ganzes denken.** Am Gelände wird nach dem Zielbild gearbeitet, nicht in einzelnen Häppchen.
 - **Geländeentschlüsse** immer gleich in `Generierungsregeln.md` eintragen, auch wenn sie erst geplant sind.
-- **Todos:** Neues formlos in den „Eingang“ der TODO.md, Erledigtes löschen.
+- **Todos:** Neues formlos in den „Eingang“ der TODO.md schreiben, Erledigtes löschen.
+- **Technische Stolperfallen der Schrägansicht:**
+  - Jedes gehobene Zeichenobjekt braucht ein erweitertes Prüfrechteck (`Elevation.Configure`, `CanvasItemSetCustomRect`),
+    sonst verschwindet es hoch oben.
+  - Eigene Shader für Objekte in der Welt binden `Shaders/Lift.gdshaderinc` ein, sonst bleiben sie flach.
+  - Varyings lassen sich im Vertex-Shader nicht als `out`-Parameter übergeben, nur über lokale Variablen.
 - **Entschieden:** Die Entfernung der großen Gebirge vom Start bleibt vorerst so. Der Drachenfriedhof kommt später, seine
   Spielmechanik ist offen.
 
 ## Prüfen
 
-Ein Rundenstart verändert den Spielstand. Testläufe deshalb immer mit eigenem `APPDATA`; die Skripte erledigen das (Git Bash):
+Ein Rundenstart verändert den Spielstand. Testläufe deshalb immer mit eigenem `APPDATA`. Die Skripte erledigen das (Git Bash):
 
 ```
 export GODOT="/c/Pfad/zu/Godot_v4.8-stable_mono_win64_console.exe"
-Tools/Pruefen/karte.sh 7 21 99                          # Kartenprobe ohne Fenster
-Tools/Pruefen/welt.sh a 4 7 --places --only=Uferhort    # Dörfer, Gräber, Horte
-Tools/Pruefen/welt.sh b 4 7 --shots                     # Bilder der Messorte
+Tools/Pruefen/karte.sh 7 3 11                               # Kartenprobe ohne Fenster
+Tools/Pruefen/welt.sh a 7 --places --only=Uferhort          # Dörfer, Gräber, Horte
+Tools/Pruefen/welt.sh b 7 --shots --only=Gebirge,Tunnel     # Bilder von Gebirge und Tunneln
+Tools/Pruefen/welt.sh c 3 --walk --fight                    # Wege ablaufen, Gegner im Gelände
 ```
 
-Alle Optionen stehen in [Gelaende.md](Gelaende.md), Abschnitt „Prüfen“. Nützliche Seeds: 7, 99 und 1882412622 (Generation 4),
-21 (Generation 3).
+Alle Optionen stehen in [Gelaende.md](Gelaende.md), Abschnitt „Prüfen“. Nützliche Seeds für Generation 5 sind 7, 3 und 11. Alle
+drei haben Tunnel in der Nähe, Seed 3 zeigt im Gebirge Gegner auf Felsabsätzen.
 
 ## Noch nicht getestet
 
-- Koop mit mehreren Spielenden im neuen Gelände
-- Trittsteine mit echter Steuerung und eine ganze Fährfahrt
-- Weltverwaltung mit Maus und mit echtem Gamepad (nur simulierte Eingaben)
-- zugefrorene Bäche (nicht im Bild geprüft)
+- Koop mit mehreren Spielenden in der Schrägansicht: durchsichtige Kreise, Talnebel, Aussichtspunkt-Zoom
+- Mit echter Steuerung:
+  - Tempo am Hang,
+  - Tunnel zu Fuß durchqueren,
+  - Aussichtspunkte erreichen.
+- Fliegende Gegner und Skarnyx im Gebirge
+- Wasserfälle im Bild (in den Aufnahmen war keine Stufe im Wasser dabei)
+- Leistung auf schwächerer Hardware. Gemessen wurden im Mittel etwa 6,5 ms je Chunk für das Gelände.
 
 ## Bekannt
 
-- Etwa 7 % der Gegner kommen an Lavarändern nicht an (TODO „Gegner an Uferecken“).
+- Die offenen Punkte der Schrägansicht stehen in [Gelaende_Zielbild.md](Gelaende_Zielbild.md), Abschnitt „Noch offen“.
+  Dazu gehören:
+  - Felsbild im Eisgebirge noch fleckig,
+  - Dorfumriss und Mauer,
+  - Wege durch Massive,
+  - kurze Tunnel als Schlucht.
+- Einzelne Gegner bleiben an Ecken von Ufern und Lavarändern hängen (TODO „Gegner an Uferecken“).
 - Ein Weg, der längs in einem Bach verläuft, ergibt ein längeres Steinfeld.
-- In alten Welten kann ein Hort nah an einem Dorf liegen, und im Eis kann eine grüne Palmeninsel vorkommen.
-- `Forge_Hearth`, `Forge_Pillar` und `Forge_Anvil` (`Assets/World/Places`) nutzt seit dem Löschen der Geländeprobe nichts mehr.
