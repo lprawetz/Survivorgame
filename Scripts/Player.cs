@@ -390,7 +390,8 @@ namespace SurvivorGame
             }
             else
             {
-                Velocity = direction * _baseMoveSpeed * _moveSpeedMultiplier * (Abilities?.MoveSpeedMultiplier ?? 1f) * SlowFactor + ExternalPull;
+                Velocity = direction * _baseMoveSpeed * _moveSpeedMultiplier * (Abilities?.MoveSpeedMultiplier ?? 1f) * SlowFactor
+                         * Terrain.Elevation.SlopeFactor(GlobalPosition, direction) + ExternalPull;
             }
             MoveAndSlide();
 

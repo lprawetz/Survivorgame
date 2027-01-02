@@ -164,7 +164,8 @@ namespace SurvivorGame.Combat
 
         protected Sprite2D Sprite => _sprite;
         /// <summary>Tempo inklusive Verlangsamung und Antreiben (Blutpfahl).</summary>
-        protected float EffectiveSpeed => MovementSpeed * _slowFactor * _rallySpeed;
+        protected float EffectiveSpeed => MovementSpeed * _slowFactor * _rallySpeed * (Flying ? 1f : _slope);
+        private float _slope = 1f;   // bergauf abseits der Wege langsamer (Terrain.Elevation.SlopeFactor), je Bild einmal
         /// <summary>Schadensfaktor aus Schwächung und Antreiben (für Geschosse).</summary>
         protected float DamageMultiplier => _weakenFactor * _rallyDamage;
 
@@ -250,6 +251,7 @@ namespace SurvivorGame.Combat
             }
             UpdateAggro(dt, nearest, distSq);
             Target = _aggro;
+            _slope = Terrain.Elevation.SlopeFactor(GlobalPosition, Velocity - _knockback);
             Vector2? goal = Target == null ? null : Abilities.SkillDecoy.FindLure(GlobalPosition) ?? Target.GlobalPosition;
 
             if (_leader != null && (!IsInstanceValid(_leader) || _leader._dead)) _leader = null;
@@ -405,15 +407,22 @@ namespace SurvivorGame.Combat
 
         // ─── Verhalten (für Unterstützer, Fernkämpfer, Totems) ───────────
 
-        /// <summary>Darf die Wegfindung die Laufrichtung ändern (nicht bei Sturmangriffen)?</summary>
-        protected virtual bool UsesPathfinding => !IsBoss;
+        /// <summary>
+        /// Darf die Wegfindung die Laufrichtung ändern? Alle Gegner, die laufen – auch Bosse (außer beim Sturmangriff,
+        /// siehe CryptLordEnemy); Flieger brauchen keine.
+        /// </summary>
+        protected virtual bool UsesPathfinding => !Flying;
 
-        /// <summary>Will der Gegner zu seinem Spieler, steht aber etwas im Weg, läuft er außen herum (NavField).</summary>
+        /// <summary>
+        /// Will der Gegner zu seinem Spieler, steht aber etwas im Weg, läuft er außen herum: erst das feine Feld (NavField:
+        /// Häuser, Bäume, Felsen in der Nähe), sonst das grobe Geländefeld (TerrainNav: Massive, Felswände, Seen, weit).
+        /// </summary>
         private Vector2 AroundObstacles(Vector2 wish, Vector2 toGoal, Vector2 goal)
         {
             if (!UsesPathfinding || wish == Vector2.Zero || Target == null || goal != Target.GlobalPosition) return wish;
             if (wish.Dot(toGoal) < 0.5f * wish.Length() * toGoal.Length()) return wish; // weicht aus oder kreist
-            return NavField.Instance?.TryDirection(Target, GlobalPosition, out Vector2 dir) == true ? dir * wish.Length() : wish;
+            if (NavField.Instance?.TryDirection(Target, GlobalPosition, out Vector2 dir) == true) return dir * wish.Length();
+            return TerrainNav.Instance?.TryDirection(Target, GlobalPosition, out dir) == true ? dir * wish.Length() : wish;
         }
 
         /// <summary>Gewünschte Geschwindigkeit Richtung Ziel (Standard: direkt drauf zu).</summary>

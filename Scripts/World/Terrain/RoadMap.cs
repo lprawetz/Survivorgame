@@ -11,7 +11,7 @@ namespace SurvivorGame.Terrain
     /// Der Weg führt von Tor zu Tor und wird auf einem 128-px-Raster gesucht: Wasser ist gesperrt, steile Hänge sind
     /// teuer – so folgt er dem Gelände und quert Berge dort, wo es am sanftesten hinübergeht. Er bleibt innerhalb der
     /// Dorfzellen seiner beiden Enden, deshalb genügt es, je Chunk die Dörfer der Nachbarzellen zu kennen.
-    /// Findet sich kein trockener Weg, gibt es keinen. Ab Generation 4 dürfen Wege Flüsse und Lavaströme auf Brücken queren
+    /// Findet sich kein trockener Weg, gibt es keinen. Wege dürfen Flüsse und Lavaströme auf Brücken queren
     /// (<see cref="Leap"/>, <see cref="Crossing"/>) und winden sich im Gebirge zwischen den Felskuppen hindurch.
     /// </summary>
     public sealed class RoadMap
@@ -154,7 +154,7 @@ namespace SurvivorGame.Terrain
                 if (path == null) { Failed++; return null; }
                 path.Insert(0, a.Position + da * (a.Radius + 40f));
                 path.Add(b.Position + db * (b.Radius + 40f));
-                var bridges = _map.Basins != null ? Span(path) : null;
+                var bridges = Span(path);
                 var smooth = Soften(path);
                 if (!Clear(smooth, shut)) continue;
                 if (bridges is { Count: > 0 }) _bridges[smooth] = bridges;
@@ -217,16 +217,17 @@ namespace SurvivorGame.Terrain
                 BiomeType.Swamp       => 1.6f,
                 _                     => 1f,
             };
-            if (v > 0f && (_map.Basins != null || _map.MaybeWater(tx, ty)))   // Abstand zum Ufer halten (die Uferlinie ist bis zu 42 px verschoben)
+            if (v > 0f)   // Abstand zum Ufer halten (die Uferlinie ist bis zu 42 px verschoben)
                 foreach (var (dx, dy) in new[] { (2, 0), (-2, 0), (0, 2), (0, -2) })
                     if (_map.NaturalBiome(tx + dx, ty + dy) is BiomeType.Water or BiomeType.Lava) { v = 0f; break; }
-            if (v > 0f && _map.Basins != null)
+            if (v > 0f)
             {
                 // Im Gebirge um die Felskuppen herum und in weiteren Bögen
                 float h = _terrain.BaseHeight(p), high = TerrainMap.Smooth(70f, 170f, h);
                 v += 2.2f * _terrain.RockAt(p, h);
                 if (_map.Basins.IsFord(tx, ty)) v += 8f;       // über Flüsse lieber eine Brücke; Bäche queren Wege als Furt
-                v *= 1f + 3.5f * high * Mathf.Max(0f, _terrain.Noise(p.X / 760f, p.Y / 760f, 57) + 0.1f);
+                // schwach: Die Form des Geländes (Sättel) soll den Weg bestimmen, nicht das Rauschen
+                v *= 1f + 0.8f * high * Mathf.Max(0f, _terrain.Noise(p.X / 760f, p.Y / 760f, 57) + 0.1f);
             }
             if (v > 0f) v *= 1f + 0.7f * Mathf.Max(0f, _terrain.Noise(p.X / 800f, p.Y / 800f, 51));   // leichte Bögen
             return _ground[n] = v;
@@ -240,6 +241,7 @@ namespace SurvivorGame.Terrain
 
         private const int   LeapMax = 7;              // längste Brücke in Rasterschritten
         private const int   LeapEvery = 4;            // Brücken nur auf jeder vierten Rasterlinie: So teilen sich Wege eine, statt dicht nebeneinander zu bauen
+        private const float Climb = 30f;              // px Umweg je Höhenmeter
         private const float BridgeCost = 350f, LavaCost = 1800f;   // so viel Umweg nimmt ein Weg in Kauf, um sie zu sparen
 
         /// <summary>Geradeaus über einen Fluss oder Lavastrom: der erste freie Punkt dahinter, null = kein schmaler Lauf.</summary>
@@ -326,7 +328,7 @@ namespace SurvivorGame.Terrain
                 if (n == goal) break;
                 float g = cost[Id(n)];
                 if (f > g + Point(n).DistanceTo(to) + 1f) continue;   // veraltet
-                if (_map.Basins != null && n != start)
+                if (n != start)
                     for (int k = 0; k < 4; k++)
                     {
                         if (Leap(n, Dirs[k], out float toll) is not { } m || m == goal || m.X < min.X || m.Y < min.Y || m.X > max.X || m.Y > max.Y || !Free(m)) continue;
@@ -343,14 +345,18 @@ namespace SurvivorGame.Terrain
                     if (Mathf.Abs(d.X) + Mathf.Abs(d.Y) == 3 && (Ground(n + new Vector2I(d.X / 2, d.Y / 2)) == 0f || Ground(n + new Vector2I(Mathf.Sign(d.X), Mathf.Sign(d.Y))) == 0f)) continue;
                     float len = new Vector2(d.X, d.Y).Length() * Grid;
                     float grade = Mathf.Abs(H(m) - H(n)) / len;
-                    float c = g + len * (Mathf.Max(1f, Ground(m)) + (_map.Basins != null ? 60f : 14f) * grade * grade);
+                    float c = g + len * (Mathf.Max(1f, Ground(m)) + 60f * grade * grade);
+                    // Jeder Höhenmeter kostet hinauf und hinab: So geht ein Weg über den niedrigsten Punkt des
+                    // Kamms, den Sattel, statt schräg über eine hohe Schulter
+                    c += Climb * Mathf.Abs(H(m) - H(n));
                     int i = Id(m);
                     if (c >= cost[i]) continue;
                     cost[i] = c; prev[i] = Id(n);
                     open.Enqueue(m, c + Point(m).DistanceTo(to));
                 }
             }
-            if (cost[Id(goal)] == float.MaxValue || cost[Id(goal)] > from.DistanceTo(to) * 3.2f + 1500f) return null;   // unmöglich oder absurd lang
+            // unmöglich oder absurd lang (bis zu 400 Höhenmeter zählen nicht als Umweg)
+            if (cost[Id(goal)] == float.MaxValue || cost[Id(goal)] > from.DistanceTo(to) * 3.2f + 1500f + Climb * 400f) return null;
             var path = new List<Vector2>();
             for (int i = Id(goal); i >= 0; i = prev[i]) path.Add(Point(new Vector2I(i % w + min.X, i / w + min.Y)));
             path.Reverse();

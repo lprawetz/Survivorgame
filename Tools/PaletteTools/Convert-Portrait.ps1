@@ -48,7 +48,7 @@ if ($Size -gt 0) {
 
 switch ($Preset) {
     "Thalira" {
-        # Türkis -> Tiefblau (Lichter eisblau), Haut dunkler/goldener; siehe Docs/Werdegang/Thalira/README.md
+        # Türkis -> Tiefblau (Lichter eisblau), Haut dunkler/goldener; siehe Docs/Palette_pro_Charakter.md (Umrechnung je Figur)
         [PortraitQuant]::ExcludeColors([string[]]@("Tiefbraun_1"))   # Farbe 65 kam erst später; so bleibt die Fassung bitgenau
         [PortraitQuant]::SkinDarken = 0.08
         [PortraitQuant]::SkinChromaCap = 0.065
@@ -61,12 +61,12 @@ switch ($Preset) {
         $img.Dispose(); $img = $recolored
     }
     "Esmeralda" {
-        # Hintergrund warm halten: kein blauschwarzes Kühlgrau, kein dunkles Grün; siehe Docs/Werdegang/Esmeralda/README.md
+        # Hintergrund warm halten: kein blauschwarzes Kühlgrau, kein dunkles Grün; siehe Docs/Palette_pro_Charakter.md (Umrechnung je Figur)
         # Tiefbraun_1 (Farbe 65) gesperrt: Nutzer bevorzugt die Fassung mit leichtem Pflaumenstich im Hintergrund
         [PortraitQuant]::ExcludeColors([string[]]@("Kuehlgrau_1", "Gras_1", "Tiefbraun_1"))
     }
     "Rusk" {
-        # Warme Schatten über Tiefbraun (kein Blau/Grün/Weinrot im Dunkeln), Lavarisse Richtung Bernstein; siehe Docs/Werdegang/Rusk/README.md
+        # Warme Schatten über Tiefbraun (kein Blau/Grün/Weinrot im Dunkeln), Lavarisse Richtung Bernstein; siehe Docs/Palette_pro_Charakter.md (Umrechnung je Figur)
         [PortraitQuant]::ExcludeColors([string[]]@("Kuehlgrau_1", "Gras_1", "Gefahr_1"))
         # Farbtöne 25–85°, ab Sättigung 0,04 -> Zielfarbton 65°, Sättigung ×2, Helligkeit +0,18
         $glow = [PortraitQuant]::BoostGlow($img, 25, 85, 0.04, 65, 2.0, 0.18)
@@ -75,11 +75,11 @@ switch ($Preset) {
         $Pixelate = 256; $Sharpen = 0.8; $SharpenSize = 256
     }
     "Vehyr" {
-        # Türkis bleibt XP/Obelisk vorbehalten, dunkles Gras machte den Umhang zu grün; siehe Docs/Werdegang/Vehyr/README.md
+        # Türkis bleibt XP/Obelisk vorbehalten, dunkles Gras machte den Umhang zu grün; siehe Docs/Palette_pro_Charakter.md (Umrechnung je Figur)
         [PortraitQuant]::ExcludeColors([string[]]@("Tuerkis_1", "Tuerkis_2", "Tuerkis_3", "Tuerkis_4", "Tuerkis_5", "Gras_1", "Gras_2"))
     }
     "Morvaine" {
-        # Kein Grün/Türkis im nächtlichen Friedhof; Violett der Robe kräftiger (Tod-Reihe); siehe Docs/Werdegang/Morvaine/README.md
+        # Kein Grün/Türkis im nächtlichen Friedhof; Violett der Robe kräftiger (Tod-Reihe); siehe Docs/Palette_pro_Charakter.md (Umrechnung je Figur)
         [PortraitQuant]::ExcludeColors([string[]]@("Gras_1", "Gras_2", "Tuerkis_1", "Tuerkis_2", "Tuerkis_3", "Tuerkis_4", "Tuerkis_5"))
         # Violett-Töne 290–355° ab Sättigung 0,03 -> Zielfarbton 322°, Sättigung ×2, Helligkeit +0,03 (kräftiges Tod-Violett)
         $v = [PortraitQuant]::BoostGlow($img, 290, 355, 0.03, 322, 2.0, 0.03); $img.Dispose(); $img = $v

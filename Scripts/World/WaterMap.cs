@@ -24,9 +24,9 @@ namespace SurvivorGame
 
         private readonly MapGenerator _map;
         private readonly float _tile;
-        private readonly bool _wrap;   // wie „basins“ im Shader
 
-        public WaterMap(MapGenerator map) { _map = map; _tile = map.TileSizePx; _wrap = map.Basins != null; }
+
+        public WaterMap(MapGenerator map) { _map = map; _tile = map.TileSizePx; }
 
         public static bool IsOpenWater(BiomeType b) => b == BiomeType.Water;
 
@@ -210,7 +210,7 @@ namespace SurvivorGame
 
         private float Hash(float x, float y)
         {
-            if (_wrap) { x -= 289f * Mathf.Floor(x / 289f); y -= 289f * Mathf.Floor(y / 289f); }
+            x -= 289f * Mathf.Floor(x / 289f); y -= 289f * Mathf.Floor(y / 289f);   // wie im Shader
             x = Fract(x * 123.34f); y = Fract(y * 456.21f);
             float d = x * (x + 45.32f) + y * (y + 45.32f);
             return Fract((x + d) * (y + d));

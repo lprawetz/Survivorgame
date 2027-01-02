@@ -32,20 +32,20 @@ switch ($Preset) {
     "Skarnyx" {
         # Gewitterwolke: Körper Kühlgrau, Flughaut Neutral (mit bräunlichem Neutral_5, vom Nutzer gewählt), Bauch/Licht Wind,
         # Augen Bernstein. Die Risse in Flügeln und Kamm werden türkis (Nutzerwunsch), nur über -Map, nicht im Abgleich.
-        # Kein Gefahr_4 (Signalrot), keine Tod-Reihe (Morvaine). Siehe Docs/Werdegang/Skarnyx/README.md
+        # Kein Gefahr_4 (Signalrot), keine Tod-Reihe (Morvaine). Siehe Docs/Palette_pro_Charakter.md (Umrechnung je Figur)
         if ($Allow.Count -eq 0) { $Allow = @("Neutral_1-6", "Kuehlgrau_1-3", "Wind_1-4", "Bernstein_3-5", "Gefahr_1", "Erde_1") }
         if ($Map.Count -eq 0) { $Map = @("EBDF9E=Tuerkis_4", "C2B391=Tuerkis_3") }
     }
     "Vehyr" {
         # Wie das Porträt: Umhang Grau-Oliv (Kühlgrau + Stein), Haar/Wind Wind_1-4, Haut Erde. Neutral_3-6 gesperrt (wirken violett
-        # auf Schal und Haar), Türkis gesperrt (XP/Obelisk). Ohne Stein werden die Mittelgraus rostig (Erde). Siehe Docs/Werdegang/Vehyr/README.md
+        # auf Schal und Haar), Türkis gesperrt (XP/Obelisk). Ohne Stein werden die Mittelgraus rostig (Erde). Siehe Docs/Palette_pro_Charakter.md (Umrechnung je Figur)
         if ($Allow.Count -eq 0) { $Allow = @("Neutral_1-2", "Neutral_7", "Kuehlgrau_1-3", "Stein_1-3", "Wind_1-4", "Erde_1-4", "Bernstein_1-2", "Tiefbraun_1") }
     }
     "Morvaine" {
         # Wie das Porträt: Umhang Kühlgrau/Neutral_1, Robe tiefes Violett (Tod), Gesicht/Hände Wind, Gürtel Erde.
         # Die Robe der Vorlage ist gedecktes Lavendel und fiele im Abgleich auf Kühlgrau. Deshalb werden ihre Farben
         # nach Helligkeit fest zugeordnet: dunkel Tod_1, Mitte Neutral_2/Tod_2, Licht Tod_3. Türkis/Gras gesperrt.
-        # Siehe Docs/Werdegang/Morvaine/README.md
+        # Siehe Docs/Palette_pro_Charakter.md (Umrechnung je Figur)
         if ($Allow.Count -eq 0) { $Allow = @("Neutral_1-2", "Kuehlgrau_1-3", "Wind_1-4", "Tod_1-6", "Gefahr_1", "Erde_1-2", "Tiefbraun_1") }
         if ($Map.Count -eq 0) {
             $robe = [ordered]@{

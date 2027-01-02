@@ -58,3 +58,65 @@ Bildübersicht: `Palette_pro_Charakter.png` (Anteilsbalken und alle Farben ab 0,
 - **Pixelgrad:**
   - Esmeralda und Rusk haben etwa 4-px-Blöcke.
   - Thalira, Vehyr und Morvaine behalten ihr gröberes Raster aus der Vorlage.
+
+## Umrechnung je Figur
+
+Was die Presets in `Tools/PaletteTools/Convert-Portrait.ps1` und `Convert-Sprite.ps1` einstellen, und warum. Die
+Vergleichsbilder der einzelnen Schritte sind gelöscht (Git-Historie bis 02.01.2027, `Docs/Werdegang`).
+
+**Gemeinsam für Porträts:** volle Auflösung (1024 px), Floyd-Steinberg-Dithering in OKLab (serpentinenförmig, Stärke 0,8),
+Helligkeitsgewichtung 1,2. Neu erzeugen mit
+`Convert-Portrait.ps1 -Source …_portrait.jpg -Output …_portrait_pixel.png -Preset <Name>`.
+**Sprites:** ohne Dithering, der Umriss liegt außen.
+`Convert-Sprite.ps1 -Source …_draft.png -Output …_sprite.png -Preset <Name>`.
+Animationen: `Tools/WorldArt/New-SpriteAnim.ps1 -Sprite …_sprite.png` (12 Bilder: Stand 0–3, Laufen 4–9, Treffer 10–11).
+
+### Esmeralda
+- Gesperrt: Kühlgrau_1 (sonst wird der Hintergrund bläulich-violett), Gras_1 (sonst dunkles Grün), Tiefbraun_1 (kam später
+  dazu; so bleibt das Porträt bitgenau).
+- Kein Umfärben. Das Signalrot Gefahr_4 in Flamme und Haarspitzen ist bewusst erlaubt.
+- Die Fassung mit Tiefbraun war näher am Original. Gewählt wurde trotzdem der warme Hintergrund über Neutral_1, Stein_1 und Erde_1.
+
+### Rusk
+- Für Rusk wurde die Palette um Farbe 65 **Tiefbraun_1** erweitert (#221810). Bei L 0,26 blieb ein Lilastich, L 0,22 behebt ihn.
+- Gesperrt: Kühlgrau_1, Gras_1, Gefahr_1. Erde_1 muss erlaubt bleiben, sonst werden die Risse fleckig rot.
+- Lavarisse (`BoostGlow`): Farbtöne 25–85°, ab Sättigung 0,04 → Zielfarbton 65° (Bernstein), Sättigung ×2, Helligkeit +0,18.
+- Verpixeln: Raster 256 (4-px-Blöcke wie Esmeralda), mit harten Kanten zurück auf 1024 px. Danach nur die Helligkeit
+  (OKLab-L) nachschärfen, Stärke 0,8, so entstehen keine Farbsäume. Im kleinen Raster zu dithern wirkte zu rauschig.
+
+### Thalira
+- Palette mit 64 Farben: Das Preset sperrt Tiefbraun_1.
+- Umfärben (OKLCH): Türkis wird Tiefblau, damit Türkis XP und Obelisken vorbehalten bleibt. Farbtöne 150–240° → Zielfarbton
+  255° (dunkel) bzw. 245° (hell), Abdunkeln 0,16, Sättigung ×2,3 (dunkel) bzw. ×1,3 (hell). Eine bloße Drehung schoss über
+  Blau hinaus ins Lila.
+- Haut: Farbtöne −15–90° → 55°, Sättigung ×7 (gedeckelt bei 0,065), Abdunkeln 0,08, Glanzlicht-Dämpfung 0,5. Blasse Pixel zählen
+  als Haut, wenn ihre Umgebung (Radius 28 px) überwiegend Haut ist. Ergebnis: goldener Teint, ohne orange Wangen.
+- Das gröbere Raster der Vorlage (etwa 8 px) bleibt, feinere Details lassen sich nicht zurückholen.
+
+### Vehyr
+- Porträt: Gesperrt sind Türkis_1–5 und Gras_1–2, sonst bekommen Umhang und Felsen türkisgrüne Sprenkel. Die Haut läuft über
+  Erde, Stein und Neutral statt über die Haut-Reihe. Das eigene Pixelraster bleibt.
+- Sprite: Erlaubt sind Neutral_1–2, Neutral_7, Kühlgrau_1–3, Stein_1–3, Wind_1–4, Erde_1–4, Bernstein_1–2 und Tiefbraun_1.
+  - Neutral_3–6 sind gesperrt, weil sie Schal und Haar violett färben.
+  - Stein bleibt erlaubt, sonst werden die Mittelgraus des Umhangs rostig.
+- Animation im normalen Stil mit Schritten (sichtbare Stiefel).
+
+### Morvaine
+- Porträt: Gesperrt sind Gras_1–2 und Türkis_1–5 (kein Grün im nächtlichen Friedhof). Das Violett der Robe wird über
+  `BoostGlow` verstärkt: Farbtöne 290–355°, ab Sättigung 0,03 → 322°, Sättigung ×2, Helligkeit +0,03. Das verbindet sie mit
+  der Tod-Reihe, ×1,5 war zu schwach. Das eigene Pixelraster bleibt.
+- Sprite: Die Robenfarben werden fest nach Helligkeit zugeordnet (`-Map`): dunkel → Tod_1, Mitte → Neutral_2, Falten → Tod_2,
+  Lichter → Tod_3.
+  - Beim reinen Abgleich würde die Lavendel-Robe grau.
+  - Eine kräftigere Zuordnung wirkte grell magenta.
+  - Erlaubt sind Neutral_1–2, Kühlgrau_1–3, Wind_1–4, Tod_1–6, Gefahr_1, Erde_1–2 und Tiefbraun_1.
+- Animation mit `-Schweben` (keine Beine). Im Stehen hebt und senkt sie sich um bis zu 2 px. Beim Laufen gleitet sie leicht
+  vorgebeugt, der Saum weht nach hinten (unten bis 4 px).
+
+### Skarnyx (Boss, 192 × 192)
+- Vorlage aus Retro Diffusion.
+- Farbplan:
+  - Körper Kühlgrau, Bauch und Lichter Wind, Augen Bernstein_4.
+  - Flughaut Neutral bis zum bräunlichen Neutral_5. Ohne Neutral_5 wird das Tier blau, die braune Fassung ist gewählt.
+  - Risse in Flügeln und Kamm türkis (Türkis_3–4). Das ist eine bewusste Ausnahme, Türkis kommt nur über `-Map` ins Bild.
+- Gesperrt: Gefahr_4 (Signalrot) und die Tod-Reihe (Morvaine).

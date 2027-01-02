@@ -12,6 +12,8 @@ uniform float fog_eye = 0.0;        // Höhe der Gruppe
 uniform float fog_reach = 1.0;      // so viel tiefer als üblich muss etwas liegen, um im Nebel zu verschwinden
 uniform float fog_strength = 0.0;   // 0 = unten (kein Nebel), 1 = hoch oben im Gebirge
 uniform vec3  fog_color = vec3(0.71, 0.83, 0.86);
+uniform bool  haze_on = false;      // immer leichter Dunst nach Entfernung zur Bildmitte
+uniform vec2  haze_center;
 
 vec4 terrain(vec2 q)
 {
@@ -31,12 +33,16 @@ float fogNoise(vec2 p)
 
 // Nebel an einem Punkt p der Höhe h: nur, was deutlich tiefer liegt als die Gruppe, dazu ziehende Bänke.
 // In Stufen, damit es zur Pixelgrafik passt.
+// Dazu kommt leichter Dunst nach Entfernung (unabhängig von den Spielern); fog_eye ist die Höhe
+// des tiefsten Spielers: Solange einer unten ist, bleibt das Tal klar.
 float heightFog(vec2 p, float h, float time)
 {
-	if (fog_strength <= 0.0) return 0.0;
+	float haze = haze_on ? smoothstep(700.0, 2400.0, distance(p, haze_center)) * 0.30 : 0.0;
+	if (fog_strength <= 0.0 && haze <= 0.0) return 0.0;
 	float below = (fog_eye - h) / fog_reach;
 	float base = smoothstep(70.0, 220.0, below) * 0.66;
 	float n = fogNoise(p * 0.0021 + vec2(time * 0.020, time * 0.008)) * 0.65 + fogNoise(p * 0.0052 - vec2(time * 0.013, 0.0)) * 0.35;
 	float bank = smoothstep(0.48, 0.70, n) * smoothstep(50.0, 160.0, below) * 0.50;
-	return floor((1.0 - (1.0 - base) * (1.0 - bank)) * fog_strength * 8.0 + 0.5) / 8.0;
+	float valley = (1.0 - (1.0 - base) * (1.0 - bank)) * fog_strength;
+	return floor((1.0 - (1.0 - valley) * (1.0 - haze)) * 8.0 + 0.5) / 8.0;
 }

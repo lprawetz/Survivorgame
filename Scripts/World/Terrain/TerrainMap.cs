@@ -10,35 +10,31 @@ namespace SurvivorGame.Terrain
     public sealed class TerrainChunk
     {
         public Vector2I Chunk;
-        public bool  Empty;       // weder Berg noch Hügel noch Weg: überall flach und frei
         public bool  HasWalls;
+        // Height, Road und Rock gelten je Bildpunkt (projiziert), Ground, GroundRoad und GroundRock je Bodenpunkt
         public float[] Height;    // sichtbare Höhe je Texel (Side × Side, mit 1 Texel Rand)
         public float[] Road;      // Abstand zum nächsten Weg (px, höchstens TerrainMap.RoadReach)
-        public float[] Rock;      // 0 … 1: Felskuppe
-        public bool[]  Wall;      // Felswand je Kollisionszelle (16 px)
+        public float[] Rock;      // 0 … 1: Felskuppe, zusätzlich + 2 an Felswänden
+        public bool[]  Wall;      // Felswand je Kollisionszelle (16 px, am Boden)
+        public float[] Ground;
+        public float[] GroundRoad;
+        public float[] GroundRock;      // im Tunnel: 10 + Gangboden / 256 (Shaders/Lift.gdshaderinc, floorH)
+        public float[] Floor;           // Gangboden im Tunnel (sonst NaN), null = kein Tunnel im Chunk
     }
 
     /// <summary>
-    /// Gelände der Spielwelt: Berge steigen vom Fuß bis zum Gipfel an, dazwischen Felsstufen, die den Weg versperren.
+    /// Gelände der Spielwelt (Docs/Gelaende.md, Docs/Gelaende_Zielbild.md). Die Höhe gilt am Boden und wird je Spalte
+    /// schräg von oben projiziert (Bildpunkt s = p − (0, h)): Südhänge werden gestreckt, Nordhänge gestaucht, was hinter
+    /// einem Kamm liegt, ist verdeckt. Der Shader liest Biom und Wasser bei s + (0, Höhe), Figuren werden um die Bodenhöhe
+    /// nach oben versetzt gezeichnet (Elevation).
     ///
-    /// Alles liegt in Bildkoordinaten: height(s) ist die Höhe des Bodens, den man am Punkt s sieht. Weil begehbare
-    /// Hänge nichts verdecken, laufen Figuren, Geschosse und Beute weiter auf derselben Ebene wie bisher; nur
-    /// Bodenbild, Bewuchs und Felswände richten sich nach der Höhe.
+    ///   1. Grundform – Höhe der Flussgebiete (Generation.BasinMap), weich zwischen den Gitterpunkten, dazu die scharfe Form
+    ///                  von Massiven und Kuppen (BasinWorld.CoreShape, HillShape).
+    ///   2. Relief    – Felskuppen (<see cref="Outcrop"/>) und leichte Unebenheit; um Wege und Orte laufen sie aus (Calm).
+    ///   3. Orte      – Dörfer auf Terrassen, Felskessel der Schmieden, Einschnitte vor Tunneln.
+    ///   4. Wände     – gesperrt ist, was am Boden steiler als <see cref="Walkable"/> ist, und jedes Massiv; auf Wegen nie.
     ///
-    /// In Welten aus Flussgebieten (Generation 4) kommt die Grundform direkt aus Generation.Basin.Height.
-    ///
-    ///   1. Grundform – Anteil von Gebirgskacheln in der Umgebung, weich gemittelt (Gitter von 4 Kacheln):
-    ///                  außen 0, tief im Gebirge <see cref="PeakHeight"/>. Hänge bleiben dadurch überall begehbar.
-    ///   2. Relief    – sanfte Buckel und einzelne Felskuppen. Deren Rand ist abschnittsweise Wand, abschnittsweise
-    ///                  Hang, so kommt man fast überall irgendwo hinauf.
-    ///   3. Wände     – nach Süden fällt die sichtbare Höhe höchstens 1 px je px (senkrechte Wand). Ein Durchlauf von
-    ///                  Nord nach Süd macht aus jeder Stufe eine Felswand, die genau so hoch gezeichnet wird, wie sie ist.
-    ///
-    ///   4. Hügel     – in Wiese und Wald sanfte Kuppen, in der Wüste Dünen (<see cref="Rolling"/>). Nur Form für Licht und
-    ///                  Schatten, nie Wand. BaseHeight kennt sie nicht: Wege und Orte bestehender Welten bleiben, wo sie sind.
-    ///
-    /// Um Dörfer, Wege, Verstecke, Horte und Schmieden gibt es keine Felskuppen (Calm). Alles folgt aus dem
-    /// Seed und hängt nicht davon ab, in welcher Reihenfolge Chunks entstehen.
+    /// Alles folgt aus dem Seed und hängt nicht davon ab, in welcher Reihenfolge Chunks entstehen.
     /// </summary>
     public sealed class TerrainMap
     {
@@ -47,7 +43,6 @@ namespace SurvivorGame.Terrain
         public const int   Side  = Inner + 2;     // mit Rand (weiche Filterung über die Chunkgrenze)
         public const int   WallStep  = 16;        // px je Kollisionszelle
         public const int   WallCells = 64;
-        public const float PeakHeight = 480f;
         public const float RoadReach  = 256f;
         public const float RoadFree   = 76f;      // so nah am Weg gilt kein Hang als Wand
 
@@ -55,17 +50,18 @@ namespace SurvivorGame.Terrain
         public const float TreeLine  = 150f;      // darunter Bergwald
         public const float ShrubLine = 250f;      // bis hier Sträucher, darüber Geröll und Fels
 
-        private const int   North   = 88;         // Texel Vorlauf nach Norden (höchste Wand)
-        private const float Fall    = 0.97f;      // Höhenverlust je px in einer Wand
+        public const int South = 164;             // Texel Vorlauf nach Süden: so hoch kann Boden ins Bild ragen (gut BasinWorld.CoreTop)
+        public const float Walkable = 0.9f;       // steilste begehbare Bodensteigung
         private const int   Lattice = 4;          // Kacheln je Gitterpunkt der Grundform
 
         private readonly MapGenerator _map;
         private readonly float _chunkPx, _latticePx;
         private readonly int _seed;
-        private readonly Dictionary<Vector2I, BiomeType> _biome = new();
         private readonly Dictionary<Vector2I, Vector3> _soft = new();
-        private readonly Dictionary<Vector2I, float> _mass = new();
         private readonly Dictionary<Vector2I, TerrainChunk> _chunks = new();
+
+        /// <summary>Die Welt aus Flussgebieten: Dort steht die Höhe fest, das Biom folgt ihr.</summary>
+        private readonly Generation.BasinMap _basins;
 
         public RoadMap Roads { get; }
 
@@ -77,11 +73,14 @@ namespace SurvivorGame.Terrain
             _chunkPx = map.ChunkSize * map.TileSizePx;
             _latticePx = Lattice * map.TileSizePx;
             Roads = new RoadMap(map, this);
+            Tunnels = new TunnelMap(_basins);
         }
+
+        /// <summary>Tunnel durch Massive.</summary>
+        public TunnelMap Tunnels { get; }
 
         // ─── Grundform ────────────────────────────────────────────────────
 
-        private static readonly float[] Bell = MakeBell(6, 3f);
         private static float[] MakeBell(int r, float sigma)
         {
             var w = new float[2 * r + 1];
@@ -91,21 +90,9 @@ namespace SurvivorGame.Terrain
             return w;
         }
 
-        private BiomeType BiomeOf(int x, int y)
-        {
-            if (_basins != null) return _basins.CellBiome(x, y);
-            var key = new Vector2I(x, y);
-            return _biome.TryGetValue(key, out var v) ? v : _biome[key] = _map.NaturalBiome(x * Lattice, y * Lattice);
-        }
-
-        /// <summary>Welt aus Flussgebieten (ab Generation 4): Dort steht die Höhe fest und das Biom folgt ihr, nicht umgekehrt.</summary>
-        private readonly Generation.BasinMap _basins;
-
-        private bool High(int x, int y) => BiomeOf(x, y) is BiomeType.Mountains or BiomeType.IceMountain;
-
         private static readonly float[] SoftBell = MakeBell(2, 1f);
 
-        /// <summary>Anteil von Hügelland (x: Wiese und Wald) Dünen (y: Wüste) und Hochebene (z) um einen Gitterpunkt.</summary>
+        /// <summary>Anteil von Wiese und Wald (x), Wüste (y) und Hochebene (z) um einen Gitterpunkt.</summary>
         private Vector3 Soft(int x, int y)
         {
             var key = new Vector2I(x, y);
@@ -114,54 +101,17 @@ namespace SurvivorGame.Terrain
                 for (int i = -2; i <= 2; i++)
                 {
                     float w = SoftBell[i + 2] * SoftBell[j + 2];
-                    var b = BiomeOf(x + i, y + j);
+                    var b = _basins.CellBiome(x + i, y + j);
                     if (b is BiomeType.Meadow or BiomeType.Forest) v.X += w;
                     else if (b is BiomeType.Desert) v.Y += w;
-                    else if (_basins != null && b is BiomeType.Highland or BiomeType.IceWaste or BiomeType.AshPlain) v.Z += w;
+                    else if (b is BiomeType.Highland or BiomeType.IceWaste or BiomeType.AshPlain) v.Z += w;
                 }
             if (_soft.Count > 200_000) _soft.Clear();
             return _soft[key] = v;
         }
 
-        /// <summary>
-        /// Sanfte Hügel (bis etwa 75 px hoch) und Dünen (bis etwa 55 px, flache Seite nach Westen). land = Anteile aus Soft;
-        /// zum Rand des Bioms hin laufen sie aus, damit Ufer und Sümpfe flach bleiben.
-        /// </summary>
-        private float Rolling(Vector2 p, Vector3 land)
-        {
-            float h = 0f, grass = Smooth(0.5f, 1f, land.X), sand = Smooth(0.5f, 1f, land.Y);
-            if (grass > 0f)
-                h += grass * 75f * Smooth(-0.45f, 0.65f, 0.8f * Noise(p.X / 900f, p.Y / 760f, 51) + 0.22f * Noise(p.X / 380f, p.Y / 340f, 52));
-            if (sand > 0f)
-            {
-                float u = (p.X * 0.9f + p.Y * 0.35f) / 620f + 0.5f * Noise(p.X / 1400f, p.Y / 1400f, 53);
-                u -= MathF.Floor(u);
-                float ridge = u < 0.66f ? Smooth(0f, 0.66f, u) : 1f - Smooth(0.66f, 1f, u);
-                h += sand * 55f * ridge * Mathf.Clamp(0.65f + 0.5f * Noise(p.X / 1100f, p.Y / 800f, 54), 0.2f, 1f);
-            }
-            return h;
-        }
-
-        /// <summary>Gebirgsanteil rund um einen Gitterpunkt (0 … 1).</summary>
-        private float Mass(int x, int y)
-        {
-            if (_basins != null) return _basins.Height(x, y);   // schon die Höhe selbst
-            var key = new Vector2I(x, y);
-            if (_mass.TryGetValue(key, out float v)) return v;
-            int r = Bell.Length / 2;
-            for (int j = -r; j <= r; j++)
-                for (int i = -r; i <= r; i++)
-                    if (High(x + i, y + j)) v += Bell[i + r] * Bell[j + r];
-            return _mass[key] = v;
-        }
-
-        /// <summary>Höhe aus dem Gebirgsanteil: steigt vom Rand her an, im Inneren wechseln Gipfel und Täler.</summary>
-        private float BaseOf(float mass, float x, float y)
-        {
-            if (_basins != null) return mass;
-            float k = Smooth(0.36f, 1f, mass);
-            return k <= 0f ? 0f : PeakHeight * k * Mathf.Clamp(0.74f + 0.62f * Noise(x / 2700f, y / 2700f, 10), 0.34f, 1.15f);
-        }
+        /// <summary>Höhe der Grundform an einem Gitterpunkt.</summary>
+        private float Mass(int x, int y) => _basins.Height(x, y);
 
         private static void Spline(float t, Span<float> w)
         {
@@ -182,13 +132,12 @@ namespace SurvivorGame.Terrain
             float m = 0f;
             for (int j = 0; j < 4; j++)
                 for (int i = 0; i < 4; i++) m += wx[i] * wy[j] * Mass(ix + i - 1, iy + j - 1);
-            return BaseOf(m, p.X, p.Y);
+            return m;
         }
 
         // ─── Chunks ───────────────────────────────────────────────────────
 
         private const float CalmFade = 200f;      // so weit laufen Felskuppen neben einer Ruhezone aus
-        private const float FlatFade = 420f;      // … und Hügel
 
         /// <summary>Kreise ohne Felskuppen (x, y, Radius): Dörfer, Horte, Verstecke, Türme, Schmieden.</summary>
         private void Calm(Rect2 area, List<Vector2> forges, List<Vector3> into)
@@ -198,15 +147,14 @@ namespace SurvivorGame.Terrain
             for (int i = 0; i < into.Count; i++) into[i] += new Vector3(0f, 0f, 90f);
             world.Legendary?.CollectSites(area, into);
             world.Pois?.CollectSites(area, into);
-            foreach (var f in forges) into.Add(new Vector3(f.X, f.Y, HasCrags ? 640f : 260f));
+            foreach (var f in forges) into.Add(new Vector3(f.X, f.Y, 640f));
             foreach (var c in CrossingsNear(area)) into.Add(new Vector3(c.Mid.X, c.Mid.Y, c.A.DistanceTo(c.B) * 0.5f + 160f));
         }
 
-        /// <summary>Brücken der Wege und Übergänge über Lava, deren Mitte in diesem Bereich liegt (Welten aus Flussgebieten).</summary>
+        /// <summary>Brücken der Wege und Übergänge über Lava, deren Mitte in diesem Bereich liegt .</summary>
         public List<CrossingPlan> CrossingsNear(Rect2 area)
         {
             var list = new List<CrossingPlan>();
-            if (_basins == null) return list;
             _basins.Crossings(area, list);
             foreach (var b in Roads.BridgesNear(area))
             {
@@ -219,9 +167,6 @@ namespace SurvivorGame.Terrain
 
         /// <summary>Wie felsig ist es hier (0 … 1)? Für Wege, die sich zwischen den Kuppen hindurchwinden; ohne den Chunk zu berechnen.</summary>
         public float RockAt(Vector2 p, float height) => Mathf.Clamp(Outcrop(p, height - 70f) / 60f, 0f, 1f);
-
-        /// <summary>Ab Generation 3 liegen Legendäre Schmieden in einem Felskessel, vorher am Fuß der Berge.</summary>
-        private bool HasCrags => _map.Generation >= 3;
 
         // Rechenzeiten (TerrainCheck)
         public double ComputeMs, ComputeMax, PrepareMs;
@@ -266,40 +211,172 @@ namespace SurvivorGame.Terrain
                     }
         }
 
+        private static float RoadDistanceTo(Vector2 p, List<(Vector2 A, Vector2 B)> segs)
+        {
+            float rd = RoadReach * RoadReach;
+            foreach (var s in segs)
+            {
+                float d2 = SegmentDistance2(p, s.A, s.B);
+                if (d2 < rd) rd = d2;
+            }
+            return Mathf.Sqrt(rd);
+        }
+
+        /// <summary>1 = frei, 0 = auf einem Weg oder in einer Ruhezone (Dörfer, Orte): dort laufen Felsen und Kanten aus.</summary>
+        private static float Quiet(Vector2 p, float rd, List<Vector3> calm)
+        {
+            float quiet = Smooth(70f, 210f, rd);
+            foreach (var c in calm)
+            {
+                float d = new Vector2(c.X - p.X, c.Y - p.Y).Length();
+                if (d < c.Z + CalmFade) quiet = Mathf.Min(quiet, Smooth(c.Z, c.Z + CalmFade, d));
+            }
+            return quiet;
+        }
+
+        // ─── Dörfer auf Terrassen ─────────────────────────────────────────
+
+        private sealed class VillageTerrace
+        {
+            public Vector2 Center;
+            public float R, PlazaR, PlazaH;
+            public readonly List<(Rect2 Rect, float H)> Pads = new();
+        }
+
+        private const float PadMargin = 22f, RampSlope = 0.5f;
+
+        /// <summary>
+        /// Dörfer im Bereich (Docs/Gelaende_Zielbild.md): Das Dorf folgt der weichen Grundform (ohne Unebenheit und
+        /// Felskuppen), eingeebnet wird nur im Kleinen – eine Terrasse je Haus und für den Platz, mit einer Böschung, die
+        /// nie steiler als <see cref="RampSlope"/> ist. Höhen der Terrassen aus der Grundform (BaseHeight), in jedem Chunk gleich.
+        /// </summary>
+        private List<VillageTerrace> Terraces(Rect2 area)
+        {
+            var list = new List<VillageTerrace>();
+            var vm = GameWorld.Instance?.VillageSystem;
+            if (vm == null) return list;
+            var found = new List<(Villages.VillageSite Site, Villages.VillageLayout Layout)>();
+            vm.CollectLayouts(area.Grow(1000f), found);
+            foreach (var (s, l) in found)
+            {
+                var v = new VillageTerrace { Center = s.Position, R = s.Radius, PlazaR = l.PlazaRadius + 30f, PlazaH = BaseHeight(s.Position) };
+                foreach (var h in l.Houses)
+                {
+                    var r = new Rect2(h.Foot.Position + s.Position, h.Foot.Size).Grow(PadMargin);
+                    v.Pads.Add((r, BaseHeight(r.GetCenter())));
+                }
+                list.Add(v);
+            }
+            return list;
+        }
+
+        /// <summary>Bodenhöhe im Dorf (b = weiche Grundform an p). false = außerhalb jedes Dorfes.</summary>
+        private static bool Terrace(Vector2 p, float t, float b, List<VillageTerrace> villages, out float result)
+        {
+            result = t;
+            foreach (var v in villages)
+            {
+                float d = p.DistanceTo(v.Center);
+                if (d > v.R + 220f) continue;
+                float h = Mathf.Lerp(t, b, 1f - Smooth(v.R + 40f, v.R + 220f, d));
+                // Platz und Häuser: die nächstgelegene Terrasse gewinnt
+                float best = Pad(d - v.PlazaR, v.PlazaH, b), padH = v.PlazaH;
+                foreach (var (r, ph) in v.Pads)
+                {
+                    float dx = Mathf.Max(0f, Mathf.Max(r.Position.X - p.X, p.X - r.End.X));
+                    float dy = Mathf.Max(0f, Mathf.Max(r.Position.Y - p.Y, p.Y - r.End.Y));
+                    float m = Pad(Mathf.Sqrt(dx * dx + dy * dy), ph, b);
+                    if (m > best) { best = m; padH = ph; }
+                }
+                result = Mathf.Lerp(h, padH, best);
+                return d < v.R + 140f;
+            }
+            return false;
+        }
+
+        /// <summary>Liegt p im Gang eines Tunnels? floor = Höhe des Gangbodens dort.</summary>
+        private static bool InTunnel(Vector2 p, List<TunnelMap.Tunnel> tunnels, out float floor)
+        {
+            floor = float.NaN;
+            foreach (var t in tunnels)
+            {
+                Vector2 ab = t.B - t.A;
+                float u = Mathf.Clamp((p - t.A).Dot(ab) / Mathf.Max(1f, ab.LengthSquared()), 0f, 1f);
+                if ((t.A + ab * u).DistanceSquaredTo(p) > TunnelMap.HalfWidth * TunnelMap.HalfWidth) continue;
+                floor = t.FloorAt(u);
+                return true;
+            }
+            return false;
+        }
+
+        // Anteil einer Terrasse im Abstand dist von ihrer Kante: Die Böschung ist so breit, dass sie begehbar bleibt
+        private static float Pad(float dist, float padH, float b)
+        {
+            if (dist <= 0f) return 1f;
+            float w = Mathf.Clamp(Mathf.Abs(padH - b) / RampSlope, 32f, 160f);
+            return 1f - Smooth(0f, w, dist);
+        }
+
+        // ─── Boden, Projektion, Wände aus der Bodensteigung ───────────────
+
+        public const float CoreSolid = 150f;      // so hoch muss ein Massiv über dem Gelände darunter aufragen, um zu sperren
+
+        /// <summary>
+        /// Chunk berechnen. Erst die Bodenhöhe je Texel: Grundform aus den Flussgebieten (weich zwischen den Zellen),
+        /// dazu die Form von Massiven und Kuppen zwischen den Zellen (BasinWorld.CoreShape, HillShape: scharfe Kanten, Spitzen),
+        /// Felskuppen und leichte Unebenheit. Dann wird jede Spalte projiziert (<see cref="Project"/>). Gesperrt ist, was am
+        /// Boden steiler als <see cref="Walkable"/> ist, und jedes Massiv. Auf Wegen steht nie eine Wand.
+        /// </summary>
         private TerrainChunk Compute(Vector2I chunk)
         {
             Vector2 origin = new Vector2(chunk.X, chunk.Y) * _chunkPx;
             var result = new TerrainChunk { Chunk = chunk };
-            var area = new Rect2(origin - new Vector2(Step, (North + 1) * Step), new Vector2(Side * Step, (Side + North) * Step));
+            int rows = Side + South;
+            var area = new Rect2(origin - new Vector2(Step, Step), new Vector2(Side * Step, rows * Step));
+            var world = _basins.World;
 
-            // Gitterausschnitt der Grundform vorab holen (die Rechenschritte unten laufen parallel)
             int lx0 = Mathf.FloorToInt(area.Position.X / _latticePx) - 1, ly0 = Mathf.FloorToInt(area.Position.Y / _latticePx) - 1;
             int lw = Mathf.FloorToInt(area.End.X / _latticePx) + 3 - lx0, lh = Mathf.FloorToInt(area.End.Y / _latticePx) + 3 - ly0;
-            var mass = new float[lw * lh];
-            var soft = new Vector3[lw * lh];
-            float top = 0f, gentle = 0f;
+            var mass = new float[lw * lh]; var soft = new Vector3[lw * lh];
+            var coreGain = new float[lw * lh]; var hillGain = new float[lw * lh];
+            var coreAt = new float[lw * lh]; var hillAt = new float[lw * lh];
+            bool anyCore = false, anyHill = false;
             for (int y = 0; y < lh; y++)
                 for (int x = 0; x < lw; x++)
                 {
-                    top = Mathf.Max(top, mass[y * lw + x] = Mass(lx0 + x, ly0 + y));
-                    var land = soft[y * lw + x] = Soft(lx0 + x, ly0 + y);
-                    gentle = Mathf.Max(gentle, Mathf.Max(land.X, land.Y));
+                    int i = y * lw + x;
+                    mass[i] = Mass(lx0 + x, ly0 + y);
+                    soft[i] = Soft(lx0 + x, ly0 + y);
+                    var g = _basins.Gains(lx0 + x, ly0 + y);
+                    coreGain[i] = g.X; hillGain[i] = g.Y;
+                    anyCore |= g.X > 0f; anyHill |= g.Y > 0f;
+                    if (g.X > 0f) coreAt[i] = world.CoreShape(lx0 + x, ly0 + y);
+                    if (g.Y > 0f) hillAt[i] = world.HillShape(lx0 + x, ly0 + y);
+                }
+            // Nachbarn ohne Anteil brauchen den Wert trotzdem, damit der Übergang stimmt
+            if (anyCore || anyHill)
+                for (int i = 0; i < lw * lh; i++)
+                {
+                    int x = lx0 + i % lw, y = ly0 + i / lw;
+                    if (anyCore && coreGain[i] == 0f) coreAt[i] = world.CoreShape(x, y);
+                    if (anyHill && hillGain[i] == 0f) hillAt[i] = world.HillShape(x, y);
                 }
 
             var crags = new List<Vector2>();
-            GameWorld.Instance.Forges?.CollectSites(area.Grow(CragReach + CragTop), crags);
-            bool hills = top > (_basins != null ? 0.5f : 0.36f), rolling = gentle > 0.5f;   // Gebirge / Hügel und Dünen
+            GameWorld.Instance.Forges?.CollectSites(area.Grow(CragReach), crags);
             var segs = Roads.SegmentsNear(area.Grow(RoadReach));
-            if (!hills && !rolling && segs.Count == 0) { result.Empty = true; return result; }
-
-            int rows = Side + North;
-            var h = new float[Side * rows];
-            var road = new float[Side * Side];
-            var rock = new float[Side * Side];
             var calm = new List<Vector3>();
-            if (hills || rolling) Calm(area.Grow(1100f), crags, calm);
-            if (!HasCrags) crags.Clear();
+            Calm(area.Grow(1100f), crags, calm);
+            var villages = Terraces(area);
+            var tunnels = Tunnels.Near(area);
+            float[] floor = null;
+            if (tunnels.Count > 0) { floor = new float[Side * rows]; Array.Fill(floor, float.NaN); }
 
+            var g0 = new float[Side * rows];
+            var road = new float[Side * rows];
+            var rock = new float[Side * rows];
+            var solid = new bool[Side * rows];
+            var flat = new bool[Side * rows];   // im Dorf: nie Felswand
             Parallel.For(0, rows, row =>
             {
                 Span<float> wx = stackalloc float[4], wy = stackalloc float[4];
@@ -310,90 +387,116 @@ namespace SurvivorGame.Terrain
                 {
                     float px = area.Position.X + (col + 0.5f) * Step;
                     var p = new Vector2(px, py);
-                    float rd = RoadReach * RoadReach;
-                    foreach (var s in segs)
-                    {
-                        float d2 = SegmentDistance2(p, s.A, s.B);
-                        if (d2 < rd) rd = d2;
-                    }
-                    rd = Mathf.Sqrt(rd);
-                    int inner = (row - North) * Side + col;
-                    if (inner >= 0) road[inner] = rd;
-                    if (!hills && !rolling) continue;
+                    float rd = RoadDistanceTo(p, segs);
+                    int inner = row * Side + col;
+                    road[inner] = rd;
 
                     float gx = px / _latticePx; int ix = Mathf.FloorToInt(gx);
                     Spline(gx - ix, wx);
-                    float m = 0f;
+                    float b = 0f, cg = 0f, hg = 0f, cs = 0f, hs = 0f;
                     Vector3 land = Vector3.Zero;
                     for (int j = 0; j < 4; j++)
                         for (int i = 0; i < 4; i++)
                         {
                             float w = wx[i] * wy[j];
                             int at = (iy + j - 1 - ly0) * lw + ix + i - 1 - lx0;
-                            m += w * mass[at]; land += w * soft[at];
+                            b += w * mass[at]; land += w * soft[at];
+                            cg += w * coreGain[at]; hg += w * hillGain[at];
+                            cs += w * coreAt[at]; hs += w * hillAt[at];
                         }
-                    float b = BaseOf(m, px, py), up = b / PeakHeight;
-
-                    // Hügel: um Dörfer und andere Orte eben, am Fuß der Berge gehen sie in deren Hang über
-                    float roll = rolling ? Rolling(p, land) * (1f - (_basins != null ? Smooth(90f, 190f, b) : Smooth(10f, 120f, b))) : 0f;
-                    if (roll > 0f)
-                        foreach (var c in calm)
-                        {
-                            float d = new Vector2(c.X - px, c.Y - py).Length();
-                            if (d < c.Z + FlatFade) roll *= Smooth(c.Z, c.Z + FlatFade, d);
-                        }
-                    if (!hills) { h[row * Side + col] = roll; continue; }
-
-                    float quiet = Smooth(70f, 210f, rd);
-                    foreach (var c in calm)
+                    float quiet = Quiet(p, rd, calm);
+                    // Massiv und Kuppe zwischen den Zellen: nur, was über die weiche Grundform hinausgeht
+                    float core = cg > 1e-3f ? cg * world.CoreShape(gx, gy) : 0f;
+                    float detail = (cg > 1e-3f ? core - cg * cs : 0f) + (hg > 1e-3f ? hg * (world.HillShape(gx, gy) - hs) : 0f);
+                    float outcrop = Outcrop(p, b - 70f) * quiet * (1f - 0.85f * Smooth(0.35f, 0.8f, land.Z)) * (1f - Smooth(40f, 160f, core));
+                    float rough = Smooth(90f, 210f, b);
+                    float t = b + detail * Mathf.Lerp(0.25f, 1f, quiet) + rough * (Noise(px / 1300f, py / 1300f, 11) * 40f + Noise(px / 230f, py / 230f, 12) * 6f * quiet) + outcrop;
+                    foreach (var c in crags) t = Mathf.Max(t, b + CragGround(p - c, c));
+                    if (villages.Count > 0 && Terrace(p, t, b, villages, out float tt)) { t = tt; flat[inner] = true; outcrop = 0f; }
+                    float fl = float.NaN;
+                    if (floor != null && InTunnel(p, tunnels, out fl))
                     {
-                        float d = new Vector2(c.X - px, c.Y - py).Length();
-                        if (d < c.Z + CalmFade) quiet = Mathf.Min(quiet, Smooth(c.Z, c.Z + CalmFade, d));
+                        if (t - fl < TunnelMap.PortalHeight) t = fl;   // Einschnitt vor der Öffnung
+                        floor[inner] = fl; flat[inner] = true;
                     }
-                    // In der Welt aus Flussgebieten ist auch das Tiefland nicht mehr auf Höhe 0: Fels beginnt erst darüber,
-                    // und Hochebenen bleiben überwiegend frei
-                    float outcrop = _basins != null ? Outcrop(p, b - 70f) * quiet * (1f - 0.85f * Smooth(0.35f, 0.8f, land.Z)) : Outcrop(p, b) * quiet;
-                    float rough = _basins != null ? Smooth(90f, 210f, b) : Mathf.Min(1f, up * 4f);
-                    float t = b + rough * (Noise(px / 1300f, py / 1300f, 11) * 55f + Noise(px / 230f, py / 230f, 12) * 6f * quiet) + outcrop + roll;
-                    foreach (var c in crags) t = Mathf.Max(t, b + CragAt(p, c));
-                    h[row * Side + col] = Mathf.Max(0f, t);
-                    if (inner >= 0) rock[inner] = Mathf.Clamp(outcrop / 60f, 0f, 1f);
+                    g0[inner] = Mathf.Max(0f, t);
+                    solid[inner] = core > CoreSolid && rd > RoadFree && float.IsNaN(fl);
+                    rock[inner] = float.IsNaN(fl) ? Mathf.Clamp(Mathf.Max(outcrop / 60f, Smooth(60f, 200f, core)), 0f, 1f) : 10f + fl / 256f;
                 }
             });
 
-            if (hills)
-            {
-                // Wände: nach Süden höchstens senkrecht abfallend
-                for (int row = 1; row < rows; row++)
-                    for (int col = 0; col < Side; col++)
-                    {
-                        int i = row * Side + col;
-                        h[i] = Mathf.Max(h[i], h[i - Side] - Fall * Step);
-                    }
-            }
+            // Felswand: zu steil zum Gehen (Steigung am Boden) oder Massiv
+            var cliff = new bool[Side * rows];
+            for (int row = 1; row < rows - 1; row++)
+                for (int col = 1; col < Side - 1; col++)
+                {
+                    int i = row * Side + col;
+                    float sx = (g0[i + 1] - g0[i - 1]) / (2f * Step), sy = (g0[i + Side] - g0[i - Side]) / (2f * Step);
+                    cliff[i] = !flat[i] && (solid[i] || (sx * sx + sy * sy > Walkable * Walkable && road[i] > RoadFree));
+                    if (cliff[i]) rock[i] += 2f;
+                }
+
+            result.Ground = new float[Side * Side];
+            result.GroundRoad = new float[Side * Side];
+            Array.Copy(g0, result.Ground, Side * Side);
+            Array.Copy(road, result.GroundRoad, Side * Side);
+            result.GroundRock = new float[Side * Side];
+            Array.Copy(rock, result.GroundRock, Side * Side);
+            if (floor != null) { result.Floor = new float[Side * Side]; Array.Copy(floor, result.Floor, Side * Side); }
             result.Height = new float[Side * Side];
-            Array.Copy(h, North * Side, result.Height, 0, Side * Side);
-            result.Road = road; result.Rock = rock;
+            result.Road = new float[Side * Side];
+            result.Rock = new float[Side * Side];
+            Project(g0, road, rock, rows, result);
+
             result.Wall = new bool[WallCells * WallCells];
-            if (hills)
-                for (int y = 0; y < WallCells; y++)
-                    for (int x = 0; x < WallCells; x++)
-                    {
-                        int n = 0;
-                        for (int k = 0; k < 4; k++)
-                            if (Steep(result.Height, 1 + x * 2 + (k & 1), 1 + y * 2 + (k >> 1))) n++;
-                        // auf Wegen steht nie eine Wand (auch im Shader: ROAD_FREE)
-                        if (n >= 2 && road[(1 + y * 2) * Side + 1 + x * 2] > RoadFree) result.HasWalls = result.Wall[y * WallCells + x] = true;
-                    }
+            for (int y = 0; y < WallCells; y++)
+                for (int x = 0; x < WallCells; x++)
+                {
+                    int n = 0;
+                    for (int k = 0; k < 4; k++)
+                        if (cliff[(1 + y * 2 + (k >> 1)) * Side + 1 + x * 2 + (k & 1)]) n++;
+                    if (n >= 2) result.HasWalls = result.Wall[y * WallCells + x] = true;
+                }
             return result;
         }
 
-        // Grenzen auch in WorldGround.gdshader (isWall)
-        private static bool Steep(float[] h, int x, int y)
+        /// <summary>
+        /// Sichttest: Bodenraster (Zeile 0 = oberste Bildzeile des Chunks, darunter Vorlauf nach Süden) je Spalte schräg von
+        /// oben projizieren. Von Nord nach Süd: Jeder Bodenpunkt landet bei y − h; zwischen zwei Nachbarn wird aufgefüllt
+        /// (gestreckter Hang, senkrechte Wand). Südliche Punkte überschreiben nördliche – was hinter einem Kamm liegt, fällt weg.
+        /// </summary>
+        private static void Project(float[] h, float[] road, float[] rock, int rows, TerrainChunk result)
         {
-            int i = y * Side + x;
-            float tx = (h[i + 1] - h[i - 1]) / (2f * Step), ty = (h[i + Side] - h[i - Side]) / (2f * Step);
-            return ty < -0.62f || ty > 1f || Mathf.Abs(tx) > 0.8f;
+            var H = result.Height; var R = result.Road; var K = result.Rock;
+            var set = new bool[Side * Side];
+            for (int col = 0; col < Side; col++)
+            {
+                float pSy = 0f, pH = 0f, pR = 0f, pK = 0f;
+                for (int row = 0; row < rows; row++)
+                {
+                    int i = row * Side + col;
+                    float sy = row - h[i] / Step;   // Bildzeile in Texeln (Zeilenmitte = ganze Zahl)
+                    if (row > 0)
+                    {
+                        float lo = Mathf.Min(pSy, sy), hi = Mathf.Max(pSy, sy);
+                        int j0 = Math.Max(0, Mathf.CeilToInt(lo)), j1 = Math.Min(Side - 1, Mathf.FloorToInt(hi));
+                        for (int j = j0; j <= j1; j++)
+                        {
+                            float t = hi - lo < 1e-4f ? 1f : (j - pSy) / (sy - pSy);
+                            int o = j * Side + col;
+                            H[o] = Mathf.Lerp(pH, h[i], t); R[o] = Mathf.Lerp(pR, road[i], t); K[o] = Mathf.Lerp(pK, rock[i], t);
+                            set[o] = true;
+                        }
+                    }
+                    pSy = sy; pH = h[i]; pR = road[i]; pK = rock[i];
+                }
+                // Lücken (zu wenig Vorlauf) mit der Zeile darüber füllen
+                for (int j = 1; j < Side; j++)
+                {
+                    int o = j * Side + col;
+                    if (!set[o] && set[o - Side]) { H[o] = H[o - Side]; R[o] = R[o - Side]; K[o] = K[o - Side]; set[o] = true; }
+                }
+            }
         }
 
         /// <summary>
@@ -426,40 +529,45 @@ namespace SurvivorGame.Terrain
             return CragTop * ring * open * jag;
         }
 
-        /// <summary>Am Bildpunkt sichtbare Höhe des Kessels: von oben nach unten der erste Punkt, der im Fels liegt.</summary>
-        private float CragAt(Vector2 s, Vector2 c)
-        {
-            Vector2 q = s - c;
-            if (Mathf.Abs(q.X) > CragReach || q.Y > CragReach || q.Y < -CragReach - CragTop) return 0f;
-            const float step = 8f;
-            for (float t = CragTop; t > 0f; t -= step)
-            {
-                if (CragGround(q + new Vector2(0f, t), c) < t) continue;
-                // Treffer zwischen t und t + step genau eingrenzen, sonst entstehen Treppenmuster
-                float lo = t, hi = t + step;
-                for (int i = 0; i < 5; i++)
-                {
-                    float m = 0.5f * (lo + hi);
-                    if (CragGround(q + new Vector2(0f, m), c) >= m) lo = m; else hi = m;
-                }
-                return lo;
-            }
-            return 0f;
-        }
-
         // ─── Abfragen ─────────────────────────────────────────────────────
 
         private Vector2I ChunkOf(Vector2 p) => new(Mathf.FloorToInt(p.X / _chunkPx), Mathf.FloorToInt(p.Y / _chunkPx));
 
-        private float Read(TerrainChunk c, float[] data, Vector2 p, float empty)
+        private float Read(TerrainChunk c, float[] data, Vector2 p)
         {
-            if (c.Empty) return empty;
             Vector2 q = p - new Vector2(c.Chunk.X, c.Chunk.Y) * _chunkPx;
             return data[(1 + Mathf.Clamp((int)(q.Y / Step), 0, Inner - 1)) * Side + 1 + Mathf.Clamp((int)(q.X / Step), 0, Inner - 1)];
         }
 
-        public float Height(Vector2 p)       { var c = Get(ChunkOf(p)); return Read(c, c.Height, p, 0f); }
-        public float RoadDistance(Vector2 p) { var c = Get(ChunkOf(p)); return Read(c, c.Road, p, RoadReach); }
+        /// <summary>Bodenhöhe am Fußpunkt.</summary>
+        public float Height(Vector2 p)
+        {
+            var c = Get(ChunkOf(p));
+            if (c.Floor != null) { float f = Read(c, c.Floor, p); if (!float.IsNaN(f)) return f; }   // im Tunnel: Gangboden
+            return Read(c, c.Ground, p);
+        }
+        public float RoadDistance(Vector2 p) { var c = Get(ChunkOf(p)); return Read(c, c.GroundRoad, p); }
+
+        /// <summary>Bodenhöhe weich zwischen den Texeln (wie der Shader sie liest): Kamera und Anheben ohne Ruckeln.</summary>
+        public float HeightSmooth(Vector2 p)
+        {
+            Vector2 q = p / Step - new Vector2(0.5f, 0.5f);
+            int x = Mathf.FloorToInt(q.X), y = Mathf.FloorToInt(q.Y);
+            float fx = q.X - x, fy = q.Y - y;
+            float At(int ix, int iy) => Height(new Vector2((ix + 0.5f) * Step, (iy + 0.5f) * Step));
+            return Mathf.Lerp(Mathf.Lerp(At(x, y), At(x + 1, y), fx), Mathf.Lerp(At(x, y + 1), At(x + 1, y + 1), fx), fy);
+        }
+
+        /// <summary>Höhe des Bodens, den man am Bildpunkt s sieht (verschieden von <see cref="Height"/>).</summary>
+        public float VisibleHeight(Vector2 s) { var c = Get(ChunkOf(s)); return Read(c, c.Height, s); }
+
+        /// <summary>
+        /// Bildpunkt → Bodenpunkt (Maus zielen, Klicks): Der sichtbare Boden bei s liegt um seine Höhe weiter südlich.
+        /// </summary>
+        public Vector2 GroundAt(Vector2 s) => s + new Vector2(0f, VisibleHeight(s));
+
+        /// <summary>Bodenpunkt → Bildpunkt (wo etwas am Boden gezeichnet wird).</summary>
+        public Vector2 ScreenAt(Vector2 g) => g - new Vector2(0f, Height(g));
 
         /// <summary>Steht an diesem Fußpunkt eine Felswand?</summary>
         public bool IsWall(Vector2 p)

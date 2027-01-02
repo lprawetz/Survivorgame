@@ -12,8 +12,8 @@ namespace SurvivorGame.Villages
     /// Weltseed genau einen Kandidatenpunkt; liegt er in einem ruhigen Biom (Wiese, Hochweide,
     /// Nasswiese, Wald) und ist rundherum begehbar, steht dort ein Dorf. Dörfer in der Nähe der
     /// Gruppe werden geladen, weit entfernte wieder entfernt – bei gleichem Seed immer am selben Ort.
-    /// Ab Generation 4 liegen zwischen zwei Dorfmitten mindestens <see cref="MinSpacingTiles"/> Kacheln
-    /// (<see cref="ComputeSpaced"/>); Fährdörfer sind dort gewöhnliche Seedörfer (Tombs.TombManager).
+    /// Zwischen zwei Dorfmitten liegen mindestens <see cref="MinSpacingTiles"/> Kacheln (<see cref="ComputeSpaced"/>);
+    /// Fährdörfer sind gewöhnliche Seedörfer (Tombs.TombManager).
     ///
     /// Ruhezone (Variante B): Spieler im Dorf heilen langsam. Gegner kommen nicht hinein
     /// (EnemyBase), Schaden und Belohnungen sind dort aus (Player, EnemyBase, EnemySpawner).
@@ -50,8 +50,7 @@ namespace SurvivorGame.Villages
         private static readonly string[] Cultures = { "Berg/Erde", "Wasser", "Wind", "Tod", "Feuer", "Überregional" };
 
         /// <summary>
-        /// Dörfer gibt es in allen Landbiomen; in ruhigen Biomen wie bisher (ohne Zusatzwurf, damit
-        /// bestehende Welten gleich bleiben), in rauen deutlich seltener, im Gebirge/Vulkan am seltensten.
+        /// Dörfer gibt es in allen Landbiomen; in ruhigen Biomen immer, in rauen deutlich seltener, im Gebirge/Vulkan am seltensten.
         /// Wasser und die Sonderinseln (Heldengrab, Drachenfriedhof) bleiben frei.
         /// </summary>
         internal static float BiomeVillageWeight(BiomeType b) => b switch
@@ -114,12 +113,9 @@ namespace SurvivorGame.Villages
                     var site = GetSite(map, cell, cellPx);
                     if (site == null || site.Position.DistanceTo(center) > LoadRange) continue;
                     // Erst klären, ob hier die Fähre zu einem Grab ablegt: Davon hängt der Steg ab
-                    if (map.Basins != null && site.IsLake) GameWorld.Instance.HeroTombs?.Settle(site.Position);
+                    if (site.IsLake) GameWorld.Instance.HeroTombs?.Settle(site.Position);
                     _loaded[cell] = CreateVillage(cell, site);
                 }
-            foreach (var (cell, site) in _ferrySites)
-                if (!_loaded.ContainsKey(cell) && site.Position.DistanceTo(center) <= LoadRange)
-                    _loaded[cell] = CreateVillage(cell, site);
 
             foreach (var (cell, v) in new List<KeyValuePair<Vector2I, Village>>(_loaded))
                 if (!IsInstanceValid(v) || v.GlobalPosition.DistanceTo(center) > UnloadRange)
@@ -131,15 +127,6 @@ namespace SurvivorGame.Villages
 
         // Kandidaten je Zelle (gecacht) – für Abfragen wie „Wächst hier ein Baum?“
         private readonly Dictionary<Vector2I, VillageSite> _siteCache = new();
-
-        // Fährdörfer an den Grabseen (Tombs.FerryRoute), nach eigenem Schlüssel außerhalb des Zellrasters
-        private readonly Dictionary<Vector2I, VillageSite> _ferrySites = new();
-
-        /// <summary>Fährdorf eines Grabs eintragen: Es lädt und entlädt sich wie jedes andere Dorf.</summary>
-        public void RegisterFerryVillage(VillageSite site) => _ferrySites[site.Cell] = site;
-
-        /// <summary>Schlüssel des Fährdorfs zu einer Grabzelle (für WorldAtlas und Laden, fest je Welt).</summary>
-        public static Vector2I FerryKey(Vector2I tombCell) => new(100_000 + tombCell.X, 100_000 + tombCell.Y);
 
         /// <summary>true, wenn an dieser Stelle ein Dorf steht oder stehen wird (auch wenn es noch nicht geladen ist).</summary>
         public bool IsVillageSite(Vector2 pos, float margin)
@@ -157,11 +144,6 @@ namespace SurvivorGame.Villages
                     float r = site.Radius + margin;
                     if (site.Position.DistanceSquaredTo(pos) < r * r) return true;
                 }
-            foreach (var site in _ferrySites.Values)
-            {
-                float r = site.Radius + margin;
-                if (site.Position.DistanceSquaredTo(pos) < r * r) return true;
-            }
             return false;
         }
 
@@ -176,7 +158,6 @@ namespace SurvivorGame.Villages
             for (int x = cx - 1; x <= cx + 1; x++)
                 for (int y = cy - 1; y <= cy + 1; y++)
                     if (Hit(GetSite(map, new Vector2I(x, y), cellPx))) return true;
-            foreach (var site in _ferrySites.Values) if (Hit(site)) return true;
             return false;
         }
 
@@ -198,13 +179,32 @@ namespace SurvivorGame.Villages
                     if (GetSite(map, new Vector2I(x, y), cellPx) is { } s) into.Add(new Vector3(s.Position.X, s.Position.Y, s.Radius));
         }
 
+        private readonly Dictionary<Vector2I, VillageLayout> _layouts = new();
+
+        /// <summary>Dörfer in einem Bereich mit Grundriss (Terrain.TerrainMap: Terrassen je Haus und für den Platz).</summary>
+        public void CollectLayouts(Rect2 area, List<(VillageSite Site, VillageLayout Layout)> into)
+        {
+            var map = GameWorld.Instance?.Map;
+            if (map == null) return;
+            float cellPx = CellTiles * map.TileSizePx;
+            for (int x = Mathf.FloorToInt(area.Position.X / cellPx); x <= Mathf.FloorToInt(area.End.X / cellPx); x++)
+                for (int y = Mathf.FloorToInt(area.Position.Y / cellPx); y <= Mathf.FloorToInt(area.End.Y / cellPx); y++)
+                {
+                    if (GetSite(map, new Vector2I(x, y), cellPx) is not { } s || s.Radius <= 0f) continue;
+                    VillageLayout layout;
+                    lock (_layouts)
+                        if (!_layouts.TryGetValue(s.Cell, out layout)) _layouts[s.Cell] = layout = new VillageLayout(s);
+                    into.Add((s, layout));
+                }
+        }
+
         private int CellHash(Vector2I cell) => (int)((uint)(cell.X * 73856093) ^ (uint)(cell.Y * 19349663) ^ (uint)(_seed * 83492791));
 
         /// <summary>Dorf einer Zelle (deterministisch, gecacht) – null, wenn dort keins steht.</summary>
         private VillageSite GetSite(MapGenerator map, Vector2I cell, float cellPx)
         {
             if (_siteCache.TryGetValue(cell, out var cached)) return cached;
-            var site = map.Basins != null ? ComputeSpaced(map, cell, cellPx) : ComputeSite(map, cell, cellPx);
+            var site = ComputeSpaced(map, cell, cellPx);
             _siteCache[cell] = site;
             return site;
         }
@@ -223,32 +223,11 @@ namespace SurvivorGame.Villages
         internal static bool InnerFree(MapGenerator map, Vector2 pos, float r) =>
             RingFree(map, pos, r * 0.5f, 8) && RingFree(map, pos, r * 0.85f, 14) && RingFree(map, pos, r + 20f, 16);
 
-        /// <summary>
-        /// Standort eines Dorfes. Der Kandidatenpunkt jeder Zelle bleibt wie bisher (Spielstände mit
-        /// entdeckten Dörfern stimmen weiter). Größe: der größte Radius (720/640/560), bei dem rundherum
-        /// Platz ist, sonst 480 (alte Prüfung). Liegt in einer Himmelsrichtung nah Wasser, wird es ein
-        /// Seedorf mit Steg – auch dort, wo das Wasser die alte Prüfung verhindert hätte.
-        /// </summary>
-        private VillageSite ComputeSite(MapGenerator map, Vector2I cell, float cellPx)
-        {
-            var rng = new RandomNumberGenerator { Seed = (ulong)(uint)CellHash(cell) };
-            var pos = new Vector2((cell.X + rng.RandfRange(0.2f, 0.8f)) * cellPx, (cell.Y + rng.RandfRange(0.2f, 0.8f)) * cellPx);
-            if (rng.Randf() > 0.75f) return null;                     // nicht jede Zelle hat ein Dorf
-            if (pos.Length() < StartClearance) return null;
-            var centerBiome = map.GetBiomeAt(pos);
-            float weight = BiomeVillageWeight(centerBiome);
-            if (weight <= 0f) return null;
-            if (weight < 1f && rng.Randf() > weight) return null; // raue Biome: deutlich seltener
-            _roughSite = IsRough(centerBiome);
-            try { return ComputeSiteAt(map, cell, pos, rng); }
-            finally { _roughSite = false; }
-        }
-
-        /// <summary>Mindestabstand zweier Dorfmitten ab Generation 4. Muss kleiner als CellTiles sein, sonst reicht die Prüfung der Nachbarzellen nicht.</summary>
+        /// <summary>Mindestabstand zweier Dorfmitten. Muss kleiner als CellTiles sein, sonst reicht die Prüfung der Nachbarzellen nicht.</summary>
         public const int MinSpacingTiles = 80;
 
         /// <summary>
-        /// Standort ab Generation 4: der beste von mehreren Plätzen einer Zelle – flach und gern am Wasser, nie im Sumpf –
+        /// Standort eines Dorfes: der beste von mehreren Plätzen einer Zelle – flach und gern am Wasser, nie im Sumpf –
         /// mit Mindestabstand zu allen Nachbardörfern. Damit das Ergebnis nicht davon abhängt, welche Zelle zuerst gefragt
         /// wird, haben die Zellen einen festen Rang (Muster 2 × 2): Jede richtet sich nur nach Nachbarn mit kleinerem Rang.
         /// </summary>
@@ -268,29 +247,81 @@ namespace SurvivorGame.Villages
 
             float spacing = MinSpacingTiles * map.TileSizePx, bestScore = float.MinValue;
             VillageSite best = null;
+            void Try(Vector2 pos, bool valley)
+            {
+                if (pos.Length() < StartClearance) return;
+                bool near = false;
+                foreach (var o in others) near |= o.DistanceSquaredTo(pos) < spacing * spacing;
+                if (near) return;
+                var biome = map.GetBiomeAt(pos);
+                if (biome == BiomeType.Swamp || luck > (valley ? ValleyWeight : BiomeVillageWeight(biome))) return;
+                float slope = HeightRange(map, pos, 640f);
+                if (slope > 150f) return;
+                VillageSite site;
+                _roughSite = valley || IsRough(biome);
+                try { site = ComputeSiteAt(map, cell, pos, rng); }
+                finally { _roughSite = false; }
+                if (site == null) return;
+                site.Valley = valley;
+                site.Plan = PlanFromTerrain(site, site.Seed);   // im Tal: entlang des Bachs
+                // Bergdörfer bevorzugt: Sonst gewänne in gemischten Zellen fast immer das flachere Tiefland
+                float score = (site.IsLake ? 1f : 0f) + (site.Fetch > 4500f ? 1f : 0f) + (valley ? 1.5f : 0f) - slope / 50f;
+                if (score > bestScore) { bestScore = score; best = site; }
+            }
             for (int attempt = 0; attempt < 14; attempt++)
             {
                 var pos = new Vector2((cell.X + rng.RandfRange(0.04f, 0.96f)) * cellPx, (cell.Y + rng.RandfRange(0.04f, 0.96f)) * cellPx);
                 // Jeder zweite Versuch rückt ans nächste Seeufer, sofern es in der Zelle liegt
                 int dir = rng.RandiRange(0, 3);
-                if (attempt % 2 == 0 && !ToShore(map, ref pos, VillageSite.Cardinal(dir), 720f + rng.RandfRange(40f, 240f), cell, cellPx)) continue;
-                if (pos.Length() < StartClearance) continue;
-                bool near = false;
-                foreach (var o in others) near |= o.DistanceSquaredTo(pos) < spacing * spacing;
-                if (near) continue;
-                var biome = map.GetBiomeAt(pos);
-                if (biome == BiomeType.Swamp || luck > BiomeVillageWeight(biome)) continue;
-                float slope = HeightRange(map, pos, 640f);
-                if (slope > 150f) continue;
-                VillageSite site;
-                _roughSite = IsRough(biome);
-                try { site = ComputeSiteAt(map, cell, pos, rng); }
-                finally { _roughSite = false; }
-                if (site == null) continue;
-                float score = (site.IsLake ? 1f : 0f) + (site.Fetch > 4500f ? 1f : 0f) - slope / 50f;
-                if (score > bestScore) { bestScore = score; best = site; }
+                if (attempt % 2 == 0)
+                {
+                    if (ToShore(map, ref pos, VillageSite.Cardinal(dir), 720f + rng.RandfRange(40f, 240f), cell, cellPx)) Try(pos, false);
+                }
+                // Wer im Gebirge landet, steigt ins Tal ab und sucht neben dem Bach einen Platz (Bergdorf)
+                else if (IsRough(map.GetBiomeAt(pos)))
+                {
+                    foreach (var spot in ValleySpots(map, pos, cell, cellPx)) Try(spot, true);
+                }
+                else Try(pos, false);
             }
             return best;
+        }
+
+        /// <summary>Chance eines Bergdorfs im Talgrund; auf freiem Fels bleibt es bei BiomeVillageWeight.</summary>
+        private const float ValleyWeight = 0.75f;
+
+        /// <summary>
+        /// Von einem Punkt im Gebirge dem steilsten Gefälle folgen (Zellen zu 4 Kacheln), bis daneben Wasser
+        /// fließt oder steht. Die Plätze liegen von dort quer zum Tal in wachsendem Abstand, damit der Bach am Dorf vorbei
+        /// und nicht hindurch läuft. Leer, wenn kein Wasser erreicht wird (Mulde ohne Abfluss) oder alles außerhalb der Zelle liegt.
+        /// </summary>
+        private static IEnumerable<Vector2> ValleySpots(MapGenerator map, Vector2 pos, Vector2I cell, float cellPx)
+        {
+            var b = map.Basins;
+            float step = Generation.BasinWorld.CellTiles * map.TileSizePx;
+            int x = Mathf.RoundToInt(pos.X / step), y = Mathf.RoundToInt(pos.Y / step);
+            Vector2I? water = null;
+            for (int n = 0; n < 60 && water == null; n++)
+            {
+                int bx = x, by = y; float low = b.Height(x, y);
+                for (int k = 0; k < 8; k++)
+                {
+                    int nx = x + (k < 3 ? k - 1 : k < 5 ? (k == 3 ? -1 : 1) : k - 6), ny = y + (k < 3 ? -1 : k < 5 ? 0 : 1);
+                    if (b.CellBiome(nx, ny) == BiomeType.Water) { water = new Vector2I(nx, ny); break; }
+                    float h = b.Height(nx, ny);
+                    if (h < low) { low = h; bx = nx; by = ny; }
+                }
+                if (water == null && bx == x && by == y) break;   // Mulde
+                if (water == null) { x = bx; y = by; }
+            }
+            if (water is not { } w) yield break;
+            Vector2 at = new Vector2(x, y) * step, wet = new Vector2(w.X, w.Y) * step;
+            Vector2 away = (at - wet).Normalized();
+            foreach (float d in new[] { 640f, 820f, 1020f })
+            {
+                Vector2 p = wet + away * d;
+                if (Mathf.FloorToInt(p.X / cellPx) == cell.X && Mathf.FloorToInt(p.Y / cellPx) == cell.Y) yield return p;
+            }
         }
 
         /// <summary>
@@ -314,7 +345,7 @@ namespace SurvivorGame.Villages
             return false;
         }
 
-        /// <summary>Höhenunterschied des Geländes auf dem Dorfplatz (nur Welten aus Flussgebieten).</summary>
+        /// <summary>Höhenunterschied des Geländes auf dem Dorfplatz.</summary>
         private static float HeightRange(MapGenerator map, Vector2 pos, float r)
         {
             float lo = float.MaxValue, hi = 0f, cell = Generation.BasinWorld.CellTiles * map.TileSizePx;
@@ -339,7 +370,7 @@ namespace SurvivorGame.Villages
             return d;
         }
 
-        /// <summary>Kürzer ist es kein See, sondern ein Fluss: dort kein Steg (Generation 4).</summary>
+        /// <summary>Kürzer ist es kein See, sondern ein Fluss: dort kein Steg.</summary>
         private const float MinFetch = 700f;
 
         private VillageSite ComputeSiteAt(MapGenerator map, Vector2I cell, Vector2 pos, RandomNumberGenerator rng)
@@ -358,13 +389,9 @@ namespace SurvivorGame.Villages
             {
                 float shore = ShoreAlong(map, pos, VillageSite.Cardinal(d), rr + 20f, rr + 420f);
                 if (shore <= 0f) continue;
-                if (map.Basins != null)
-                {
-                    // Neue Welt: zur größten Wasserfläche hin (dort findet auch eine Grabinsel Platz)
-                    float fetch = Fetch(map, pos + VillageSite.Cardinal(d) * shore, VillageSite.Cardinal(d));
-                    if (fetch >= bestFetch) { bestFetch = fetch + 1f; bestShore = shore; bestDir = d; }
-                }
-                else if (shore < bestShore) { bestShore = shore; bestDir = d; }
+                // zur größten Wasserfläche hin (dort findet auch eine Grabinsel Platz)
+                float fetch = Fetch(map, pos + VillageSite.Cardinal(d) * shore, VillageSite.Cardinal(d));
+                if (fetch >= bestFetch) { bestFetch = fetch + 1f; bestShore = shore; bestDir = d; }
             }
             if (site.Radius == 0f)
             {
@@ -376,14 +403,31 @@ namespace SurvivorGame.Villages
             }
             if (bestDir >= 0 && bestShore > site.Radius + 20f)
             {
-                site.LakeDir = bestDir; site.ShoreDist = bestShore;
-                if (map.Basins != null) site.Fetch = bestFetch;
+                site.LakeDir = bestDir; site.ShoreDist = bestShore; site.Fetch = bestFetch;
             }
 
             site.Style = StyleAt(map, pos, site.Radius);
-            site.Plan  = (VillagePlan)Mathf.PosMod(h / 13, 3);
+            site.Plan  = PlanFromTerrain(site, h);
             return site;
         }
+
+        /// <summary>
+        /// Grundriss aus dem Gelände (Docs/Gelaende_Zielbild.md): am Hang ein Hangdorf – die Hauptstraße
+        /// läuft entlang der Höhenlinie (Straßendorf, wenn der Hang nach Norden oder Süden fällt, sonst locker verstreut);
+        /// im Tal langgestreckt entlang des Bachs (Straßendorf); flach und kompakt Rund- oder Haufendorf.
+        /// </summary>
+        private static VillagePlan PlanFromTerrain(VillageSite site, int hash)
+        {
+            var terrain = GameWorld.Instance?.Terrain;
+            if (terrain == null) return (VillagePlan)Mathf.PosMod(hash / 13, 3);
+            Vector2 p = site.Position; const float d = 320f;
+            var g = new Vector2(terrain.BaseHeight(p + new Vector2(d, 0f)) - terrain.BaseHeight(p - new Vector2(d, 0f)),
+                                terrain.BaseHeight(p + new Vector2(0f, d)) - terrain.BaseHeight(p - new Vector2(0f, d))) / (2f * d);
+            if (g.Length() > HillSlope) return Mathf.Abs(g.Y) >= Mathf.Abs(g.X) ? VillagePlan.Strasse : VillagePlan.Haufen;
+            if (site.Valley) return VillagePlan.Strasse;
+            return Mathf.PosMod(hash / 13, 2) == 0 ? VillagePlan.Rund : VillagePlan.Haufen;
+        }
+        private const float HillSlope = 0.10f;   // ab dieser mittleren Steigung ist es ein Hangdorf
 
         /// <summary>Erstes offenes Wasser entlang einer Richtung (0 = keins).</summary>
         internal static float ShoreAlong(MapGenerator map, Vector2 pos, Vector2 dir, float from, float to)

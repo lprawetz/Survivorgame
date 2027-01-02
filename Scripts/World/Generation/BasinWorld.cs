@@ -27,7 +27,7 @@ namespace SurvivorGame.Generation
         public const float SwampMax  = 20f;
 
         public readonly int Seed;
-        public BasinWorld(int seed) => Seed = seed;
+        public BasinWorld(int seed) { Seed = seed; }
 
         /// <summary>Alles, was an einer Zelle ohne Kenntnis der Umgebung feststeht.</summary>
         public struct Sample
@@ -42,6 +42,8 @@ namespace SurvivorGame.Generation
             public float Plateau;    // 0 … 1 Hochebene im großen Gebirgszug
             public bool  Fire;       // Gebirgszug vulkanisch (sonst vereist)
             public bool  Sea;
+            public float CoreGain;   // Anteil des Massivs (CoreShape), schon in Height enthalten
+            public float HillGain;   // Anteil der Kuppen im Flachland (HillShape), schon in Height enthalten
         }
 
         // ─── Flussgebiete ─────────────────────────────────────────────────
@@ -149,6 +151,72 @@ namespace SurvivorGame.Generation
             return Smooth(0.20f, 0.60f, n + 0.30f * (Smooth(0.5f, 1f, s) - 0.35f) - 0.22f * (1f - far));
         }
 
+        /// <summary>
+        /// Grate im Maßstab des Bildschirms. Alle 10 bis 14 Zellen (rund 3.000 px) ein Kamm, scharf oben und
+        /// nach unten flacher auslaufend; entlang des Kamms wechseln Gipfel und Sättel. Die Kämme eines Massivs streichen
+        /// ungefähr in dieselbe Richtung, dazwischen liegen Längstäler, von den Kämmen laufen kürzere Rippen herab.
+        /// Der Mittelwert bleibt etwa gleich: Täler werden tiefer, Kämme höher. Weil das vor dem Wasserlauf passiert, fließen
+        /// Bäche durch die neuen Täler, und die Wegsuche (Steigung kostet) nimmt von selbst die Sättel.
+        /// amount = wie gebirgig (0 … 1); Hochebenen haben hier schon 0.
+        /// </summary>
+        private float Crests(float x, float y, float amount)
+        {
+            float k = Smooth(0.12f, 0.65f, amount);
+            if (k <= 0f) return 0f;
+            // Streichrichtung: großräumig ruhig, so laufen benachbarte Kämme ungefähr parallel
+            float turn = MathF.PI * Noise(x / 420f, y / 420f, 60);
+            float c = MathF.Cos(turn), sn = MathF.Sin(turn);
+            float wx = x + 3.5f * Noise(x / 10f, y / 10f, 61), wy = y + 3.5f * Noise(x / 10f, y / 10f, 62);
+            float u = (wx * c + wy * sn) / 21f, v = (-wx * sn + wy * c) / 11f;      // längs des Kamms gestreckt
+            float crest = 1f - MathF.Min(1f, 1.55f * MathF.Abs(Noise(u, v, 63)));
+            crest *= crest;
+            // entlang des Kamms: Gipfel und Sättel im Wechsel (Sattel etwa ein Drittel so hoch wie der Gipfel daneben)
+            float tops = Smooth(-0.45f, 0.55f, Noise(u * 3.2f, v * 0.6f + 17f, 64));
+            crest *= 0.32f + 0.68f * tops;
+            // Rippen, die vom Kamm ins Tal laufen
+            float spur = 1f - MathF.Min(1f, 1.7f * MathF.Abs(Noise(wx / 5.5f, wy / 5.5f, 65)));
+            float shape = crest + 0.28f * spur * spur * (0.25f + crest);
+            return k * 230f * (shape - 0.22f);
+        }
+
+        // ─── Massive und Kuppen ─────────────────────────
+
+        public const float CoreTop = 1200f, CoreSpan = 1000f;   // höchster Gipfel; CoreShape reicht bis etwa CoreSpan
+
+        /// <summary>
+        /// Unbegehbares Massiv (Zellkoordinaten, darf auch zwischen den Zellen gefragt werden): 0 außerhalb, sonst 250 bis
+        /// etwa 1000 über dem Gelände darunter. Der Rand ist eine steile Felswand, innen steigt es zu Graten und spitzen
+        /// Gipfeln an. Die Lage hängt nicht vom Gebirge ab: Der Kern sitzt mal in der Mitte, mal am Rand (dann als Wand
+        /// über dem Vorland), und wo das Rauschen zwischen zwei Kernen absinkt, bleibt ein begehbarer Pass.
+        /// TerrainMap holt damit die Form zwischen den Zellen nach (scharfe Kanten, Spitzen).
+        /// </summary>
+        public float CoreShape(float x, float y)
+        {
+            float n = Noise(x / 34f, y / 34f, 80) + 0.42f * Noise(x / 13f, y / 13f, 81) + 0.10f * Noise(x / 3.5f, y / 3.5f, 82);
+            float edge = Smooth(CoreEdge, CoreEdge + 0.045f, n);
+            if (edge <= 0f) return 0f;
+            float inner = Smooth(CoreEdge + 0.045f, CoreEdge + 0.5f, n);
+            float wx = x + 2.5f * Noise(x / 7f, y / 7f, 85), wy = y + 2.5f * Noise(x / 7f, y / 7f, 86);
+            float ridge = 1f - MathF.Min(1f, 1.6f * MathF.Abs(Noise(wx / 6f, wy / 6f, 83)));
+            float spike = 1f - MathF.Min(1f, 2.2f * MathF.Abs(Noise(wx / 2.2f, wy / 2.2f, 84)));
+            return edge * 260f + inner * (260f + 330f * ridge * ridge) + inner * inner * 150f * spike * spike;
+        }
+        private const float CoreEdge = 0.22f;
+
+        /// <summary>
+        /// Kuppen im Flachland (Zellkoordinaten): selten, 150 bis 300 hoch. Die meisten steigen sanft an, manche haben ringsum
+        /// einen schroffen Felsabbruch (Tafelberg), der nicht begehbar ist.
+        /// </summary>
+        public float HillShape(float x, float y)
+        {
+            float n = Noise(x / 26f, y / 26f, 90) + 0.35f * Noise(x / 8f, y / 8f, 91);
+            if (n < 0.55f) return 0f;
+            float tall = 150f + 150f * Smooth(-0.5f, 0.5f, Noise(x / 45f, y / 45f, 92));
+            bool mesa = Noise(x / 30f, y / 30f, 93) > 0.38f;
+            float rise = mesa ? Smooth(0.55f, 0.58f, n) * (0.85f + 0.15f * Smooth(0.58f, 0.9f, n)) : Smooth(0.55f, 0.9f, n);
+            return tall * rise;
+        }
+
         /// <summary>Wärme −1 … +1. In der Startregion mild, erst weit draußen gibt es Extreme.</summary>
         private float Climate(float x, float y) => Smooth(1200f, 2000f, MathF.Sqrt(x * x + y * y) * CellTiles)
             * Math.Clamp(1.35f * Noise(x / 340f, y / 340f, 30) + 0.16f * Noise(x / 80f, y / 80f, 32), -1f, 1f);
@@ -206,10 +274,18 @@ namespace SurvivorGame.Generation
                     low += peaks * peaks * tall * (270f * ridge * ridge + 105f * spur * (0.3f + ridge));
                     float rough = MathF.Max(m, peaks);
                     low += rough * rough * 30f * Noise(x / 7f, y / 7f, 21);
+                    low += Crests(x, y, rough);
                 }
                 // Hebung: am Ufer null, zur Wasserscheide hin die volle Höhe des Gebirgszugs
                 float lift = Uplift * r.Range * Smooth(0f, 0.34f, c);
                 r.Height = lift + MathF.Max(low, edge < 12f ? 25f : 1f);
+                // Massive: wo es gebirgig ist, aber nicht auf Hochebenen. Je höher es schon ist, desto weniger kommt dazu,
+                // so bleibt der höchste Gipfel bei etwa CoreTop.
+                float mountain = MathF.Max(m, big * (1f - r.Plateau));
+                r.CoreGain = Smooth(0.22f, 0.5f, mountain) * Math.Clamp((CoreTop - r.Height) / CoreSpan, 0f, 1f);
+                // Kuppen im Flachland: nicht am Ufer, nicht an der Wasserscheide, nicht im Gebirge
+                r.HillGain = inland * calm * (1f - Smooth(0.05f, 0.25f, mountain)) * Smooth(0.15f, 0.35f, c);
+                r.Height += r.CoreGain * CoreShape(x, y) + r.HillGain * HillShape(x, y);
             }
 
             // Klima: weite, ruhige Wellen; heiß und kalt gibt es erst weit draußen

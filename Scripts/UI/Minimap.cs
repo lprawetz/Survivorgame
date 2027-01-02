@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 using SurvivorGame.Tombs;
 
 namespace SurvivorGame.UI
@@ -102,7 +103,11 @@ namespace SurvivorGame.UI
 
             var camera = GetViewport().GetCamera2D();
             Vector2 centerWorld = camera?.GetScreenCenterPosition() ?? Vector2.Zero;
+            // Schrägsicht: Die Kamera zeigt die angehobenen Figuren, die Karte die Spielebene
+            if (Terrain.Elevation.Active && GetTree().GetFirstNodeInGroup("player") is Player lead)
+                centerWorld += new Vector2(0f, Terrain.Elevation.LiftAt(lead.GlobalPosition));
             _centerTile = _map.WorldToTile(centerWorld);
+            bool relief = Terrain.Elevation.Active;
 
             if (_pixels == null || _imageSize != size)
             {
@@ -171,6 +176,14 @@ namespace SurvivorGame.UI
                         if (fogEdge)        alpha = OverlayFogEdgeAlpha;
                         else if (biomeEdge) alpha = OverlayBiomeEdgeAlpha;
                     }
+                    if (relief)
+                    {
+                        // Relief: Hänge zum Licht (Westen) heller, abgewandte dunkler – Massive, Pässe und Täler lesbar
+                        float k = Shade(_centerTile.X + (ix - half) * tpp, _centerTile.Y + (iy - half) * tpp, tpp);
+                        _pixels[o] = (byte)Mathf.Clamp(c[0] * k, 0f, 255f); _pixels[o + 1] = (byte)Mathf.Clamp(c[1] * k, 0f, 255f); _pixels[o + 2] = (byte)Mathf.Clamp(c[2] * k, 0f, 255f);
+                        _pixels[o + 3] = alpha;
+                        continue;
+                    }
                     _pixels[o] = c[0]; _pixels[o + 1] = c[1]; _pixels[o + 2] = c[2]; _pixels[o + 3] = alpha;
                 }
             }
@@ -185,6 +198,26 @@ namespace SurvivorGame.UI
                 _image.SetData(size, size, false, Image.Format.Rgba8, _pixels);
                 _texture.Update(_image);
             }
+        }
+
+        private readonly Dictionary<long, float> _shade = new();
+
+        /// <summary>Helligkeit des Reliefs an einer Kachel (Grundform des Geländes, Licht aus Westen), gecacht.</summary>
+        private float Shade(int tx, int ty, int tpp)
+        {
+            long key = ((long)tx << 32) ^ (uint)ty ^ ((long)tpp << 58);
+            if (_shade.TryGetValue(key, out float v)) return v;
+            var terrain = GameWorld.Instance?.Terrain;
+            if (terrain == null) return 1f;
+            float px = _map.TileSizePx, step = Mathf.Max(1, tpp) * px;
+            var p = new Vector2((tx + 0.5f) * px, (ty + 0.5f) * px);
+            float hx = (terrain.BaseHeight(p + new Vector2(step, 0f)) - terrain.BaseHeight(p - new Vector2(step, 0f))) / (2f * step);
+            float hy = (terrain.BaseHeight(p + new Vector2(0f, step)) - terrain.BaseHeight(p - new Vector2(0f, step))) / (2f * step);
+            var n = new Vector3(-hx * 2.5f, -hy * 2.5f, 1f).Normalized();
+            float lit = n.Dot(new Vector3(-0.6178f, 0.1196f, 0.7772f)) - 0.7772f;
+            v = Mathf.Clamp(1f + lit * 1.8f, 0.55f, 1.3f);
+            if (_shade.Count > 200_000) _shade.Clear();
+            return _shade[key] = v;
         }
 
         private void CheckNeighbor(int x, int y, int size, byte biome, ref bool fogEdge, ref bool biomeEdge)

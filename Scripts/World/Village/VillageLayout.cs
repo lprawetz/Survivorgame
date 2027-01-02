@@ -31,6 +31,9 @@ namespace SurvivorGame.Villages
         /// <summary>Fährdorf am Grabsee: Der Steg führt zur Fähre (Tombs.Ferry), statt des kleinen Boots.</summary>
         public bool         Ferry;
 
+        /// <summary>Bergdorf im Talgrund neben einem Bach (VillageManager.ValleySpots).</summary>
+        public bool         Valley;
+
         public bool IsLake => LakeDir >= 0;
         public static Vector2 Cardinal(int dir) => dir switch { 0 => Vector2.Right, 1 => Vector2.Down, 2 => Vector2.Left, _ => Vector2.Up };
     }

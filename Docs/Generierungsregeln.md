@@ -4,9 +4,12 @@ Regeln, nach denen Welten pro Seed erzeugt werden. Vorbild ist die Natur: Wer di
 das Gelände „lesen“ können (Wasser fließt bergab, oben wird es kahl, hinter dem Gebirge trocken).
 Zufall entscheidet nur innerhalb dieser Regeln.
 
-Status: **umgesetzt** (nur in der früheren Gebirgsprobe erprobt, sie ist seit dem 31.12.2026 gelöscht) · **Hauptspiel** (dort umgesetzt,
+Status: **Hauptspiel** (im Spiel umgesetzt,
 Technik in [Gelaende.md](Gelaende.md)) · **Neue Welten** (gilt für jede Welt,
-die seit dem 31.12.2026 neu erzeugt wird, ältere behalten ihr Gelände; Übersicht als Karte: `Scenes/Probe/MapProbe.tscn`) · *geplant*
+die seit dem 31.12.2026 neu erzeugt wird; Übersicht als Karte: `Scenes/Probe/MapProbe.tscn`) ·
+**Generation 5** (gilt nur für Welten ab Generation 5, seit 02.01.2027 mit Schrägansicht; Zielbild in
+[Gelaende_Zielbild.md](Gelaende_Zielbild.md)) · *geplant* (mit „war in der Probe“: nur in der gelöschten Geländeprobe
+erprobt, im Spiel noch nicht)
 
 **Pflege:** Jeder neue Entschluss zu Gelände oder Biomen wird hier gleich mit eingetragen, auch wenn er erst geplant ist.
 
@@ -52,9 +55,8 @@ Entschluss vom 30.12.2026.
 
 | Regel | Status |
 |---|---|
-| Berge steigen sanft an und sind größtenteils begehbar. Der Kamm hat Gipfel und Sättel. | **umgesetzt** |
-| Schroffer Fels ist die Ausnahme: vereinzelte Felsstufen und wenige hohe Massive (zusammen rund 5 % der Fläche). | **umgesetzt** |
-| **Legendäre Schmieden** liegen nur an hohen Felsmassiven, in einem nach Süden offenen Kessel. | **umgesetzt** (Hauptspiel: in neuen Welten, siehe [Gelaende.md](Gelaende.md)) |
+| Berge steigen sanft an und sind größtenteils begehbar. Der Kamm hat Gipfel und Sättel. | **Hauptspiel** |
+| **Legendäre Schmieden** liegen nur an hohen Felsmassiven, in einem nach Süden offenen Kessel. | **Hauptspiel** |
 
 ### Große Gebirgszüge
 
@@ -68,6 +70,51 @@ Entschluss vom 30.12.2026.
 | Jeder Gebirgszug ist als Ganzes entweder vereist oder vulkanisch, nie beides. Der Rest ist normales Gebirge mit Hochweiden. | **Neue Welten** |
 | Kaltes Tiefland ist Kältesteppe, nicht Eiswüste. | **Neue Welten** |
 | **Legendäre Schmieden** entstehen in neuen Welten nur in großen Gebirgszügen, oberhalb der Hochebenen (ab Höhe 480) und abseits von Wasser und Lava. | **Neue Welten** |
+
+### Grate, Gipfel und Sättel
+
+Entschluss vom 01.01.2027. Große flache Gebiete darf es im Tief- und im Hochland geben, aber im Gebirge soll man Auf- und
+Abstieg deutlich spüren.
+
+| Regel | Status |
+|---|---|
+| Im Gebirge liegt **alle 10 bis 14 Zellen (rund 3.000 px) ein Kamm**: oben scharf, zum Tal hin flacher auslaufend. So ist fast immer ein Hang oder Kamm im Bild. | **Generation 5** |
+| **Entlang des Kamms wechseln Gipfel und Sättel.** Ein Sattel ist etwa ein Drittel so hoch wie die Gipfel daneben. | **Generation 5** |
+| Die Kämme eines Massivs **streichen ungefähr in dieselbe Richtung**, dazwischen liegen Längstäler. Von den Kämmen laufen kürzere Rippen herab. | **Generation 5** |
+| Die Kämme entstehen **vor dem Wasserlauf**: Bäche sammeln sich in den neuen Tälern, nie auf einem Grat. | **Generation 5** |
+| **Wege gehen über Sättel**: In der Wegsuche kostet jeder Höhenmeter hinauf und hinab (`RoadMap.Climb`). Darum nimmt ein Weg über einen Kamm den niedrigsten Übergang: einen Sattel oder das Ende eines Kamms. Das Zufallsrauschen der Wegkosten ist im Gebirge schwächer, damit die Form des Geländes entscheidet. | **Generation 5** |
+| **Bergdörfer liegen im Tal**: Fällt ein Dorfplatz ins Gebirge, steigt er dem Gefälle nach bis zum Bach ab und rückt daneben (640 bis 1020 px quer zum Tal, der Bach läuft am Dorf vorbei). Solche Plätze werden bevorzugt, damit Wege zwischen Bergdörfern über die Kämme führen (`VillageManager.ValleySpots`). | **Generation 5** |
+| Hochebenen großer Gebirgszüge und das Vorland bleiben weitgehend ohne diese Kämme. | **Generation 5** |
+
+Umsetzung: `BasinWorld.Crests`. Der Mittelwert der Höhe bleibt etwa gleich, Täler werden tiefer und Kämme höher.
+
+### Massive, Pässe und Flachlandhügel
+
+Entschluss vom 02.01.2027 (Zielbild). Leitsatz: keine Miniaturen. Jede Steigung überragt die Figur deutlich, Berge überragen
+sie um ein Vielfaches.
+
+| Regel | Status |
+|---|---|
+| Berge bestehen aus **begehbaren Hängen** (Wald → Sträucher → Geröll) und **unbegehbaren Massiven**. | **Generation 5** |
+| **Fast jedes Gebirge hat ein Massiv** (rund 95 %). Sein Kern liegt nicht immer in der Mitte: Er kann auch eine Felswand am Rand sein, hinter der die andere Seite begehbar ansteigt, oder mehrere Gipfel mit begehbarem Gelände dazwischen. | **Generation 5** |
+| Massive ragen **250 bis 1.200** über das Gelände darunter, mit steiler Wand am Rand und spitzen Graten innen. Sperrend ist ein Massiv, wo es mehr als 150 aufragt. | **Generation 5** |
+| **Pässe entstehen aus dem Gelände**, als Sattel oder Tal zwischen zwei Massiven. Nichts wird in den Fels gefräst. Manche Pässe nutzt ein Weg, andere muss man selbst finden. | **Generation 5** |
+| **Flachlandhügel** sind größer (150 bis 300) als früher, aber seltener. Dazwischen liegt wirklich flaches Land. Ein Teil davon sind **Tafelberge** mit schroffem, unpassierbarem Felsabbruch. | **Generation 5** |
+| Begehbarkeit richtet sich nach der **Steigung am Boden**. Was zu steil ist, ist Felswand und sperrt. | **Generation 5** |
+| **Bergauf** geht es abseits der Wege bis zu 20 % langsamer, bergab und auf Wegen nicht. | **Generation 5** |
+
+Umsetzung: `BasinWorld.CoreShape`, `HillShape`, `TerrainMap.ComputeProjected`.
+
+### Tunnel und versteckte Täler
+
+| Regel | Status |
+|---|---|
+| **Jedes ringsum eingeschlossene Tal bekommt einen Tunnel** nach draußen: den kürzesten geraden Gang durch den Fels. | **Generation 5** |
+| Ein Tunnel ist kein Szenenwechsel: eine Öffnung in der Felswand, darin ein dunkler Gang mit Fackellicht im durchsichtigen Kreis. Für Gegner ist er ein Korridor. | **Generation 5** |
+| Ein Dorf in einem solchen Tal ist **versteckt** und nur durch den Tunnel erreichbar. Darauf weisen subtile Hinweise hin (Fackelschein, Rauch, Trampelpfad). | **Generation 5** (Hinweise *geplant*) |
+| Höhlen mit Innenleben (Kammern, Gegner, Schätze) | *geplant* (TODO) |
+
+Umsetzung: `TunnelMap`.
 
 ### Lava
 
@@ -83,16 +130,15 @@ Entschluss vom 30.12.2026.
 | Weg trifft großen Lavastrom: **behelfsmäßige Steinbrücke**, sichtbar einfacher als die ausgebauten Brücken über Flüsse. Nahe am Krater sind die Ströme breit, weiter unten schmal. | **Neue Welten** |
 | Weg trifft kleinen Lavalauf: **Trittsteine**. Wie eine Furt, aber die Charaktere springen sichtbar von Fels zu Fels und treten nie in die Lava. | **Neue Welten** |
 
-### Hügel und Dünen
+### Flaches Land
+
+In Generation 5 gibt es die früheren kleinen Hügel (bis 75) und Dünen (bis 55) nicht mehr. An ihre Stelle treten die seltenen
+großen Flachlandhügel (siehe oben).
 
 | Regel | Status |
 |---|---|
-| **Wiese und Wald** haben sanfte, breite Hügel (bis etwa 75 hoch). | **Hauptspiel** |
-| Die **Wüste** hat Dünen (bis etwa 55 hoch): flache Seite nach Westen, steilere nach Osten. | **Hauptspiel** |
-| Hügel und Dünen sind überall begehbar und bilden nie Wände. Man erkennt sie nur an Licht und Schatten. | **Hauptspiel** |
-| **Flach bleiben** Sümpfe, Ufer, Dörfer und andere feste Orte. Zum Rand hin laufen die Hügel aus. | **Hauptspiel** |
+| **Flach bleiben** Sümpfe, Ufer, Dörfer und andere feste Orte. Zum Rand hin laufen Hügel und Massive aus. | **Hauptspiel** |
 | Am Fuß der Berge gehen Hügel in den Berghang über, sie liegen nie obendrauf. | **Hauptspiel** |
-| Neue Geländeformen verschieben in bestehenden Welten keine Wege und Orte. | **Hauptspiel** |
 
 ### Lesbarkeit und Tiefe
 
@@ -101,29 +147,34 @@ Entschluss vom 30.12.2026.
 | **Was sperrt, sieht auch so aus:** dunkle Felswand mit Schichten, dunkle Linie und Schatten am Fuß, möglichst mit hellem Grat. Das gilt für alle Himmelsrichtungen. | **Hauptspiel** |
 | Was nicht sperrt (z. B. Risse im Boden), darf nicht wie eine Kante aussehen. | **Hauptspiel** |
 | Das Licht kommt immer von links oben. Felsen werfen lange Schatten, Mulden sind dunkler. | **Hauptspiel** |
-| Die Kamera zoomt ab Höhe 150 sanft heraus, ab 420 auf 75 %. | **Hauptspiel** |
-| **Nebel** gibt es nur hoch oben: ab Höhe 250, voll ab 400. Kleine Erhebungen lösen nie Nebel aus. | **Hauptspiel** |
-| In neuen Welten sind die Höhenunterschiede größer: Dort liegt Schnee im Gebirge erst ab 680, und im Nebel verschwindet erst, was etwa 120 bis 370 tiefer liegt. | **Neue Welten** |
+| Schnee liegt im Gebirge ab 680. Im Talnebel verschwindet, was etwa 120 bis 370 tiefer liegt als der tiefste Spieler. | **Neue Welten** |
 | Im Nebel liegt nur, was deutlich tiefer ist als die Gruppe. Gegner, Geschosse und Beute bleiben immer klar. | **Hauptspiel** |
+| **Schrägansicht:** Ein Punkt der Höhe h erscheint h px weiter oben. Figuren und Objekte stehen gezeichnet auf dem Boden, die Spiellogik bleibt flach. Keine echte Perspektive. | **Generation 5** |
+| **Gelände verdeckt**, was dahinter liegt. Verdeckte Gegner, Geschosse und Beute zeigen sich als Silhouette. Um jeden Spieler wird durchsichtig, was ihn verdeckt, mit Schnitt auf Figurenhöhe. | **Generation 5** |
+| **Fels** wie in der Probe: an Wänden Felsbänder alle 46 Höhe, oben kühles Grau, Schnee auf Gipfeln. | **Generation 5** |
+| **Kein Zoom nach Höhe** (im Koop unfair). An **Aussichtspunkten** (Pässe, Kuppen, mit Steinmann markiert) zoomt die Kamera langsam heraus, aber nur, wenn alle Spieler dort stehen. | **Generation 5** |
+| **Dunst** nach Entfernung gibt es immer. **Talnebel** gibt es nur unterhalb des tiefsten Spielers: Solange einer unten ist, bleibt das Tal klar. | **Generation 5** |
+| **Fliegende Gegner** halten eine Flughöhe über dem Gelände, werfen einen Schatten und werden nie verdeckt. | **Generation 5** |
+| Bäume sind etwa 25 % größer (Maßstab Figur 1 : Baum 4 : Hügel 2–3 : Massiv bis 12–13). | **Generation 5** |
 
 ## 2. Wege
 
 | Regel | Status |
 |---|---|
-| Wege verbinden Dörfer. Sie meiden Steigung in Laufrichtung und legen an steilen Hängen Kehren an (höchstens etwa 0,42 steil). | **umgesetzt** |
-| Über einen Berg führt der Weg durch einen Sattel im Kamm. | **umgesetzt** |
-| Neue Wege nutzen vorhandene mit; so entstehen Kreuzungen. | **umgesetzt** |
-| Besondere Orte (Schmiede, Bergsee, Arena) liegen an schmaleren Abzweigungen. | **umgesetzt** |
-| Ein Weg kreuzt einen Bach als **Furt**; ein See liegt nie auf einem Weg. | **umgesetzt** |
-| Über Flüsse führen gemauerte Brücken, zu Grabinseln Fähren. Wege in der Nähe teilen sich eine Brücke. | **Neue Welten** (Fähren auch in älteren) |
+| Wege verbinden Dörfer. Sie meiden Steigung in Laufrichtung und legen an steilen Hängen Kehren an (höchstens etwa 0,42 steil). | *geplant* (war in der Probe) |
+| Über einen Berg führt der Weg durch einen Sattel im Kamm. | **Hauptspiel** |
+| Neue Wege nutzen vorhandene mit; so entstehen Kreuzungen. | *geplant* (war in der Probe) |
+| Besondere Orte (Schmiede, Bergsee, Arena) liegen an schmaleren Abzweigungen. | *geplant* (war in der Probe) |
+| Ein Weg kreuzt einen Bach als **Furt**; ein See liegt nie auf einem Weg. | **Hauptspiel** |
+| Über Flüsse führen gemauerte Brücken, zu Grabinseln Fähren. Wege in der Nähe teilen sich eine Brücke. | **Neue Welten** |
 | Im Gebirge winden sich Wege zwischen den Felskuppen hindurch, statt sie zu durchschneiden. | **Neue Welten** |
 
 ## 3. Wasser folgt der Schwerkraft
 
 | Regel | Status |
 |---|---|
-| Ein Bergsee liegt in flacher Lage am Berg, Nordseiten werden bevorzugt, weil sie schattig sind. | **umgesetzt** |
-| Sein Bach folgt dem Gefälle ins Tiefland, fließt nie bergauf und wird unterwegs breiter. | **umgesetzt** |
+| Ein Bergsee liegt in flacher Lage am Berg, Nordseiten werden bevorzugt, weil sie schattig sind. | *geplant* (war in der Probe) |
+| Sein Bach folgt dem Gefälle ins Tiefland, fließt nie bergauf und wird unterwegs breiter. | *geplant* (war in der Probe) |
 | Bäche münden in einen Fluss, See oder ins Meer. | *geplant* (Probe: bis zum Rand der Welt) |
 | Sumpf gibt es nur in flachen, tiefen und nassen Lagen (Mündungen, Seeufer, Senken), nie am Hang. | *geplant* |
 
@@ -144,27 +195,26 @@ Entschluss vom 30.12.2026: Niederschlag fällt auf das Gelände und läuft rechn
 | **Wasserläufe** sind seicht und überall begehbar, **Flüsse** sperren. | **Neue Welten** |
 | Man **sieht**, was begehbar ist: Wasserläufe sind schmal (etwa eine halbe Kachel, an der Quelle spitz, vor der Mündung breiter). Seichte Stellen in Flüssen haben Kiesbänke und Steine. | **Neue Welten** |
 | Flüsse haben in Abständen (im Mittel alle 30 bis 60 Kacheln) **seichte Stellen**, an denen man hinüberkommt. Kein Stück Land ist ringsum von Flüssen eingeschlossen. | **Neue Welten** |
-| Wo ein Wasserlauf über eine Felskante fällt, ist er ein kleiner Wasserfall. | **Neue Welten** |
+| Wo ein Wasserlauf über eine Felskante fällt, ist er ein kleiner Wasserfall. Ab Generation 5 gilt das an jeder Stufe im Wasser, die zur Kamera hin abfällt. | **Neue Welten** |
 | Weg trifft Wasserlauf: **Furt**. Der Weg läuft sichtbar durch, ist im Wasser aber dunkel, grau und voller Steine. Weg trifft Fluss: **Brücke**, nur im Ausnahmefall eine seichte Stelle. | **Neue Welten** |
 
 ## 4. Höhenstufen
 
-Von unten nach oben, nie in anderer Reihenfolge. Die Werte der Tabelle gelten für die Probe; im Hauptspiel sind die Berge
-niedriger: Wald bis 150, Sträucher bis 250, darüber Geröll und Fels, Schnee ab etwa 455.
+Von unten nach oben, nie in anderer Reihenfolge. Werte im Spiel (Grundwert, `TreeLine`/`ShrubLine` in C# und im Shader):
 
-| Höhe (Grundwert) | Zone | Boden | Bewuchs mit Kollision |
+| Höhe | Zone | Boden | Bewuchs mit Kollision |
 |---|---|---|---|
-| bis Baumgrenze (270) | Wald | Wiese, Waldboden | unten Laub- und Nadelbäume, nach oben lichter; viel Unterholz, einzelne Steine |
-| bis Baumgrenze + 130 | Sträucher | Gras, zunehmend lückig | Büsche, letzte kleine Bäume, Steine |
-| darüber | karge Hochlage | Geröll, wenig Gras | Felsbrocken, einzelne große Blöcke |
-| ab Schneegrenze (820) | Schnee | Schnee | nur auf Felsmassiven |
+| bis 150 | Bergwald | Wiese, Waldboden | Laub- und Nadelbäume, nach oben lichter; Unterholz, einzelne Steine |
+| bis 250 | Sträucher | Gras, zunehmend lückig | Büsche, letzte kleine Bäume, Steine |
+| darüber | karge Hochlage | Geröll, wenig Gras, oben kühles Grau | Felsbrocken, einzelne große Blöcke |
+| ab 680 | Schnee | Schnee | – |
 
 | Regel | Status |
 |---|---|
-| **Abseits der Wege** steht viel im Weg: Büsche, Steine und Bäume haben Kollision. Dickicht und Lichtungen wechseln sich ab. | **umgesetzt** |
-| **Nordhänge** sind schattig: Baumgrenze bis zu 80 px tiefer, Schneegrenze bis zu 120 px. **Südhänge**: Baumgrenze bis zu 40 px höher. | **umgesetzt** |
-| Die Hanglage wird großräumig gemessen (±48 px), dazu leichtes Rauschen, damit die Grenzen natürlich aussehen. | **umgesetzt** |
-| Boden (Shader) und Bewuchs (C#) lesen dieselben Werte. | **umgesetzt** (Kanal A der Höhentextur) |
+| **Abseits der Wege** steht viel im Weg: Büsche, Steine und Bäume haben Kollision. Dickicht und Lichtungen wechseln sich ab. | **Hauptspiel** |
+| **Nordhänge** sind schattig: Baumgrenze bis zu 80 px tiefer, Schneegrenze bis zu 120 px. **Südhänge**: Baumgrenze bis zu 40 px höher. | *geplant* (war in der Probe) |
+| Die Hanglage wird großräumig gemessen (±48 px), dazu leichtes Rauschen, damit die Grenzen natürlich aussehen. | *geplant* (war in der Probe) |
+| Boden (Shader) und Bewuchs (C#) lesen dieselben Werte. | **Hauptspiel** |
 | Gletscher und Eisseen gibt es nur in den Hochlagen. | *geplant* |
 
 ### 4a. Biome folgen der Höhe
@@ -202,7 +252,23 @@ Höhenbild, danach bekommt jede Stelle das Biom, das zu Höhe, Lage und Nachbarn
 ### 8. Orte
 - **Dörfer:** Zwischen zwei Dörfern liegen mindestens **80 Kacheln** (von Dorfmitte zu Dorfmitte), auch bei Fährdörfern (Entschluss vom 30.12.2026, **Neue Welten**). Sie stehen auf flachem Boden, gern am Seeufer, aber nicht im Sumpf (**Neue Welten**). Bevorzugt liegen sie an Kreuzungen, Furten oder Pass-Ausgängen.
 - **Sonderorte** haben Lageregeln: Schmieden liegen an hohen Felsmassiven (in neuen Welten nur in großen Gebirgszügen), Gräber auf Inseln in großen Gewässern. In neuen Welten liegt die Grabinsel vor dem Steg eines gewöhnlichen Seedorfs, das dadurch zum Fährdorf wird (**Neue Welten**).
+- **Dorfform aus dem Gelände** (Entschluss vom 02.01.2027, **Generation 5**):
+  - Bergdorf im Tal oder am Nord-Süd-Hang → **Straßendorf**. Sonst **Rund-** oder **Haufendorf**.
+  - Eingeebnet wird nur im Kleinen: eine **Terrasse** je Haus und für den Dorfplatz. Der Rest folgt dem Gelände.
+  - *Geplant:* Umriss als Baumaske (flach genug, kein Wasser, kein Fels), **Hangdorf** mit Häuserreihen entlang der
+    Höhenlinien, Mauer und Ruhezone entlang des Umrisses.
+- **Verdeckte Orte** sind erlaubt, auch direkt nördlich hoher Kämme (**Generation 5**). *Geplant:* Betritt ein Spieler den
+  Ort, wird das verdeckende Gelände über der ganzen Fläche durchsichtig. Bis dahin übernimmt das der Kreis um jeden Spieler.
 - **Horte** der Legendären Gegner liegen im Biom ihres Gegners. Die **Gezeitenmutter** haust an den Ufern von Seen und Meer, nicht an Flüssen und nicht am Eis (Entschluss vom 31.12.2026, **Neue Welten**). Kein Hort liegt näher als 500 px an einem Dorf oder auf einem abgeschnittenen Flecken Land unter 3000 Kacheln (**Neue Welten**).
+
+### 9. Gegner im Gelände (Generation 5)
+
+| Regel | Status |
+|---|---|
+| Gegner entstehen nur auf Boden, der vom Spieler aus erreichbar ist, und außerhalb des Bildes. Nie im Massiv und nie auf unerreichbarem Fels. Ihr Weg zum Spieler ist höchstens etwa 2.000 px lang. | **Generation 5** |
+| Wer abgeschnitten ist (der Weg ist länger als 2.800 px, etwa weil der Spieler über einen Pass entkommen ist) oder festsitzt, wird außerhalb des Bildes ersetzt. | **Generation 5** |
+| **Wegfindung in zwei Stufen** für alle Gegner: Ein grobes Feld für das Gelände (Massive, Felswände, Wasser) übernimmt, wo das feine Feld (Häuser, Bäume, Felsen) nicht weiterweiß. Bosse nutzen beide, nur nicht beim Sturmangriff. Flieger nutzen keines. | **Generation 5** |
+| Felswände halten Geschosse auf. | **Generation 5** |
 
 ---
 

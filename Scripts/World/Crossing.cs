@@ -17,7 +17,7 @@ namespace SurvivorGame
     }
 
     /// <summary>
-    /// Übergänge der Welt aus Flussgebieten (ab Generation 4), je Chunk von WorldArtLayer aufgebaut:
+    /// Übergänge der Welt aus Flussgebieten, je Chunk von WorldArtLayer aufgebaut:
     ///   • gemauerte Brücke, wo ein Weg einen Fluss quert,
     ///   • behelfsmäßige Steinbrücke über große Lavaströme,
     ///   • Trittsteine über kleine Lavaläufe. Figuren hüpfen von Stein zu Stein (<see cref="Hop"/>) und treten nie in die Lava.

@@ -31,7 +31,7 @@ namespace SurvivorGame.Combat.Enemies
             float dt = (float)delta;
             GlobalPosition += Velocity * dt;
             Lifetime -= dt;
-            if (Lifetime <= 0f || Villages.Village.IsInside(GlobalPosition)) { QueueFree(); return; }
+            if (Lifetime <= 0f || Villages.Village.IsInside(GlobalPosition) || Terrain.Elevation.Blocks(GlobalPosition)) { QueueFree(); return; }
 
             float r2 = HitRadius * HitRadius;
             foreach (Node node in GetTree().GetNodesInGroup("player"))
